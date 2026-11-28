@@ -550,7 +550,7 @@ async def test_channel_jump_sets_target(dash):
         guild.get_channel(10)._history = [_fake_message(600, 7, "Ada", "hi", 1_700_000_000)]
         cl.session.cookie_jar.update_cookies(_session_cookie())
         body = await (await cl.get(f"/g/{guild.id}/c/10?to=600")).text()
-        assert "var JUMP=600;" in body
+        assert "var JUMP='600';" in body
 
 
 async def test_announce_posts_embed(dash):
@@ -1231,3 +1231,16 @@ async def test_dm_view_pages_back_and_polls_forward(dash):
             assert (await cl.get("/dm/7/messages")).status == 400
         finally:
             del type(bot).private_channels
+
+
+async def test_jump_to_a_message_keeps_its_full_id(dash):
+    # Discord IDs (19 digits) don't fit a JavaScript number: written as one, 1548144080700800400 turns into
+    # ...800000 in the browser, the message isn't found and the page lands at the bottom instead.
+    target = 1548144080700800400
+    async with serving(dash) as (cl, web, bot, guild):
+        guild.get_channel(10)._history = [_fake_message(target, 7, "Ada", "found me", 1_700_000_000)]
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        page = await (await cl.get(f"/g/{guild.id}/c/10?to={target}")).text()
+        assert f"var JUMP='{target}';" in page
+        page = await (await cl.get(f"/g/{guild.id}/c/10")).text()
+        assert "var JUMP=null;" in page

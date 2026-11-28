@@ -2082,7 +2082,8 @@ channels.</li>
             f"{inp}</div>{members}</div>"
             "<script>" + CHAT_JS +
             "var pane=document.getElementById('messages');"
-            f"var JUMP={jump_to if jump_to else 'null'};"
+            # A string: Discord IDs are bigger than JavaScript numbers can hold exactly.
+            f"var JUMP={chr(39) + str(jump_to) + chr(39) if jump_to else 'null'};"
             "function bot(){return pane.scrollHeight-pane.scrollTop-pane.clientHeight<100;}"
             "stamp(document);"
             # Click a reply preview to jump to the message it answers.
@@ -2102,7 +2103,14 @@ channels.</li>
             "d.innerHTML=r.ok?await r.text():'<div class=rxp-empty>Could not load.</div>';}"
             "catch(err){d.innerHTML='<div class=rxp-empty>Could not load.</div>';}});"
             + ("" if searching else
-               "if(JUMP){setTimeout(function(){if(!jumpTo(JUMP))pane.scrollTop=pane.scrollHeight;},60);}"
+               "if(JUMP){setTimeout(function(){if(!jumpTo(JUMP)){pane.scrollTop=pane.scrollHeight;return;}"
+               # Images above it load after the jump and push it down: re-centre while they settle.
+               "var t=pane.querySelector(\".m[data-mid='\"+JUMP+\"']\"),n=0,moved=false;"
+               "pane.addEventListener('wheel',function(){moved=true;},{once:true});"
+               "pane.addEventListener('touchstart',function(){moved=true;},{once:true});"
+               "var iv=setInterval(function(){if(moved||++n>12){clearInterval(iv);return;}"
+               "var r=t.getBoundingClientRect(),p=pane.getBoundingClientRect();"
+               "if(r.bottom<p.top+40||r.top>p.bottom-40)t.scrollIntoView({block:'center'});},250);},60);}"
                "else{pane.scrollTop=pane.scrollHeight;}"
                # Live updates over a WebSocket — instant, no flicker, like a real client.
                "function nodeOf(h){var t=document.createElement('div');t.innerHTML=h;return t.firstElementChild;}"
