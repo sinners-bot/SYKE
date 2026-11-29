@@ -923,7 +923,7 @@ async def test_channel_message_search(dash):
         ])
         cl.session.cookie_jar.update_cookies(_session_cookie())
         body = await (await cl.get(f"/g/{guild.id}/c/10?q=fox")).text()
-        assert "2 result(s) for" in body
+        assert "2 results for" in body
         assert "<mark>" in body                    # highlighted match
         assert "quick brown" in body and "another" in body
         assert "nothing to see" not in body
@@ -1244,3 +1244,90 @@ async def test_jump_to_a_message_keeps_its_full_id(dash):
         assert f"var JUMP='{target}';" in page
         page = await (await cl.get(f"/g/{guild.id}/c/10")).text()
         assert "var JUMP=null;" in page
+
+
+# Discord-style search: quoted phrases, AND terms, pinned:/on:, server-wide scope, sort and paging.
+
+def test_parse_search_phrases_and_new_operators():
+    from syke.web import parse_search
+    f = parse_search('"exact phrase" loose words pinned:true on:2025-06-01')
+    assert "exact phrase" in f.terms and "loose" in f.terms and "words" in f.terms
+    assert f.pinned is True
+    assert f.after is not None and f.before == f.after + 86400   # a single calendar day
+    assert f.structural                                           # pinned/date force a live scan
+    g = parse_search("just two words")
+    assert g.terms == ["just", "two", "words"] and not g.structural
+    assert parse_search("pinned:false").pinned is False
+    assert parse_search("").empty and not parse_search("hi").empty
+
+
+def test_message_matches_and_terms_and_pinned():
+    from syke.web import message_matches, parse_search
+    m = _smsg(content="the quick brown fox", ts=1_700_000_000)
+    assert message_matches(m, parse_search("quick fox"))         # AND: both present, any order
+    assert not message_matches(m, parse_search("quick zebra"))   # one missing -> no match
+    assert message_matches(m, parse_search('"quick brown"'))     # phrase present
+    assert not message_matches(m, parse_search('"brown quick"')) # phrase not contiguous
+    pinned = _smsg(content="rules", ts=1_700_000_000)
+    pinned.pinned = True
+    assert message_matches(pinned, parse_search("pinned:true"))
+    assert not message_matches(_smsg(content="x"), parse_search("pinned:true"))
+
+
+async def test_search_is_server_wide_by_default(dash):
+    async with serving(dash) as (cl, web, bot, guild):
+        memes = Channel(12, "memes")
+        memes.guild = guild
+        guild.text_channels.append(memes)
+        guild.channels = list(guild.text_channels)
+        now = 1_700_000_000.0
+        bot.storage.add_corpus(guild.id, [
+            (2001, 10, 7, "fox in general", now, "Ada", 0, 0),
+            (2002, 12, 8, "fox in memes", now + 1, "Bo", 0, 0),
+        ])
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        body = await (await cl.get(f"/g/{guild.id}/c/10?q=fox")).text()
+        assert "across the server" in body
+        assert "#general" in body and "#memes" in body              # both channels represented
+        assert f"/g/{guild.id}/c/12?to=2002" in body                # jump targets the right channel
+        # "This channel" keeps it local
+        here = await (await cl.get(f"/g/{guild.id}/c/10?q=fox&here=1")).text()
+        assert "in this channel" in here and "#memes" not in here
+
+
+async def test_search_sort_and_pagination(dash):
+    async with serving(dash) as (cl, web, bot, guild):
+        now = 1_700_000_000.0
+        bot.storage.add_corpus(guild.id, [
+            (3000 + i, 10, 7, f"needle number {i}", now + i, "Ada", 0, 0) for i in range(30)])
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        page1 = await (await cl.get(f"/g/{guild.id}/c/10?q=needle")).text()
+        assert "30 results for" in page1
+        assert "number 29" in page1 and "number 0" not in page1       # newest first, 25 shown
+        assert "Load more (5 left)" in page1
+        page2 = await (await cl.get(f"/g/{guild.id}/c/10?q=needle&skip=25")).text()
+        assert "number 0" in page2
+        oldest = await (await cl.get(f"/g/{guild.id}/c/10?q=needle&sort=old")).text()
+        assert "number 0" in oldest and "number 29" not in oldest     # oldest first
+
+
+async def test_search_box_has_filter_chips_and_scope_toggle(dash):
+    async with serving(dash) as (cl, web, bot, guild):
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        body = await (await cl.get(f"/g/{guild.id}/c/10")).text()
+        assert "class='srch-menu'" in body
+        assert "data-op='has:image'" in body and "data-op='pinned:true'" in body
+        assert "name='here'" in body
+
+
+async def test_search_pinned_scans_live(dash):
+    async with serving(dash) as (cl, web, bot, guild):
+        ch = guild.get_channel(10)
+        kept = _fake_message(4001, 7, "Ada", "read the rules", 1_700_000_000)
+        kept.pinned = True
+        normal = _fake_message(4002, 8, "Bo", "just chatting", 1_700_000_100)
+        normal.pinned = False
+        ch._history = [kept, normal]
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        body = await (await cl.get(f"/g/{guild.id}/c/10?q=pinned:true&here=1")).text()
+        assert "read the rules" in body and "just chatting" not in body

@@ -16,7 +16,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from typing import Awaitable, Callable, Optional
 
 import discord
@@ -120,6 +120,15 @@ CHAT_JS = (
     "rb.hidden=false;rb.querySelector('b').textContent=b.parentNode.dataset.name;f.querySelector('textarea').focus();}});"
     "document.addEventListener('error',function(e){var t=e.target;if(t.tagName==='IMG'&&!t.dataset.fb&&"
     "t.closest('.av,.rav,.mrow,.dmhead,.dmcard')){t.dataset.fb=1;t.src='https://cdn.discordapp.com/embed/avatars/0.png';}},true);"
+    # Search box: a filters dropdown whose chips insert Discord-style operators into the query.
+    "(function(){var f=document.querySelector('.ch-search');if(!f)return;"
+    "var inp=f.querySelector('input[name=q]'),btn=f.querySelector('.srch-ops'),menu=f.querySelector('.srch-menu');"
+    "if(!btn||!menu)return;"
+    "btn.addEventListener('click',function(e){e.preventDefault();menu.hidden=!menu.hidden;if(!menu.hidden)inp.focus();});"
+    "document.addEventListener('click',function(e){if(!f.contains(e.target))menu.hidden=true;});"
+    "menu.querySelectorAll('[data-op]').forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();"
+    "var v=inp.value;if(v&&!/\\s$/.test(v))v+=' ';inp.value=v+b.dataset.op;inp.focus();"
+    "if(/:$/.test(b.dataset.op))menu.hidden=true;});});})();"
 )
 
 # The DM view: scroll up for older messages, new ones arrive every few seconds, and a jump-to-present pill.
@@ -454,6 +463,9 @@ def join_clusters(joins, window: float = 60, min_size: int = 3) -> list[list[int
 
 
 SEARCH_SCAN = 1000
+SEARCH_CHANNELS = 20      # most channels a single live (has:/pinned:/date) scan will walk
+SEARCH_CAP = 300         # most rows a search collects before paging
+SEARCH_PAGE = 25         # results per page, like Discord
 HAS_KINDS = {"image", "video", "audio", "file", "link", "url", "embed", "sticker", "gif"}
 _URL_IN = re.compile(r"https?://", re.IGNORECASE)
 _MENTION_ID = re.compile(r"<@!?(\d+)>$")
@@ -461,12 +473,13 @@ _BARE_ID = re.compile(r"(\d{15,25})$")
 
 
 class SearchFilters:
-    """A parsed dashboard query: free text plus Discord-style from:/has:/mentions:/in:/before:/after:."""
-    __slots__ = ("text", "from_ids", "from_names", "has", "before", "after",
-                 "mention_ids", "mention_names", "in_ids", "in_names")
+    """A parsed dashboard query: free text plus Discord-style from:/has:/mentions:/in:/pinned:/before:/after:/on:."""
+    __slots__ = ("text", "terms", "from_ids", "from_names", "has", "before", "after",
+                 "mention_ids", "mention_names", "in_ids", "in_names", "pinned")
 
     def __init__(self):
         self.text = ""
+        self.terms: list[str] = []          # words/phrases that must all appear (AND), like Discord
         self.from_ids: set[int] = set()
         self.from_names: list[str] = []
         self.has: set[str] = set()
@@ -476,11 +489,17 @@ class SearchFilters:
         self.mention_names: list[str] = []
         self.in_ids: set[int] = set()
         self.in_names: list[str] = []
+        self.pinned: bool | None = None
 
     @property
     def structural(self) -> bool:
+        """Filters the stored corpus can't answer, so a live scan is needed."""
         return bool(self.has or self.before is not None or self.after is not None
-                    or self.mention_ids or self.mention_names)
+                    or self.mention_ids or self.mention_names or self.pinned is not None)
+
+    @property
+    def empty(self) -> bool:
+        return not (self.terms or self.has_from or self.has_in or self.structural)
 
     @property
     def has_from(self) -> bool:
@@ -500,11 +519,23 @@ def _parse_date(s: str) -> float | None:
     return None
 
 
+_TOKENISE = re.compile(r'"[^"]*"|\S+')
+
+
 def parse_search(query: str) -> SearchFilters:
-    """Parse `from:@u has:image before:2025-01-01 words` into a SearchFilters."""
+    """Parse `from:@u has:image pinned:true before:2025-01-01 "exact phrase" words` into a SearchFilters.
+
+    Bare words are AND terms (all must appear); "quoted text" is one phrase term, both like Discord.
+    """
     f = SearchFilters()
     words = []
-    for tok in (query or "").split():
+    for tok in _TOKENISE.findall(query or ""):
+        if len(tok) >= 2 and tok[0] == '"' and tok[-1] == '"':   # a quoted phrase is one literal term
+            phrase = tok[1:-1].strip()
+            if phrase:
+                f.terms.append(phrase)
+                words.append(phrase)
+            continue
         low = tok.lower()
         if low.startswith("from:") and len(tok) > 5:
             v = tok[5:]
@@ -533,8 +564,19 @@ def parse_search(query: str) -> SearchFilters:
             f.before = _parse_date(tok[7:]) or f.before
         elif low.startswith("after:"):
             f.after = _parse_date(tok[6:]) or f.after
+        elif low.startswith("on:"):
+            day = _parse_date(tok[3:])
+            if day is not None:
+                f.after, f.before = day, day + 86400      # that calendar day, midnight to midnight (UTC)
+        elif low.startswith("pinned:"):
+            v = low[7:]
+            if v in ("true", "yes", "1"):
+                f.pinned = True
+            elif v in ("false", "no", "0"):
+                f.pinned = False
         else:
             words.append(tok)
+            f.terms.append(tok)
     f.text = " ".join(words)
     return f
 
@@ -614,15 +656,17 @@ def message_matches(m, f: SearchFilters) -> bool:
     for kind in f.has:
         if not _msg_has(m, kind):
             return False
+    if f.pinned is not None and bool(getattr(m, "pinned", False)) != f.pinned:
+        return False
     created = getattr(m, "created_at", None)
     ts = created.timestamp() if created else None
     if f.before is not None and (ts is None or ts >= f.before):
         return False
     if f.after is not None and (ts is None or ts < f.after):
         return False
-    if f.text:
+    if f.terms:
         hay = (getattr(m, "clean_content", None) or getattr(m, "content", "") or "").lower()
-        if f.text.lower() not in hay:
+        if not all(t.lower() in hay for t in f.terms):      # every term must appear (AND), like Discord
             return False
     return True
 
@@ -890,17 +934,37 @@ text-transform:capitalize;word-break:break-word;}
 .tile .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:30px;
 color:#fff;text-shadow:0 1px 4px #000;pointer-events:none;}
 .tile.file{aspect-ratio:auto;background:#2b2d31;padding:10px;color:var(--text);font-size:13px;}
-.ch-search{margin-left:auto;}
-.ch-search input{background:#0f0f14;border:1px solid var(--line);border-radius:6px;color:var(--text);
-font-size:13px;padding:5px 8px;width:clamp(170px,20vw,300px);}
+.ch-search{margin-left:auto;display:flex;align-items:center;gap:8px;}
+.srch-wrap{position:relative;display:flex;align-items:center;}
+.ch-search input[name=q]{background:#0f0f14;border:1px solid var(--line);border-radius:6px;color:var(--text);
+font-size:13px;padding:5px 30px 5px 8px;width:clamp(180px,24vw,340px);}
+.srch-ops{position:absolute;right:2px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--muted);
+cursor:pointer;font-size:14px;width:26px;height:26px;border-radius:5px;}
+.srch-ops:hover{color:#fff;background:#2b2d31;}
+.srch-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:20;width:260px;background:#1f1f29;
+border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:0 8px 24px rgba(0,0,0,.45);}
+.srch-menu-t{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:6px;}
+.srch-chips{display:flex;flex-wrap:wrap;gap:5px;}
+.srch-chips button{background:#2b2d31;border:1px solid var(--line);color:#dbdee1;border-radius:6px;padding:3px 7px;
+font-size:12px;cursor:pointer;font-family:ui-monospace,Consolas,monospace;}
+.srch-chips button:hover{background:var(--brand);border-color:var(--brand);color:#fff;}
+.srch-here{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;}
 .sr-head{color:var(--muted);font-size:13px;padding:4px 2px 10px;border-bottom:1px solid var(--line);margin-bottom:8px;
-display:flex;justify-content:space-between;align-items:center;}
+display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+.sr-sort{margin-left:auto;display:flex;gap:4px;align-items:center;}
+.sr-sort a{padding:2px 8px;border-radius:5px;font-size:12px;color:var(--muted);}
+.sr-sort a.on{background:#2d2d3a;color:#fff;}
+.sr-clear{font-size:12px;}
 .sr{padding:8px;border-radius:6px;margin-bottom:2px;}
 .sr:hover{background:#1e1e26;}
 .sr .head{display:flex;align-items:baseline;gap:8px;}
 .sr .name{font-weight:600;color:#f2f3f5;}
+.sr .sr-ch{font-weight:600;}
 .sr .jump{margin-left:auto;font-size:12px;}
 .sr .text{white-space:pre-wrap;word-break:break-word;color:#dbdee1;margin-top:2px;}
+.sr-more{display:block;text-align:center;margin:12px auto;padding:8px;border:1px solid var(--line);
+border-radius:8px;max-width:260px;font-size:13px;font-weight:600;}
+.sr-more:hover{background:#1e1e26;text-decoration:none;}
 mark{background:#f5b30155;color:#ffe08a;border-radius:2px;padding:0 1px;}
 .m .name{text-decoration:none;}
 .m .name:hover{text-decoration:underline;}
@@ -924,7 +988,8 @@ mark{background:#f5b30155;color:#ffe08a;border-radius:2px;padding:0 1px;}
   .dc-head{padding:10px 12px;flex-wrap:wrap;gap:8px;position:sticky;top:0;z-index:10;}
   .dc-head .topic{display:none;}
   .ch-search{order:3;flex:1 1 100%;}
-  .ch-search input{width:100%;font-size:16px;}
+  .srch-wrap{flex:1;}
+  .ch-search input[name=q]{width:100%;font-size:16px;}
   .dc-msgs{padding:12px 10px 18px;}
   .m{gap:10px;padding:2px 2px;}
   .m .av,.m .av img{width:36px;flex-basis:36px;height:36px;}
@@ -1668,15 +1733,30 @@ channels.</li>
         body = f"<div class='vc-members'>{''.join(rows)}</div>" if rows else ""
         return f"<div class='dc-ch voice vc'>{head}{body}</div>"
 
-    def _channel_header(self, guild: discord.Guild, channel, active: str, query: str = "") -> str:
+    _SEARCH_CHIPS = (("from:", "from:"), ("mentions:", "mentions:"), ("in:", "in:"),
+                     ("has:image", "has:image"), ("has:video", "has:video"), ("has:link", "has:link"),
+                     ("has:file", "has:file"), ("has:embed", "has:embed"), ("pinned:true", "pinned:true"),
+                     ("before:", "before:"), ("after:", "after:"), ("on:", "on:"))
+
+    def _channel_header(self, guild: discord.Guild, channel, active: str, query: str = "",
+                        here: bool = False) -> str:
         topic = getattr(channel, "topic", None)
         topic_html = f"<span class='topic'>{esc(topic[:120])}</span>" if topic else ""
         base = f"/g/{guild.id}/c/{channel.id}"
+        chips = "".join(f"<button type='button' data-op='{op}'>{esc(label)}</button>" for label, op in self._SEARCH_CHIPS)
         search = (f"<form class='ch-search' method='get' action='{base}'>"
+                  f"<div class='srch-wrap'>"
                   f"<input name='q' value='{esc(query)}' autocomplete='off' "
-                  f"placeholder='Search — try from:@user has:image in:#channel after:2025-01-01' "
-                  f"title='Operators: from:@user or from:name · mentions:@user · in:#channel · "
-                  f"has:image|video|audio|file|link|embed|sticker|gif · before:YYYY-MM-DD · after:YYYY-MM-DD'></form>")
+                  f"placeholder='Search the server — from:@user has:image pinned:true \"exact phrase\"' "
+                  f"title='Searches the whole server. Operators: from: · mentions: · in:#channel · "
+                  f"has:image|video|audio|file|link|embed|sticker|gif · pinned:true · "
+                  f"before:/after:/on:YYYY-MM-DD · \"quoted phrase\"'>"
+                  f"<button type='button' class='srch-ops' title='Filters' aria-label='Filters'>⚙</button>"
+                  f"<div class='srch-menu' hidden><div class='srch-menu-t'>Add a filter</div>"
+                  f"<div class='srch-chips'>{chips}</div></div></div>"
+                  f"<label class='srch-here' title='Search only this channel'>"
+                  f"<input type='checkbox' name='here' value='1'{' checked' if here else ''}> This channel</label>"
+                  f"</form>")
         tabs = (f"<div class='ch-tabs'>"
                 f"<a class='{'on' if active == 'chat' else ''}' href='{base}'>Chat</a>"
                 f"<a class='{'on' if active == 'media' else ''}' href='{base}/media'>Media</a>"
@@ -1689,12 +1769,15 @@ channels.</li>
         return (f"<div class='dc-head'>{burger}<span class='hash'>#</span> "
                 f"{esc(channel.name)}{topic_html}{search}{tabs}{tools}</div>")
 
-    def _highlight(self, text: str, query: str) -> str:
+    def _highlight(self, text: str, terms) -> str:
         safe = esc(text)
-        if not query:
+        if isinstance(terms, str):
+            terms = [terms] if terms else []
+        parts = [re.escape(esc(t)) for t in terms if t]
+        if not parts:
             return safe
         try:
-            pattern = re.compile(re.escape(esc(query)), re.IGNORECASE)
+            pattern = re.compile("|".join(parts), re.IGNORECASE)
         except re.error:
             return safe
         return pattern.sub(lambda mo: f"<mark>{mo.group(0)}</mark>", safe)
@@ -1721,74 +1804,105 @@ channels.</li>
             return "[card]"
         return "(no text)"
 
-    def _search_targets(self, guild: discord.Guild, channel, f: SearchFilters) -> list:
-        """Which channels to search: the current one, or those named by in:#channel."""
-        if not f.has_in:
+    def _search_targets(self, guild: discord.Guild, channel, f: SearchFilters, here: bool) -> list:
+        """Which channels to search. Default is the whole server (every channel SYKE can read, current one first),
+        like Discord; `in:#channel` narrows it, and the "this channel" toggle pins it to where you are."""
+        if f.has_in:
+            hits = [c for c in guild.text_channels
+                    if c.id in f.in_ids or any(n in c.name.lower() for n in f.in_names)]
+            return hits or [channel]
+        if here:
             return [channel]
-        hits = [c for c in guild.text_channels
-                if c.id in f.in_ids or any(n in c.name.lower() for n in f.in_names)]
-        return hits or [channel]
+        readable = [c for c in guild.text_channels
+                    if c.permissions_for(guild.me).read_message_history]
+        readable.sort(key=lambda c: (c.id != channel.id, getattr(c, "position", 0)))
+        return readable or [channel]
 
-    async def _search_channel(self, guild: discord.Guild, channel, f: SearchFilters) -> tuple[list, bool]:
-        """Search one channel; returns (rows, scanned_live). Each row: (mid, name, content, created, channel)."""
-        can = channel.permissions_for(guild.me).read_message_history
-        live = can and (f.structural or (f.has_from and not f.text))
-        rows = []
-        if live:
-            with contextlib.suppress(discord.HTTPException):
-                async for m in channel.history(limit=SEARCH_SCAN):
-                    if message_matches(m, f):
-                        rows.append((m.id, m.author.display_name, self._result_text(m),
-                                     m.created_at.timestamp(), channel))
-                        if len(rows) >= 80:
-                            break
-            return rows, True
-        stored = await asyncio.to_thread(self.bot.storage.search_channel, guild.id, channel.id,
-                                         f.text, 400 if f.has_from else 80)
-        for mid, aid, aname, content, created in stored:
-            if f.has_from and not author_matches(aid, aname, f):
+    async def _scan_live(self, guild, targets, f, newest) -> list:
+        """Scan Discord history across the target channels for filters the corpus can't answer
+        (has:/mentions:/pinned:/date-only). Capped so a server-wide scan stays bounded."""
+        rows, per = [], max(60, SEARCH_SCAN // max(1, min(len(targets), SEARCH_CHANNELS)))
+        for ch in targets[:SEARCH_CHANNELS]:
+            if not ch.permissions_for(guild.me).read_message_history:
                 continue
-            rows.append((mid, aname or f"user {aid}", content, created, channel))
-            if len(rows) >= 80:
-                break
-        if not rows and can:
+            got = 0
             with contextlib.suppress(discord.HTTPException):
-                async for m in channel.history(limit=MEDIA_SCAN):
+                async for m in ch.history(limit=per):
                     if message_matches(m, f):
                         rows.append((m.id, m.author.display_name, self._result_text(m),
-                                     m.created_at.timestamp(), channel))
-                        if len(rows) >= 80:
+                                     m.created_at.timestamp() if m.created_at else None, ch))
+                        got += 1
+                        if got >= SEARCH_CAP:
                             break
-            return rows, True
-        return rows, False
+            if len(rows) >= SEARCH_CAP:
+                break
+        rows.sort(key=lambda r: r[3] or 0, reverse=newest)
+        return rows
 
-    async def _search_html(self, guild: discord.Guild, channel, query: str) -> str:
+    async def _run_search(self, guild, channel, f: SearchFilters, here: bool, newest: bool) -> tuple[list, bool]:
+        """All matching rows (mid, name, content, created, channel) and whether a live scan was used."""
+        targets = self._search_targets(guild, channel, f, here)
+        if f.structural:
+            return await self._scan_live(guild, targets, f, newest), True
+        chan = {c.id: c for c in targets}
+        stored = await asyncio.to_thread(
+            self.bot.storage.search_guild, guild.id, f.terms,
+            author_ids=sorted(f.from_ids) or None, channel_ids=list(chan), newest=newest, limit=SEARCH_CAP)
+        rows = []
+        for mid, cid, aid, aname, content, created in stored:
+            if f.from_names and not author_matches(aid, aname, f):
+                continue
+            ch = chan.get(cid)
+            if ch is None:
+                continue
+            rows.append((mid, aname or f"user {aid}", content, created, ch))
+        if rows:
+            return rows, False
+        # Nothing stored for these channels (SYKE may not have been collecting them): scan Discord live, so a
+        # text search still finds messages the corpus never captured.
+        return await self._scan_live(guild, targets, f, newest), True
+
+    async def _search_html(self, guild: discord.Guild, channel, query: str, *,
+                           here: bool = False, newest: bool = True, skip: int = 0) -> str:
         f = parse_search(query)
-        targets = self._search_targets(guild, channel, f)
-        results, scanned = [], False
-        for ch in targets[:8]:
-            rows, live = await self._search_channel(guild, ch, f)
-            results.extend(rows)
-            scanned = scanned or live
-        results.sort(key=lambda r: r[3] or 0, reverse=True)
-        results = results[:80]
-        multi = len(targets) > 1
-        clear = f"<a href='/g/{guild.id}/c/{channel.id}'>Clear</a>"
-        scope = f" across {len(targets)} channels" if multi else ""
-        head = (f"<div class='sr-head'><span>{len(results)} result(s) for "
-                f"<strong>{esc(query)}</strong>{scope}</span>{clear}</div>")
-        note = "<div class='note'>Scanning recent history for matches.</div>" if scanned else ""
+        if f.empty:
+            return (f"<div class='sr-head'><span>Search {esc(guild.name)}</span></div>"
+                    "<div class='dc-empty'>Type to search. Operators: <code>from:</code> <code>mentions:</code> "
+                    "<code>has:</code> <code>in:</code> <code>pinned:</code> <code>before:</code> <code>after:</code> "
+                    "<code>on:</code>, and <code>\"quoted phrases\"</code>.</div>")
+        results, scanned = await self._run_search(guild, channel, f, here, newest)
+        total = len(results)
+        page = results[skip:skip + SEARCH_PAGE]
+        scope = ("in this channel" if (here or (f.has_in and len(self._search_targets(guild, channel, f, here)) == 1))
+                 else "across the server")
+        shown = f"{total}{'+' if total >= SEARCH_CAP else ''} result" + ("" if total == 1 else "s")
+        base = f"/g/{guild.id}/c/{channel.id}"
+        qs = urlencode({"q": query})
+        other = "old" if newest else "new"
+        sort_links = (f"<span class='sr-sort'>Sort: "
+                      f"<a class='{'on' if newest else ''}' href='{base}?{qs}&sort=new{'&here=1' if here else ''}'>Newest</a>"
+                      f"<a class='{'' if newest else 'on'}' href='{base}?{qs}&sort=old{'&here=1' if here else ''}'>Oldest</a>"
+                      f"</span>")
+        clear = f"<a class='sr-clear' href='{base}'>✕ Clear</a>"
+        head = (f"<div class='sr-head'><span>{shown} for <strong>{esc(query)}</strong> {scope}</span>"
+                f"{sort_links}{clear}</div>")
+        note = "<div class='note'>Scanning recent history — results may be partial.</div>" if scanned else ""
         if not results:
             return head + "<div class='dc-empty'>No messages matched.</div>"
         items = []
-        for mid, name, content, created, ch in results:
+        for mid, name, content, created, ch in page:
             ts = f"<time class='ts' data-ts='{int(created)}'></time>" if created else ""
-            where = f"<a class='sr-ch' href='/g/{guild.id}/c/{ch.id}'>#{esc(ch.name)}</a>" if multi else ""
-            jump = (f"<a class='jump' href='/g/{guild.id}/c/{ch.id}?to={mid}'>Jump →</a>") if mid else ""
+            where = f"<a class='sr-ch' href='/g/{guild.id}/c/{ch.id}'>#{esc(ch.name)}</a>"
+            jump = f"<a class='jump' href='/g/{guild.id}/c/{ch.id}?to={mid}'>Jump →</a>" if mid else ""
             items.append(f"<div class='sr'><div class='head'><span class='name'>{esc(name)}</span>"
                          f"{where}{ts}{jump}</div>"
-                         f"<div class='text'>{self._highlight(content, f.text)}</div></div>")
-        return head + note + "".join(items)
+                         f"<div class='text'>{self._highlight(content, f.terms)}</div></div>")
+        more = ""
+        if skip + SEARCH_PAGE < total:
+            nxt = urlencode({"q": query, "sort": "new" if newest else "old",
+                             "skip": skip + SEARCH_PAGE, **({"here": "1"} if here else {})})
+            more = f"<a class='sr-more' href='{base}?{nxt}'>Load more ({total - skip - SEARCH_PAGE} left)</a>"
+        return head + note + "".join(items) + more
 
     @staticmethod
     def _is_message(x) -> bool:
@@ -2051,11 +2165,15 @@ channels.</li>
         to_raw = request.query.get("to")
         jump_to = int(to_raw) if to_raw and to_raw.isdigit() else None
         if searching:
-            messages = await self._search_html(guild, channel, query)
+            here = request.query.get("here") == "1"
+            newest = request.query.get("sort") != "old"
+            skip_raw = request.query.get("skip") or ""
+            skip = int(skip_raw) if skip_raw.isdigit() else 0
+            messages = await self._search_html(guild, channel, query, here=here, newest=newest, skip=skip)
         else:
             messages = await self._messages_html(channel, around=jump_to)
         csrf = self._hidden_csrf(user[0])
-        head = self._channel_header(guild, channel, "chat", query)
+        head = self._channel_header(guild, channel, "chat", query, here=request.query.get("here") == "1")
         if can_send:
             inp = (f"<form class='dc-input' id='sayform' method='post' action='/g/{guild.id}/c/{channel.id}/say'>{csrf}"
                    "<input type='hidden' name='reply_to' value=''>"

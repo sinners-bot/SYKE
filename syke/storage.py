@@ -1416,6 +1416,39 @@ class Storage:
             (guild_id, channel_id, like, limit),
         )
 
+    @staticmethod
+    def _like(term: str) -> str:
+        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return f"%{escaped}%"
+
+    def search_guild(self, guild_id: int, terms: list[str], *, author_ids: list[int] | None = None,
+                     channel_ids: list[int] | None = None, newest: bool = True,
+                     limit: int = 500) -> list[tuple]:
+        """Stored messages across a server (or a subset of channels) matching every term (AND) and, if given, one
+        of `author_ids`. Returns `(message_id, channel_id, author_id, author_name, content, created_at)`.
+
+        This is the fast path for text/author searches: one indexed query instead of scanning Discord live.
+        """
+        clauses = ["guild_id = ?", "content != ''"]
+        params: list = [guild_id]
+        for term in terms:
+            if term.strip():
+                clauses.append("content LIKE ? ESCAPE '\\'")
+                params.append(self._like(term))
+        if author_ids:
+            clauses.append(f"author_id IN ({','.join('?' * len(author_ids))})")
+            params.extend(author_ids)
+        if channel_ids:
+            clauses.append(f"channel_id IN ({','.join('?' * len(channel_ids))})")
+            params.extend(channel_ids)
+        order = "DESC" if newest else "ASC"
+        params.append(limit)
+        return self._read(
+            "SELECT message_id, channel_id, author_id, author_name, content, created_at FROM corpus "
+            f"WHERE {' AND '.join(clauses)} ORDER BY created_at IS NULL, created_at {order} LIMIT ?",
+            tuple(params),
+        )
+
     def member_stats(self, guild_id: int, user_id: int) -> tuple[int, float | None, float | None, str]:
         """`(stored message count, first seen, last seen, latest name)` for one member."""
         rows = self._read(
