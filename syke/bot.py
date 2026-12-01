@@ -442,8 +442,11 @@ class Syke(commands.Bot):
     def dispatch(self, event_name: str, /, *args, **kwargs) -> None:
         """Blacklisted users never reach SYKE's listeners or commands; only moderation still sees them."""
         if blacklist.is_blocked(blacklist.event_user(event_name, args)):
-            if event_name == "message" and getattr(args[0], "guild", 1) is None:
-                self.note_dm(args[0])          # SYKE won't answer, but the owner's DM list still shows them
+            if event_name == "message":
+                if getattr(args[0], "guild", 1) is None:
+                    self.note_dm(args[0])      # SYKE won't answer, but the owner's DM list still shows them
+                else:
+                    self._store_blacklisted(args[0])   # searchable in the dashboard, never read by SYKE
             method = "on_" + event_name
             for listener in self.extra_events.get(method, []):
                 if blacklist.moderation_only(listener):
@@ -788,6 +791,23 @@ class Syke(commands.Bot):
         with contextlib.suppress(Exception):
             self.storage.note_dm(person.id, getattr(person, "global_name", None) or getattr(person, "name", "") or "",
                                  at)
+
+    def _store_blacklisted(self, message) -> None:
+        """Keep a blacklisted user's guild messages for dashboard search, only on channels SYKE collects, so the
+        owner can still find them. These go to a separate table SYKE never reads for yaps, Wrapped or profiles."""
+        guild = getattr(message, "guild", None)
+        channel = getattr(message, "channel", None)
+        author = getattr(message, "author", None)
+        if guild is None or channel is None or author is None or not (message.content or "").strip():
+            return
+        with contextlib.suppress(Exception):
+            if channel.id not in self.storage.tracked(guild.id):
+                return
+            created = getattr(message, "created_at", None)
+            self.storage.add_blacklisted_message(
+                guild.id, message.id, channel.id, author.id,
+                getattr(author, "display_name", None) or getattr(author, "name", "") or "",
+                message.content, created.timestamp() if created else None)
 
     async def on_message(self, message: discord.Message) -> None:
         if message.guild is None:

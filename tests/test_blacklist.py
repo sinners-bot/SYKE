@@ -129,3 +129,33 @@ async def test_the_owner_dashboard_still_sees_everything_they_say(bot):
     bot.dispatch("message", NS(author=NS(id=BAD), guild=None))          # a DM to SYKE
     await asyncio.sleep(0.05)
     assert heard == [BAD, BAD] and noted == [BAD]                        # seen by the owner, never answered
+
+
+def test_blacklisted_messages_are_searchable_but_not_read_by_syke(bot):
+    st = bot.storage
+    st.track(1, 10)
+    st.add_corpus(1, [(100, 10, 7, "pizza party tonight", 1_700_000_000.0, "Ada", 0, 0, 0)])
+    st.add_blacklisted_message(1, 200, 10, BAD, "BadGuy", "pizza is overrated", 1_700_000_100.0)
+    # The dashboard search sees both.
+    got = {r[0] for r in st.search_guild(1, ["pizza"], channel_ids=[10])}
+    assert got == {100, 200}
+    assert {r[0] for r in st.search_channel(1, 10, "pizza")} == {100, 200}
+    # SYKE's own corpus (yaps, Wrapped, profiles) never includes the blacklisted author.
+    assert BAD not in {aid for aid, _ in st.corpus(1)}
+    assert "overrated" not in " ".join(c for _, c in st.corpus(1))
+
+
+async def test_dispatch_stores_blacklisted_guild_messages_for_search(bot):
+    await bot._async_setup_hook()
+    bot.storage.track(55, 10)
+    stored = []
+    bot.storage.add_blacklisted_message = lambda *a: stored.append(a)
+    ch = NS(id=10)
+    bot.dispatch("message", NS(author=NS(id=BAD, display_name="BadGuy", name="bad"), guild=NS(id=55),
+                               channel=ch, id=777, content="find me later",
+                               created_at=NS(timestamp=lambda: 1.0)))
+    bot.dispatch("message", NS(author=NS(id=BAD, display_name="BadGuy", name="bad"), guild=NS(id=55),
+                               channel=NS(id=11), id=778, content="untracked channel",
+                               created_at=NS(timestamp=lambda: 2.0)))   # not a tracked channel: skipped
+    await asyncio.sleep(0.02)
+    assert len(stored) == 1 and stored[0][1] == 777 and stored[0][5] == "find me later"

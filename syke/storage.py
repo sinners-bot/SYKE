@@ -51,6 +51,19 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     guild_id INTEGER PRIMARY KEY,
     timezone TEXT
 );
+-- Messages from blacklisted users. Kept out of `corpus` (which feeds SYKE's yaps, Wrapped and profiles) so he
+-- never reads them, but searchable from the owner dashboard. Only the search view reads this table.
+CREATE TABLE IF NOT EXISTS blacklisted_messages (
+    guild_id    INTEGER NOT NULL,
+    message_id  INTEGER NOT NULL,
+    channel_id  INTEGER NOT NULL,
+    author_id   INTEGER NOT NULL,
+    author_name TEXT NOT NULL DEFAULT '',
+    content     TEXT NOT NULL,
+    created_at  REAL,
+    PRIMARY KEY (guild_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS blacklisted_messages_guild ON blacklisted_messages (guild_id);
 CREATE TABLE IF NOT EXISTS corpus (
     guild_id   INTEGER NOT NULL,
     message_id INTEGER NOT NULL,
@@ -421,6 +434,14 @@ class Storage:
             for column, kind in CORPUS_EXTRA_COLUMNS:
                 if column not in corpus_columns:
                     self._conn.execute(f"ALTER TABLE corpus ADD COLUMN {column} {kind}")
+            # What the dashboard search reads: every stored message plus blacklisted users'. SYKE's own corpus
+            # reads stay on `corpus` alone, so blacklisted users never reach his yaps, Wrapped or profiles.
+            self._conn.execute(
+                "CREATE VIEW IF NOT EXISTS searchable_corpus AS "
+                "SELECT guild_id, message_id, channel_id, author_id, author_name, content, created_at FROM corpus "
+                "UNION ALL "
+                "SELECT guild_id, message_id, channel_id, author_id, author_name, content, created_at "
+                "FROM blacklisted_messages")
             self._conn.commit()
 
     @property
@@ -537,6 +558,17 @@ class Storage:
             "ON CONFLICT(guild_id) DO UPDATE SET prefix = excluded.prefix",
             (guild_id, prefix),
         )
+
+    def add_blacklisted_message(self, guild_id: int, message_id: int, channel_id: int, author_id: int,
+                                author_name: str, content: str, created_at: float | None) -> None:
+        """Record one blacklisted user's message so the owner dashboard can still search it. SYKE never reads these."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO blacklisted_messages "
+                "(guild_id, message_id, channel_id, author_id, author_name, content, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(guild_id, message_id) DO NOTHING",
+                (guild_id, message_id, channel_id, author_id, author_name, content, created_at))
+            self._conn.commit()
 
     def add_corpus(self, guild_id: int, rows: list[CorpusRow]) -> int:
         """Store messages; returns how many were new. Known rows gain any timestamp/reactions they lacked.
@@ -1410,7 +1442,7 @@ class Storage:
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like = f"%{escaped}%"
         return self._read(
-            "SELECT message_id, author_id, author_name, content, created_at FROM corpus "
+            "SELECT message_id, author_id, author_name, content, created_at FROM searchable_corpus "
             "WHERE guild_id = ? AND channel_id = ? AND content != '' AND content LIKE ? ESCAPE '\\' "
             "ORDER BY created_at IS NULL, created_at DESC LIMIT ?",
             (guild_id, channel_id, like, limit),
@@ -1444,7 +1476,7 @@ class Storage:
         order = "DESC" if newest else "ASC"
         params.append(limit)
         return self._read(
-            "SELECT message_id, channel_id, author_id, author_name, content, created_at FROM corpus "
+            "SELECT message_id, channel_id, author_id, author_name, content, created_at FROM searchable_corpus "
             f"WHERE {' AND '.join(clauses)} ORDER BY created_at IS NULL, created_at {order} LIMIT ?",
             tuple(params),
         )
