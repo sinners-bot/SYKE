@@ -1331,3 +1331,36 @@ async def test_search_pinned_scans_live(dash):
         cl.session.cookie_jar.update_cookies(_session_cookie())
         body = await (await cl.get(f"/g/{guild.id}/c/10?q=pinned:true&here=1")).text()
         assert "read the rules" in body and "just chatting" not in body
+
+
+def test_media_links_in_text_get_inline_previews():
+    from syke.web import WebDashboard
+    import types
+    # A gif link pasted as text, plus a video link — both should preview inline.
+    skip = WebDashboard._media_urls_shown(types.SimpleNamespace(attachments=[], embeds=[]))
+    out = WebDashboard._media_in_text(
+        "lol https://api-cdn.rule34.xxx/images/2141/abc.gif and https://x.com/clip.mp4", skip)
+    assert len(out) == 2
+    assert "<img src='https://api-cdn.rule34.xxx/images/2141/abc.gif'" in out[0]
+    assert "<video" in out[1] and "clip.mp4" in out[1]
+    # A signed Discord CDN link keeps its query string (needed to load).
+    signed = "https://cdn.discordapp.com/attachments/1/2/STFU.gif?ex=abc&is=def&hm=99"
+    out2 = WebDashboard._media_in_text(f"check {signed}", set())
+    assert esc(signed) in out2[0] and "<img" in out2[0]   # query kept (HTML-escaped)
+    # Non-media links are left alone.
+    assert WebDashboard._media_in_text("see https://example.com/page", set()) == []
+
+
+def test_media_preview_skips_what_is_already_shown():
+    from syke.web import WebDashboard
+    import types
+    url = "https://cdn.discordapp.com/attachments/1/2/pic.gif"
+    m = types.SimpleNamespace(
+        attachments=[types.SimpleNamespace(url=url + "?ex=1", proxy_url=None)], embeds=[])
+    skip = WebDashboard._media_urls_shown(m)
+    # Same file already shown as an attachment -> no duplicate text preview.
+    assert WebDashboard._media_in_text(f"here {url}?ex=1", skip) == []
+    # An embed's image is skipped too.
+    emb = types.SimpleNamespace(attachments=[], embeds=[types.SimpleNamespace(
+        image=types.SimpleNamespace(url="https://img.site/a.png"), thumbnail=None, video=None, url=None)])
+    assert WebDashboard._media_in_text("x https://img.site/a.png", WebDashboard._media_urls_shown(emb)) == []

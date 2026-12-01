@@ -224,6 +224,11 @@ _INLINE_CODE = re.compile(r"(`{1,2})([^`]|[^`].*?[^`])\1", re.DOTALL)
 _DTS = re.compile(r"<t:(-?\d{1,13})(?::([tTdDfFR]))?>")
 _MASKED = re.compile(r"\[([^\[\]\n]{1,200})\]\(<?(https?://[^\s)<>]+)>?\)")
 _URL = re.compile(r"<(https?://[^\s>]+)>|https?://[^\s<]+[^\s<.,:;\"')\]!?*_~|]")
+# A bare link to a media file (Discord CDN, Tenor, rule34, anywhere). The query string is kept because signed
+# Discord CDN links need it. Used to preview media that was pasted as a link, the way Discord does.
+_MEDIA_URL = re.compile(
+    r"https?://[^\s<>|]+?\.(gif|gifv|png|jpe?g|webp|avif|bmp|mp4|webm|mov|m4v)(\?[^\s<>|]*)?", re.IGNORECASE)
+_VIDEO_EXT = {"mp4", "webm", "mov", "m4v"}
 _ATOM = re.compile("|".join(f"(?:{p.pattern})" for p in (_DTS, _TOKEN, _MASKED, _URL)))
 _EMPHASIS = (
     (re.compile(r"\|\|(.+?)\|\|", re.DOTALL), "<span class='spoiler' title='Spoiler: click to show'>{}</span>"),
@@ -1932,6 +1937,41 @@ channels.</li>
         return (f"<a class='att att-file' href='{url}' target='_blank' rel='noreferrer'>"
                 f"<span class='fi'>📎</span><span class='fn'>{fn}<br><span class='muted'>{kb}</span></span></a>")
 
+    @staticmethod
+    def _media_in_text(content: str, skip: set) -> list[str]:
+        """Inline previews for media URLs pasted into the message text (gifs, images, videos), like Discord's
+        link preview. Skips any URL already shown as an attachment or embed so nothing renders twice."""
+        out, seen = [], set()
+        for mo in _MEDIA_URL.finditer(content or ""):
+            url = mo.group(0)
+            bare = url.split("?", 1)[0]
+            if url in seen or url in skip or bare in skip:
+                continue
+            seen.add(url)
+            if mo.group(1).lower() in _VIDEO_EXT:
+                out.append(f"<div class='att'><video class='att-media' src='{esc(url)}' controls loop muted "
+                           f"playsinline preload='metadata'></video></div>")
+            else:
+                out.append(f"<a class='att' href='{esc(url)}' target='_blank' rel='noreferrer'>"
+                           f"<img src='{esc(url)}' alt='' loading='lazy'></a>")
+        return out
+
+    @staticmethod
+    def _media_urls_shown(m) -> set:
+        """URLs Discord already renders for this message (attachments + embed media), so text previews can skip them."""
+        shown = set()
+        for a in getattr(m, "attachments", []) or []:
+            for u in (getattr(a, "url", None), getattr(a, "proxy_url", None)):
+                if u:
+                    shown.add(u.split("?", 1)[0])
+        for e in getattr(m, "embeds", []) or []:
+            for obj in (getattr(e, "image", None), getattr(e, "thumbnail", None),
+                        getattr(e, "video", None), e):
+                u = getattr(obj, "url", None)
+                if u:
+                    shown.add(u.split("?", 1)[0])
+        return shown
+
     def _forward_html(self, m, guild) -> str:
         """Render forwarded message snapshots (Discord 'Forward') as a quoted block."""
         snaps = getattr(m, "message_snapshots", None) or []
@@ -2033,6 +2073,7 @@ channels.</li>
         atts = [self._attachment_html(a) for a in m.attachments]
         embeds = [self._embed_html(e, guild, names) for e in m.embeds]
         embeds = [h for h in embeds if h]
+        link_media = self._media_in_text(raw, self._media_urls_shown(m))
         components_html = self._components_html(getattr(m, "components", []) or [], guild, names)
         forward_html = self._forward_html(m, guild)
         reactions = self._reactions_bar(m)
@@ -2056,7 +2097,8 @@ channels.</li>
                 f"<a href='{esc(link)}' target='_blank' rel='noopener' title='Open in Discord'>↗</a></div>")
         return (f"<div class='m{' grouped' if same else ''}' data-mid='{m.id}' data-uid='{author.id}'>{av}{acts}"
                 f"<div class='content'>{reply}{head}{body}{''.join(stickers)}"
-                f"{''.join(atts)}{''.join(embeds)}{components_html}{forward_html}{reactions}</div></div>")
+                f"{''.join(atts)}{''.join(embeds)}{''.join(link_media)}"
+                f"{components_html}{forward_html}{reactions}</div></div>")
 
     def _from_cache(self, channel_id: int) -> list | None:
         """The newest page from discord.py's message cache, if it holds a full page for this channel.
