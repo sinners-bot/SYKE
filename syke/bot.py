@@ -35,7 +35,9 @@ from .freaky import FREAKY_KEY, freaky_rules, says_under_18
 from .freaky import clamp as freaky_clamp
 from .persona_core import ago
 from .edge import clamp as edge_clamp
+from . import ai
 from .ai import NO_PICK, compose_reply, pick_line, write_roast, write_ship_blurb, write_tldr
+from .render import bar as score_bar
 from .ask import AskUnavailable, ask
 from .cards import MESSAGE_VIEW_TIMEOUT, ProfileView, aura_page, build_pages, iq_page, leaderboard_page
 from .config import Settings, load_settings
@@ -2165,6 +2167,54 @@ class SykeCommands(commands.Cog, name="SYKE"):
         more_than = round(sum(v < user.aura.aura for v in others) / len(others) * 100) if len(others) >= 2 else None
         await ctx.reply(embed=aura_page(target.display_name, user.aura, more_than, target.display_avatar.url,
                                         demo=self.bot.storage.demo_mode(ctx.guild.id)))
+
+    @commands.command(name="meter", aliases=["menace", "simp", "scorecard", "rizzmeter"],
+                      help="Rate someone's rizz, menace, simp, clown and aura from how they post")
+    @commands.guild_only()
+    @commands.cooldown(1, 8, commands.BucketType.member)
+    @public()
+    async def meter(self, ctx: commands.Context, member: discord.Member | None = None) -> None:
+        assert ctx.guild is not None
+        target = member or ctx.author
+        if target.bot:
+            await ctx.reply(embed=notice("Nice try", "Bots have no rizz. Only uptime."), ephemeral=True)
+            return
+        if target.id in self.bot.storage.optouts(ctx.guild.id):
+            await ctx.reply(embed=notice("Off limits", f"{target.display_name} has opted out of being judged."),
+                            ephemeral=True)
+            return
+        async with ctx.typing():
+            texts = await self.corpus(ctx.guild, target.id)
+            if texts is None:
+                await ctx.reply(embed=self.bot.no_channels(ctx.guild.id))
+                return
+            if len(texts) < MIN_MIMIC_MESSAGES:
+                await ctx.reply(embed=notice(
+                    "Insufficient evidence 🔬",
+                    f"{target.display_name} has only **{len(texts)}** stored message"
+                    f"{'s' if len(texts) != 1 else ''} in the watched channels. SYKE needs a few more to rate them."
+                    + (f" Run `{self.p(ctx)}scanme` to dig up older ones." if target.id == ctx.author.id else "")),
+                    ephemeral=True)
+                return
+            scored = await ai.rate_meter(self.bot.settings, target.display_name, texts)
+        scored = scored or ai.offline_meter(target.display_name, texts, target.id)
+        await ctx.reply(embed=self._meter_card(target, scored))
+
+    _METER_ROWS = (("💬", "Rizz", "rizz"), ("😈", "Menace", "menace"), ("🥺", "Simp", "simp"),
+                   ("🤡", "Clown", "clown"), ("✨", "Aura", "aura"))
+
+    def _meter_card(self, target, scored: dict) -> discord.Embed:
+        headline = max(("rizz", "menace", "simp", "clown"), key=lambda k: scored.get(k, 0))
+        colour = {"rizz": 0xE91E63, "menace": 0x9B59B6, "simp": 0x3498DB, "clown": 0xF1C40F}[headline]
+        rows = "\n".join(f"{emoji} **{label}** `{score_bar(scored.get(key, 0))}` **{scored.get(key, 0)}**"
+                         for emoji, label, key in self._METER_ROWS)
+        card = discord.Embed(colour=discord.Colour(colour),
+                             description=f"{rows}\n\n*{discord.utils.escape_markdown(scored.get('verdict', ''))}*")
+        card.set_author(name="SYKE METER · 📊 Results")
+        card.title = f"{discord.utils.escape_markdown(target.display_name)}'s meter"
+        card.set_thumbnail(url=target.display_avatar.url)
+        card.set_footer(text="Scored from their messages • for the bit, not science")
+        return card
 
     def _off_limits(self, ctx: commands.Context, member) -> discord.Embed | None:
         if getattr(member, "bot", False):

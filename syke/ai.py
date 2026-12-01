@@ -911,6 +911,72 @@ async def write_ship_blurb(settings: Settings, left_name: str, right_name: str, 
         return None
 
 
+METER_STATS = ("rizz", "menace", "simp", "clown", "aura")
+
+METER_PROMPT = """You are SYKE, scoring one Discord member on five joke meters, from their real messages only.
+Rate how they actually come across, 0-100 each:
+- rizz: smoothness, charisma, flirty confidence
+- menace: unhinged, chaotic, no-filter, feral energy
+- simp: how much they fawn, gas others up, or beg for attention
+- clown: how much of a goofball / walking L they are
+- aura: overall presence and main-character energy
+
+Rules:
+- Base every score on the messages given. A quiet or dry chatter should score low; vary the numbers, no flat 50s.
+- "verdict": one deadpan SYKE sentence under 24 words that sums them up. Specific to these messages.
+- Roast the vibe, never identity. No comments on race, religion, gender, sexuality, disability, body, or real \
+mental-health diagnoses. No slurs, nothing explicit. Do not @mention anyone or invent messages.
+
+Reply with JSON only: {"rizz": int, "menace": int, "simp": int, "clown": int, "aura": int, "verdict": str}"""
+
+METER_TIMEOUT = 35
+
+
+async def rate_meter(settings: Settings, name: str, lines: list[str]) -> dict | None:
+    """Score a member on the five joke meters from their messages, or None without AI / on failure."""
+    if settings.ai_provider == "none" or not lines:
+        return None
+    user = f"MEMBER: {name}\n\nMESSAGES:\n{_numbered(lines[:60])}"
+    try:
+        data = await _complete(settings, METER_PROMPT, user, 0.8, METER_TIMEOUT)
+        scores = {k: max(0, min(100, int(data[k]))) for k in METER_STATS}
+        verdict = public_text(data.get("verdict"), 200)
+        return {**scores, "verdict": verdict} if len(verdict) >= 8 else None
+    except (KeyError, ValueError, TypeError):
+        return None
+    except Exception:
+        log.exception("AI meter failed; using the offline one")
+        return None
+
+
+def offline_meter(name: str, texts: list[str], seed: int) -> dict:
+    """A deterministic meter from simple signals in the messages, so it works without AI and never changes per user."""
+    import hashlib
+
+    blob = " ".join(texts).lower()
+    n = max(len(texts), 1)
+    hearts = sum(blob.count(x) for x in ("❤", "🥰", "😍", "😘", "💕", "💖", "love", "pookie", "queen", "king", "pls"))
+    skulls = sum(blob.count(x) for x in ("💀", "😭", "lmao", "lmfao", "fr", "💯", "🔥"))
+    caps = sum(1 for c in " ".join(texts) if c.isupper())
+    letters = sum(1 for c in " ".join(texts) if c.isalpha()) or 1
+    flirt = sum(blob.count(x) for x in ("😏", "😈", "👀", "rizz", "shawty", "wink", "hey ", "dm"))
+    clowny = sum(blob.count(x) for x in ("lol", "lmao", "oops", "🤡", "bruh", "💀", "goofy"))
+    exclaim = blob.count("!")
+
+    def mix(stat: str, signal: float) -> int:
+        base = int(hashlib.sha1(f"{seed}:{stat}".encode()).hexdigest(), 16) % 46 + 25   # 25-70, stable per person
+        return max(3, min(99, round(base + signal)))
+
+    scores = {
+        "rizz": mix("rizz", flirt / n * 40 + hearts / n * 8),
+        "menace": mix("menace", skulls / n * 18 + caps / letters * 120 + exclaim / n * 6),
+        "simp": mix("simp", hearts / n * 30),
+        "clown": mix("clown", clowny / n * 22),
+    }
+    scores["aura"] = max(3, min(99, round(sum(scores.values()) / 4 + (len(texts) ** 0.5))))
+    return {**scores, "verdict": f"{name} is running on vibes alone. SYKE has seen enough."}
+
+
 async def write_tldr(settings: Settings, channel: str, lines: list[tuple[str, str]], total: int,
                      facts: str = "") -> tuple[str, str] | None:
     """(summary, vibe) for a channel window, or None when there is no AI or it fails.

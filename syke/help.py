@@ -50,10 +50,12 @@ CATALOG: list[Category] = [
     Category(
         "profile", "🧠", "Profile & Vibes", EVERYONE,
         "SYKE's (gloriously unscientific) read on people, built from what they post.",
-        ["profile", "iq", "aura", "ship", "top", "tldr", "mimic", "dexify"],
+        ["profile", "iq", "aura", "meter", "ship", "top", "tldr", "mimic", "dexify"],
         {
             "profile": "The full personality report for someone — traits, a verdict, the works. "
                        "Defaults to you if you don't @mention anyone.",
+            "meter": "Rates someone's rizz, menace, simp, clown and aura from how they actually post. "
+                     "Defaults to you; `menace` and `simp` are shortcuts to the same card.",
             "ship": "Rates how well two people match from how they chat. "
                     "`ship` alone picks two random members; give one or two @mentions to aim it.",
             "top": "Server leaderboard for a trait. Try: funny, toxic, cringe, freaky, "
@@ -532,7 +534,7 @@ ACCESS_OF = {"afflict": MODERATOR, "puppet": MODERATOR, "cure": MODERATOR, "affl
              "verify": EVERYONE}
 
 BRIEF = {
-    "profile": "Full personality report", "iq": "IQ estimate", "aura": "Aura reading",
+    "profile": "Full personality report", "iq": "IQ estimate", "aura": "Aura reading", "meter": "Rizz/menace/simp meter",
     "ship": "How well two people match", "top": "Trait leaderboard", "tldr": "Catch up on the chat",
     "mimic": "Talk like someone", "dexify": "Dramatic… pedro… pauses",
     "ask": "Ask SYKE anything", "yap": "Let SYKE chime into chats", "talkative": "How often SYKE yaps",
