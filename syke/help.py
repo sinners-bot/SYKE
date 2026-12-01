@@ -423,7 +423,7 @@ CATALOG: list[Category] = [
         "syke", "🫀", "SYKE himself", EVERYONE,
         "SYKE has a life of its own: moods, favourites, grudges, a memory for promises, a nightly diary, and a "
         "father, Echo (whom only SYKE is allowed to roast). Be nice to him.",
-        ["mood", "bond", "favourites", "diary", "promises", "kept", "forgive", "persona", "edge", "freaky", "achievements"],
+        ["mood", "bond", "favourites", "diary", "dream", "promises", "kept", "forgive", "persona", "edge", "freaky", "achievements"],
         {
             "mood": "How SYKE feels right now and why. His mood moves with how people treat him and how busy the "
                     "chat is, fades back to calm over a few hours, and colours every reply he writes.",
@@ -431,6 +431,7 @@ CATALOG: list[Category] = [
                     "and your promises. Insults lower it, kindness raises it, saying sorry wins him back, and "
                     "feelings fade with time. Favourites get warmer replies; grudges get petty ones.",
             "favourites": "SYKE's favourite people here, the ones he holds grudges against, and his father.",
+            "dream": "A surreal dream he had",
             "diary": "SYKE writes a diary entry about the server's day every night around 23:30: who was nice, who "
                      "was rude, broken promises, the music, how he feels. `diary`, `diary yesterday`, "
                      "`diary 2026-11-20`, `diary list`. Managers: `diary channel #ch` posts it every night.",
@@ -453,7 +454,7 @@ CATALOG: list[Category] = [
                     "(0 normal, 1 spicy, 2 dark, 3 unhinged). No slurs at any level, and he drops the jokes "
                     "when someone is genuinely hurting.",
         },
-        sections=[("How he feels", ["mood", "bond", "favourites"]), ("His life", ["diary"]),
+        sections=[("How he feels", ["mood", "bond", "favourites"]), ("His life", ["diary", "dream"]),
                   ("Badges", ["achievements"]),
                   ("Promises", ["promises", "kept"]), ("Managers", ["forgive", "persona", "edge", "freaky"])],
     ),

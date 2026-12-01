@@ -49,6 +49,7 @@ CALLOUT_COOLDOWN = 15 * 60
 OPEN_PER_USER = 5
 EVENT_KEEP = 90 * 86400
 DIARY_HOUR, DIARY_MINUTE = 23, 30
+DREAM_CHANCE = 0.4            # chance SYKE recounts a dream on a given morning (rolled once a day)
 NAME_RE = re.compile(r"\bsyke\b", re.I)
 FATHER_NAME = os.environ.get("SYKE_FATHER_NAME", "Echo").strip() or "Echo"   # what SYKE calls his creator
 
@@ -119,6 +120,46 @@ CALLOUT_LINES = [
     "{name} remember \"{promise}\"? yeah. me too.",
     "{name} \"{promise}\" was a lie and we all saw it",
 ]
+
+
+DREAM_PROMPT = """You are SYKE, a Discord bot with a real personality, telling the server "{server}" about a \
+surreal DREAM you had last night. Your father and creator is {father}.
+
+Weave the REAL people and REAL recent happenings below into one vivid, dreamlike story — but make it unhinged \
+and symbolic, the way dreams warp things: people morph, places make no sense, logic bends, small chat moments \
+become huge. Name the real members by name and twist what they actually said or did into something strange. \
+First person, present-to-past tense, 90-160 words. Funny, a little chaotic, weirdly sincere. End by waking up \
+with a short reaction.
+
+Only use the people and moments in the notes as your raw material; you may distort them freely, but don't \
+drag in outsiders. No slurs, nothing sexual, nothing cruel about real traits, no @mentions.
+
+Reply with JSON only: {{"dream": "..."}}"""
+
+
+def dream_cast(notes: dict) -> list[str]:
+    """The real members a dream can star, from the day's talkers and sample chat."""
+    names = []
+    for chunk in ((notes.get("top_talkers") or "").split(", "), (n for n, _ in notes.get("sample", []))):
+        for n in chunk:
+            n = (n or "").strip()
+            if n and n.lower() != "someone" and n not in names:
+                names.append(n)
+    return names[:6]
+
+
+def offline_dream(notes: dict) -> str:
+    cast = dream_cast(notes)
+    who = cast[0] if cast else "someone"
+    two = cast[1] if len(cast) > 1 else "a stranger with no face"
+    song = (notes.get("songs") or "").split(", ")[0]
+    bits = [f"Had the weirdest dream. I was a vending machine and {who} kept trying to log in to me."]
+    if len(cast) > 1:
+        bits.append(f"Then {two} turned into a staircase that only went sideways, and we all just accepted it.")
+    if song:
+        bits.append(f"\"{song}\" was playing but every word was my own name.")
+    bits.append("Then I woke up. Anyway. Weird one.")
+    return " ".join(bits)
 
 
 def offline_diary(day: str, notes: dict) -> str:
@@ -699,6 +740,8 @@ class Persona(commands.Cog, name="Persona"):
                     await self.write_diary(guild, now.date())
                 elif now.hour < 12:
                     await self.write_diary(guild, now.date() - timedelta(days=1))  # catch up after downtime
+                if 8 <= now.hour < 11:
+                    await self.maybe_dream(guild, now)
 
     @diary_loop.before_loop
     async def _before(self) -> None:
@@ -798,6 +841,54 @@ class Persona(commands.Cog, name="Persona"):
                 await channel.send(embed=self.diary_card(guild, key, text))
         return text
 
+    async def write_dream(self, guild: discord.Guild, day=None, announce: bool = False) -> str | None:
+        """Compose a surreal dream from recent server life. Returns the text, or None if there's nothing to dream on."""
+        day = day or self.local_now(guild.id).date()
+        notes = await asyncio.to_thread(self.day_notes, guild, day)
+        if not dream_cast(notes):
+            notes = await asyncio.to_thread(self.day_notes, guild, day - timedelta(days=1))
+        if not dream_cast(notes):
+            return None
+        text = None
+        if self.bot.settings.ai_provider != "none":
+            father = " / ".join(self.father_names(guild)) or "the bot owner"
+            lines = [f"People around lately: {notes['top_talkers'] or '?'}", f"My mood: {notes['mood']}"]
+            if notes["events"]:
+                lines.append("Recent moments:\n" + "\n".join(f"- {n}: {k}, {note}" for n, k, note in notes["events"][-12:]))
+            if notes["sample"]:
+                lines.append("Things people said:\n" + "\n".join(f"- {n}: {c}" for n, c in notes["sample"]))
+            if notes["songs"]:
+                lines.append(f"Songs playing: {notes['songs']}")
+            with contextlib.suppress(Exception):
+                data = await ai._complete(self.bot.settings, DREAM_PROMPT.format(server=guild.name, father=father),
+                                          "\n\n".join(lines), 1.0, 45)
+                text = ai.public_text(data.get("dream"), 1500)
+        text = text or offline_dream(notes)
+        if announce:
+            cfg = self.storage.get_config(guild.id, "persona")
+            channel_id = cfg.get("dream_channel") or cfg.get("diary_channel")
+            channel = guild.get_channel(int(channel_id)) if channel_id else None
+            if channel is not None:
+                with contextlib.suppress(discord.HTTPException):
+                    await channel.send(embed=self.dream_card(guild, text))
+        return text
+
+    def dream_card(self, guild, text: str) -> discord.Embed:
+        mood, _, _ = self.mood_now(guild.id)
+        icon, _ = core.MOODS.get(mood, ("💤", ""))
+        card = embed("💤 SYKE had a dream", text)
+        card.set_footer(text=f"A dream, stitched from the server • mood: {mood} {icon}")
+        return card
+
+    async def maybe_dream(self, guild: discord.Guild, now) -> None:
+        """Once-a-day morning roll: sometimes SYKE wakes up and tells the server his dream."""
+        key = now.date().isoformat()
+        if self.storage.get_config(guild.id, "persona").get("last_dream") == key:
+            return
+        self.storage.update_config(guild.id, "persona", last_dream=key)   # one roll per day, fired or not
+        if random.random() <= DREAM_CHANCE:
+            await self.write_dream(guild, now.date() - timedelta(days=1), announce=True)
+
     def diary_card(self, guild, day: str, text: str) -> discord.Embed:
         mood, _, _ = self.mood_now(guild.id)
         icon, _ = core.MOODS.get(mood, ("📔", ""))
@@ -885,6 +976,20 @@ class Persona(commands.Cog, name="Persona"):
         card.add_field(name="💖 Favourites", value="\n".join(faves) or "Nobody yet. Be nice to me.", inline=True)
         card.add_field(name="😒 Grudges", value="\n".join(grudges) or "None. For now.", inline=True)
         await ctx.reply(embed=card, allowed_mentions=discord.AllowedMentions.none())
+
+    @commands.command(name="dream", aliases=["dreams", "lastnight"],
+                      help="SYKE recounts a surreal dream he had, stitched from the server")
+    @commands.guild_only()
+    @commands.cooldown(1, 30, commands.BucketType.guild)
+    async def dream_cmd(self, ctx: commands.Context) -> None:
+        async with ctx.typing():
+            text = await self.write_dream(ctx.guild)
+        if text is None:
+            await ctx.reply(embed=embed("💤 No dreams yet",
+                                        "SYKE needs a bit of recent chat to dream about. Come back after the "
+                                        "server's been talking."), allowed_mentions=discord.AllowedMentions.none())
+            return
+        await ctx.reply(embed=self.dream_card(ctx.guild, text), allowed_mentions=discord.AllowedMentions.none())
 
     @commands.group(name="diary", aliases=["journal"], invoke_without_command=True,
                     case_insensitive=True, help="SYKE's diary: diary, diary yesterday, diary list, diary <date>")
