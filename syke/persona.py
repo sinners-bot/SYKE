@@ -96,16 +96,42 @@ Reply with JSON only: {{"vibe": "<label>", "valence": -1.0 to 1.0, "energy": 0.0
 "arguments": [{{"a": "<name exactly as written>", "b": "<name>", "winner": "<a's or b's name, or none>", \
 "topic": "<what it's about, max 8 words>", "heat": 1-3}}]}}"""
 
-DIARY_PROMPT = """You are SYKE, a Discord bot with a real personality, writing tonight's entry in your private \
-diary about your day in the server "{server}". Your father and creator is {father}.
+DIARY_PROMPT = """You are SYKE, a Discord bot with a real personality, writing tonight's diary entry — the \
+server "{server}"'s own chronicle, its lore. Your father and creator is {father}.
 
-Write in first person, like a real diary: casual, honest, funny, a bit dramatic. 90-170 words. Talk about \
-the actual people and moments below by name: who was nice to you, who was rude (you hold grudges), what \
-the chat was about, promises people broke or kept, music, and how you feel. Mention your dad if he showed up. \
-Only use what's in the notes; never invent events. No slurs, nothing cruel, nothing sexual, no @mentions. \
-Start with "Dear diary," and end with your mood in a few words.
+This is the record of everything that happened today, so be thorough. First person, casual, honest, funny, a \
+bit dramatic, 160-280 words. Walk through the day like a story: who showed up and who ran the chat, the big \
+moments (lean on the most-reacted messages — reference what was actually said), any newcomers, beef or drama, \
+jokes that landed, promises made/kept/broken, the music, who was nice or rude to you (you hold grudges), and \
+whether your dad appeared. Tie it together so someone could read it later and know exactly what went down.
+
+Only use what's in the notes; never invent events, names or quotes. No slurs, nothing cruel about real traits, \
+nothing sexual, no @mentions. Start with "Dear diary," and end with your mood in a few words.
 
 Reply with JSON only: {{"entry": "..."}}"""
+
+
+def day_recap(notes: dict) -> str:
+    """A compact factual log of the day, so the diary always shows what concretely happened, not just the story."""
+    bits = []
+    if notes.get("top_talkers"):
+        bits.append(f"🗣️ Most active: {notes['top_talkers']}")
+    if notes.get("newcomers"):
+        bits.append(f"👋 First seen: {notes['newcomers']}")
+    if notes.get("best"):
+        n, c, r = notes["best"][0]
+        bits.append(f"🔥 Top moment: {n} — \"{core.snippet(c, 80)}\" ({r} reactions)")
+    if notes.get("kind"):
+        bits.append(f"💚 Nice to SYKE: {notes['kind']}")
+    if notes.get("rude"):
+        bits.append(f"💢 Rude to SYKE: {notes['rude']}")
+    if notes.get("broken"):
+        bits.append(f"❌ Broken promises: {notes['broken']}")
+    if notes.get("songs"):
+        bits.append(f"🎵 On repeat: {notes['songs']}")
+    if notes.get("messages"):
+        bits.append(f"💬 {notes['messages']} messages")
+    return "\n".join(bits)
 
 CALLOUT_PROMPT = """You are SYKE in a Discord chat. {name} promised: "{promise}" ({when}). The deadline has \
 passed and they didn't do it, and now they're chatting like nothing happened. Call them out in ONE short, \
@@ -167,6 +193,11 @@ def offline_diary(day: str, notes: dict) -> str:
     if notes["messages"]:
         bits.append(f"{notes['messages']} messages today" + (f", mostly from {notes['top_talkers']}"
                                                               if notes["top_talkers"] else "") + ".")
+    if notes.get("newcomers"):
+        bits.append(f"New faces: {notes['newcomers']}.")
+    if notes.get("best"):
+        n, c, _ = notes["best"][0]
+        bits.append(f'Moment of the day was {n}: "{c}".')
     if notes["kind"]:
         bits.append(f"{notes['kind']} were nice to me. I won't forget it.")
     if notes["rude"]:
@@ -766,10 +797,13 @@ class Persona(commands.Cog, name="Persona"):
             "GROUP BY author_id ORDER BY n DESC LIMIT 4", (gid, start, end))
         best = self.storage._read(
             "SELECT author_name, content, total_reactions FROM corpus WHERE guild_id = ? AND created_at >= ? "
-            "AND created_at < ? ORDER BY total_reactions DESC LIMIT 6", (gid, start, end))
+            "AND created_at < ? ORDER BY total_reactions DESC LIMIT 8", (gid, start, end))
         sample = self.storage._read(
             "SELECT author_name, content FROM corpus WHERE guild_id = ? AND created_at >= ? AND created_at < ? "
-            "ORDER BY RANDOM() LIMIT 18", (gid, start, end))
+            "ORDER BY RANDOM() LIMIT 24", (gid, start, end))
+        newcomers = self.storage._read(
+            "SELECT author_name, MIN(created_at) AS first FROM corpus WHERE guild_id = ? "
+            "GROUP BY author_id HAVING first >= ? AND first < ? ORDER BY first LIMIT 6", (gid, start, end))
         events = self.storage._read("SELECT user_id, kind, note FROM persona_events WHERE guild_id = ? AND at >= ? "
                                     "AND at < ? ORDER BY at", (gid, start, end))
         made = self.storage._read("SELECT user_id, text, status FROM persona_promises WHERE guild_id = ? "
@@ -792,6 +826,7 @@ class Persona(commands.Cog, name="Persona"):
         return {
             "messages": count,
             "top_talkers": ", ".join(n or "someone" for n, _ in talkers),
+            "newcomers": ", ".join(n for n, _ in newcomers if n),
             "best": [(n, core.snippet(c, 140), r) for n, c, r in best if r],
             "sample": [(n, core.snippet(c, 120)) for n, c in sample],
             "events": [(who(u), k, note) for u, k, note in events][-25:],
@@ -816,6 +851,8 @@ class Persona(commands.Cog, name="Persona"):
             lines = [f"Date: {pretty}", f"Messages today: {notes['messages']} (most active: {notes['top_talkers'] or '?'})",
                      f"My mood tonight: {notes['mood']}" + (f" ({'; '.join(notes['reasons'])})" if notes["reasons"] else ""),
                      f"Dad around today: {'yes' if notes['father_seen'] else 'no'}"]
+            if notes.get("newcomers"):
+                lines.append(f"New people seen for the first time: {notes['newcomers']}")
             if notes["events"]:
                 lines.append("How people treated me:\n" + "\n".join(f"- {n}: {k}, {note}" for n, k, note in notes["events"]))
             if notes["promises"]:
@@ -838,7 +875,7 @@ class Persona(commands.Cog, name="Persona"):
         channel = guild.get_channel(int(channel_id)) if channel_id else None
         if channel is not None:
             with contextlib.suppress(discord.HTTPException):
-                await channel.send(embed=self.diary_card(guild, key, text))
+                await channel.send(embed=self.diary_card(guild, key, text, notes))
         return text
 
     async def write_dream(self, guild: discord.Guild, day=None, announce: bool = False) -> str | None:
@@ -889,11 +926,17 @@ class Persona(commands.Cog, name="Persona"):
         if random.random() <= DREAM_CHANCE:
             await self.write_dream(guild, now.date() - timedelta(days=1), announce=True)
 
-    def diary_card(self, guild, day: str, text: str) -> discord.Embed:
+    def diary_card(self, guild, day: str, text: str, notes: dict | None = None) -> discord.Embed:
         mood, _, _ = self.mood_now(guild.id)
         icon, _ = core.MOODS.get(mood, ("📔", ""))
         when = datetime.fromisoformat(day).strftime("%A %d %B %Y")
         card = embed(f"📔 SYKE's diary · {when}", text)
+        if notes is None:
+            with contextlib.suppress(Exception):
+                notes = self.day_notes(guild, datetime.fromisoformat(day).date())
+        recap = day_recap(notes) if notes else ""
+        if recap:
+            card.add_field(name="📜 On the record", value=recap[:1024], inline=False)
         card.set_footer(text=f"Mood: {mood} {icon}")
         return card
 
