@@ -272,6 +272,25 @@ def talk_partners(activity: list[tuple], user_id: int, window: float = 120.0) ->
     return [(names.get(uid) or "someone", n) for uid, n in scores.most_common(3) if names.get(uid)]
 
 
+def vibe_sample(contents: list[str], k: int = 110) -> list[str]:
+    """A representative spread of someone's year for the persona read: drop one-word noise and near-duplicates,
+    then sample evenly across the whole year instead of just the first messages."""
+    seen, kept = set(), []
+    for text in contents:
+        clean = " ".join((text or "").split())
+        if len(clean.split()) < 2:
+            continue
+        key = clean.lower()[:60]
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(clean)
+    if len(kept) <= k:
+        return kept
+    step = len(kept) / k                          # even spread start-to-end, not just the first k
+    return [kept[int(i * step)] for i in range(k)]
+
+
 def hour_label(hour: int | None) -> str:
     if hour is None:
         return "—"
@@ -1076,7 +1095,7 @@ class Social(commands.Cog, name="Social"):
                         badge_list.append((badge.name, await self.emoji_image(badge.emoji)))
             png = await asyncio.to_thread(render_wrapped, who.display_name, year, stats, avatar, icon, guild.name,
                                           badge_list)
-            contents = [r[2] for r in rows if r[2] and r[2].strip()]
+            contents = vibe_sample([r[2] for r in rows if r[2] and r[2].strip()])
             persona = await ai.wrapped_persona(self.bot.settings, who.display_name, contents)
             persona = persona or ai.offline_persona(who.display_name, contents, who.id)
             persona_png = await asyncio.to_thread(render_persona_card, who.display_name, year, persona, avatar,
@@ -1087,7 +1106,16 @@ class Social(commands.Cog, name="Social"):
         if stats.get("best"):
             best = discord.utils.escape_mentions(" ".join(stats["best"].split()))[:200]
             card.description = f"😂 Funniest message ({stats['best_laughs']} laughs):\n> {best}"
-        card.set_footer(text=f"From {len(rows):,} stored messages this year  ·  ▶ for Your Vibe")
+        text_channels = [c for c in getattr(guild, "channels", []) if isinstance(c, discord.TextChannel)]
+        tracked = self.bot.storage.tracked(guild.id)
+        covered = sum(1 for c in text_channels if c.id in tracked)
+        total = len(text_channels)
+        if total and covered < total:            # be honest: Wrapped only counts the channels SYKE watches
+            card.description = ((card.description or "")
+                                + f"\n\n-# ⚠️ Only counting **{covered}/{total}** channels. "
+                                  f"An admin can run `{self.p(ctx)}trackall` for a true Wrapped.").strip()
+        coverage = f"{covered}/{total} channels watched" if total else "stored messages"
+        card.set_footer(text=f"From {len(rows):,} messages in {coverage}  ·  ▶ for Your Vibe")
         vibe_card = discord.Embed(colour=discord.Colour.from_str("#17B8A0"))
         vibe_card.set_author(name=f"{who.display_name}'s {year} Wrapped · Your Vibe")
         vibe_card.set_image(url=f"attachment://vibe-{year}.png")

@@ -461,3 +461,44 @@ def test_wrapped_view_pages_with_buttons():
     view._sync()
     assert view.counter.label == "2/2" and not view.prev.disabled and view.next.disabled
     assert view.file().filename == "vibe.png"
+
+
+def test_vibe_sample_dedupes_filters_and_spreads():
+    from syke import social
+    items = ["hi"] * 40 + [f"real message number {i} here" for i in range(200)] + ["dupe line"] * 15
+    out = social.vibe_sample(items, k=50)
+    assert len(out) == 50 and len(set(out)) == 50          # deduped
+    assert all(len(x.split()) >= 2 for x in out)           # one-word noise dropped
+    assert "real message number 0 here" in out[0] and "19" in out[-1]   # spread across the year
+    assert social.vibe_sample(["one", "two", "ok go now"]) == ["ok go now"]   # short ones filtered
+
+
+async def test_trackall_watches_every_readable_channel():
+    import types
+    from syke.bot import SykeCommands
+    tracked = set()
+
+    class Store:
+        def track(self, gid, cid):
+            new = cid not in tracked
+            tracked.add(cid)
+            return new
+    cog = SykeCommands.__new__(SykeCommands)
+    cog.bot = types.SimpleNamespace(storage=Store(),
+                                    scanner=types.SimpleNamespace(invalidate=lambda gid: None))
+    cog.p = lambda ctx: "$"
+
+    def chan(cid, can):
+        perms = types.SimpleNamespace(view_channel=can, read_message_history=can)
+        return types.SimpleNamespace(id=cid, permissions_for=lambda m, p=perms: p)
+    me = object()
+    guild = types.SimpleNamespace(id=1, me=me, text_channels=[chan(10, True), chan(11, True), chan(12, False)])
+    sent = []
+
+    async def reply(*a, **k):
+        sent.append(k.get("embed"))
+    ctx = types.SimpleNamespace(guild=guild, reply=reply)
+    await SykeCommands.trackall.callback(cog, ctx)
+    assert tracked == {10, 11}                             # only the two readable ones
+    body = sent[-1].description
+    assert "**2** new channel" in body and "Skipped **1**" in body and "collect all" in body

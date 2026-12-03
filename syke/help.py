@@ -188,7 +188,7 @@ CATALOG: list[Category] = [
     Category(
         "setup", "⚙️", "Setup & Settings", ADMIN,
         "Configure SYKE for your server: verification, welcomes, awards and what it reads.",
-        ["verify", "welcome", "awards", "track", "untrack", "channels", "prefix", "timezone",
+        ["verify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
          "rescan", "collect", "dashboard", "demo", "sample"],
         {
             "verify": "A one-click verification gate. `verify setup` walks through the role, channel, button and "
@@ -522,7 +522,7 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
     "security": ("Security", "Anti-nuke and anti-raid. Off until you turn it on.", []),
     "setup": ("Setup", "Verification, welcomes and what SYKE reads.", [
         ("Members", ["verify", "welcome", "awards"]),
-        ("Reading", ["track", "untrack", "channels", "rescan", "collect"]),
+        ("Reading", ["track", "trackall", "untrack", "channels", "rescan", "collect"]),
         ("Server", ["prefix", "timezone", "dashboard", "demo", "sample"])]),
     "meta": ("About", "SYKE itself, and your data.", [
         ("SYKE", ["help", "about", "invite", "showcase", "diagnose", "inviter"]),
@@ -557,7 +557,7 @@ BRIEF = {
     "antispam": "Floods, mentions and caps",
     "antinuke": "Stop rogue admins", "antiraid": "Stop join raids", "raidmode": "Lock the gate now",
     "verify": "Verify members", "welcome": "Welcome message", "awards": "Weekly chat awards",
-    "track": "Let SYKE read a channel", "untrack": "Stop reading a channel",
+    "track": "Let SYKE read a channel", "trackall": "Watch every readable channel", "untrack": "Stop reading a channel",
     "channels": "Settings and watched channels", "rescan": "Re-read watched channels",
     "collect": "Read older history", "prefix": "Change the prefix", "timezone": "Server timezone",
     "dashboard": "Every setting, with buttons", "demo": "Add fake test members", "sample": "A demo member's report",

@@ -3035,6 +3035,33 @@ class SykeCommands(commands.Cog, name="SYKE"):
         body = f"Stopped watching {channel.mention}." if removed else f"{channel.mention} wasn't being watched."
         await ctx.reply(embed=notice("Channel untracked", body, BRAND), ephemeral=True)
 
+    @commands.command(name="trackall", aliases=["watchall", "trackeverything"],
+                      help="Track every channel SYKE can read, so stats and Wrapped are complete")
+    @commands.guild_only()
+    @admin()
+    async def trackall(self, ctx: commands.Context) -> None:
+        me = ctx.guild.me
+        added = already = skipped = 0
+        for channel in ctx.guild.text_channels:
+            perms = channel.permissions_for(me)
+            if perms.view_channel and perms.read_message_history:
+                if self.bot.storage.track(ctx.guild.id, channel.id):
+                    added += 1
+                else:
+                    already += 1
+            else:
+                skipped += 1
+        self.bot.scanner.invalidate(ctx.guild.id)
+        lines = [f"✅ Now watching **{added}** new channel{'s' if added != 1 else ''}."]
+        if already:
+            lines.append(f"Already had **{already}**.")
+        if skipped:
+            lines.append(f"⚠️ Skipped **{skipped}** I can't read — give SYKE **View Channel** + "
+                         "**Read Message History** there, then run this again.")
+        lines.append(f"Now run `{self.p(ctx)}collect all` to backfill history, so Wrapped and stats "
+                     "cover the whole year, not just from now on.")
+        await ctx.reply(embed=notice("Tracking everything 📡", "\n".join(lines), BRAND), ephemeral=True)
+
     @commands.hybrid_command(name="channels", aliases=["settings", "config"], description="Show SYKE's settings and watched channels")
     @admin()
     async def channels(self, ctx: commands.Context) -> None:
