@@ -422,6 +422,82 @@ def render_wrapped(name: str, year: int, stats: dict, avatar: bytes | None = Non
     return out.getvalue()
 
 
+def _no_tofu(text: str) -> str:
+    """Drop emoji and exotic symbols the Poppins font can't draw, so the card never shows boxes."""
+    return "".join(c for c in (text or "") if c == "\n" or 0x20 <= ord(c) < 0x2500).strip()
+
+
+def _wrap(draw, text: str, font, width: int, lines: int = 2) -> list[str]:
+    out, line = [], ""
+    for word in text.split():
+        trial = f"{line} {word}".strip()
+        if draw.textlength(trial, font=font) <= width or not line:
+            line = trial
+        else:
+            out.append(line)
+            line = word
+            if len(out) == lines:
+                break
+    if line and len(out) < lines:
+        out.append(line)
+    return out or ["—"]
+
+
+def render_persona_card(name: str, year: int, persona: dict, avatar: bytes | None = None,
+                        message_count: int = 0) -> bytes:
+    """The Spotify-style 'Your Vibe' page: sound status, the place you'd feel at home, and your Discord age."""
+    W, H = 1080, 1350
+    top, bottom = (14, 116, 144), (168, 42, 132)                     # teal -> magenta, distinct from the main card
+    grad = Image.new("RGB", (1, H))
+    for y in range(H):
+        t = y / H
+        grad.putpixel((0, y), tuple(int(top[i] * (1 - t) + bottom[i] * t) for i in range(3)))
+    card = grad.resize((W, H)).convert("RGBA")
+    shade = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(shade).ellipse((-300, 760, 920, 1760), fill=60)
+    card.paste((8, 6, 18), (0, 0), shade)
+    white = (255, 255, 255)
+
+    if avatar:
+        with contextlib.suppress(OSError):
+            face = ImageOps.fit(Image.open(io.BytesIO(avatar)).convert("RGB"), (150, 150), Image.LANCZOS)
+            mask = Image.new("L", (150, 150), 0)
+            ImageDraw.Draw(mask).ellipse((0, 0, 150, 150), fill=255)
+            card.paste(face, (70, 70), mask)
+    draw = ImageDraw.Draw(card)
+    draw.text((245, 82), f"{year} WRAPPED", font=_font("Poppins-Bold.ttf", 34), fill=(225, 245, 255))
+    draw.text((245, 124), "YOUR VIBE", font=_font("Poppins-Bold.ttf", 60), fill=white)
+    draw.text((247, 200), _no_tofu(name) or name, font=_fit(draw, name, "Poppins-Medium.ttf", 28, 760),
+              fill=(225, 235, 255))
+
+    panels = [("SOUND STATUS", persona.get("sound_status", "—"), persona.get("status_blurb", "")),
+              ("YOU'D FEEL AT HOME IN", persona.get("home_place", "—"), persona.get("place_blurb", "")),
+              ("DISCORD AGE", str(persona.get("discord_age", "—")), persona.get("age_blurb", ""))]
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    y = 310
+    for _ in panels:
+        ImageDraw.Draw(overlay).rounded_rectangle((60, y, W - 60, y + 300), radius=30, fill=(255, 255, 255, 26))
+        y += 330
+    card = Image.alpha_composite(card, overlay)
+    draw = ImageDraw.Draw(card)
+    y = 310
+    for label, value, blurb in panels:
+        draw.text((96, y + 30), label, font=_font("Poppins-Medium.ttf", 28), fill=(220, 235, 255))
+        value_font = _fit(draw, _no_tofu(value), "Poppins-Bold.ttf", 84, W - 220, 34)
+        draw.text((96, y + 74), _no_tofu(value) or "—", font=value_font, fill=white)
+        blurb_font = _font("Poppins-Medium.ttf", 30)
+        for i, line in enumerate(_wrap(draw, _no_tofu(blurb), blurb_font, W - 220, 2)):
+            draw.text((96, y + 196 + i * 40), line, font=blurb_font, fill=(235, 240, 255))
+        y += 330
+    if message_count:
+        foot = f"Judged by SYKE from {message_count:,} messages this year"
+        draw.text((70, H - 96), foot, font=_fit(draw, foot, "Poppins-Medium.ttf", 30, 940, 18), fill=white)
+    draw.text((W - 150, H - 60), "SYKE", font=_font("Poppins-Bold.ttf", 28), fill=(225, 240, 255))
+    out = io.BytesIO()
+    card.convert("RGB").save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
 # Vibe
 
 VIBE_PROMPT = """You read the last messages of a Discord channel and judge its vibe like a funny friend would.
@@ -954,14 +1030,26 @@ class Social(commands.Cog, name="Social"):
                         badge_list.append((badge.name, await self.emoji_image(badge.emoji)))
             png = await asyncio.to_thread(render_wrapped, who.display_name, year, stats, avatar, icon, guild.name,
                                           badge_list)
-        file = discord.File(io.BytesIO(png), filename=f"wrapped-{year}.png")
+            contents = [r[2] for r in rows if r[2] and r[2].strip()]
+            persona = await ai.wrapped_persona(self.bot.settings, who.display_name, contents)
+            persona = persona or ai.offline_persona(who.display_name, contents, who.id)
+            persona_png = await asyncio.to_thread(render_persona_card, who.display_name, year, persona, avatar,
+                                                  len(rows))
+        files = [discord.File(io.BytesIO(png), filename=f"wrapped-{year}.png"),
+                 discord.File(io.BytesIO(persona_png), filename=f"vibe-{year}.png")]
         card = discord.Embed(colour=discord.Colour.from_str("#EC4899"))
         card.set_image(url=f"attachment://wrapped-{year}.png")
         if stats.get("best"):
             best = discord.utils.escape_mentions(" ".join(stats["best"].split()))[:200]
             card.description = f"😂 Funniest message ({stats['best_laughs']} laughs):\n> {best}"
         card.set_footer(text=f"From {len(rows):,} stored messages this year")
-        await ctx.reply(embed=card, file=file, allowed_mentions=discord.AllowedMentions.none())
+        vibe_card = discord.Embed(colour=discord.Colour.from_str("#17B8A0"))
+        vibe_card.set_image(url=f"attachment://vibe-{year}.png")
+        vibe_card.description = (f"🩺 **Sound status:** {persona['sound_status']}\n"
+                                 f"🏠 **Feels at home in:** {persona['home_place']}\n"
+                                 f"🎂 **Discord age:** {persona['discord_age']}")
+        await ctx.reply(embeds=[card, vibe_card], files=files,
+                        allowed_mentions=discord.AllowedMentions.none())
 
     @commands.command(name="wrapped", aliases=["recapcard", "yearreview"],
                       help="Your year on the server, Spotify Wrapped style")

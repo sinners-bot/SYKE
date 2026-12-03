@@ -911,6 +911,87 @@ async def write_ship_blurb(settings: Settings, left_name: str, right_name: str, 
         return None
 
 
+PERSONA_PROMPT = """You are SYKE, writing the playful "Your Vibe" page of {name}'s year-end Wrapped for the \
+server, judged ONLY from how they actually chat (the messages below). Spotify-Wrapped energy: punchy, flattering-\
+but-honest, a little unhinged, never mean about real traits.
+
+Give three verdicts:
+1. "sound_status": a 2-4 word status label for their whole energy, like a dating-app status — e.g. "Chronically \
+Online", "Emotionally Available", "Menace To Society", "Lowkey Lurking", "Delulu & Thriving", "Touch-Grass \
+Resistant". Make it fit THEM.
+2. "home_place": the one place this person would feel completely at home — a vivid vibe-place, not a real town. \
+E.g. "a 3am Waffle House", "a Berlin basement at 2am", "a cottagecore reading nook", "the back of a Twitch chat". \
+Judge it from their energy.
+3. "discord_age": an integer guess (13-99) of how old they *read* online from how they type (slang, emoji, \
+punctuation, caps) — this is a vibe age, not their real age. Lots of slang/emoji skews young; full punctuation \
+and long sentences skew older.
+
+Each gets a one-line blurb (under 18 words) explaining the read, in SYKE's voice. No slurs, nothing sexual, no \
+real-trait insults (race, body, gender, etc.), no @mentions, don't quote messages verbatim.
+
+Reply with JSON only: {{"sound_status": str, "status_blurb": str, "home_place": str, "place_blurb": str, \
+"discord_age": int, "age_blurb": str}}"""
+
+PERSONA_TIMEOUT = 40
+
+
+async def wrapped_persona(settings: Settings, name: str, lines: list[str]) -> dict | None:
+    """The Spotify-style 'Your Vibe' verdicts (sound status, home place, Discord age) from a year of chat."""
+    if settings.ai_provider == "none" or len(lines) < 10:
+        return None
+    user = f"MEMBER: {name}\n\nTHEIR MESSAGES THIS YEAR:\n{_numbered(lines[:80])}"
+    try:
+        data = await _complete(settings, PERSONA_PROMPT.format(name=name), user, 0.85, PERSONA_TIMEOUT)
+        age = max(13, min(99, int(data["discord_age"])))
+        out = {
+            "sound_status": public_text(data["sound_status"], 40),
+            "status_blurb": public_text(data.get("status_blurb"), 120),
+            "home_place": public_text(data["home_place"], 60),
+            "place_blurb": public_text(data.get("place_blurb"), 120),
+            "discord_age": age,
+            "age_blurb": public_text(data.get("age_blurb"), 120),
+        }
+        return out if out["sound_status"] and out["home_place"] else None
+    except (KeyError, ValueError, TypeError):
+        return None
+    except Exception:
+        log.exception("AI wrapped persona failed; using the offline one")
+        return None
+
+
+_STATUSES = ("Chronically Online", "Emotionally Available", "Lowkey Lurking", "Menace To Society",
+             "Delulu & Thriving", "Certified Yapper", "Mysterious & Unbothered", "Touch-Grass Resistant")
+_PLACES = ("a 3am Waffle House", "a Berlin basement at 2am", "a cottagecore reading nook",
+           "the back row of a lecture hall", "a 24-hour gas station", "a group chat that never sleeps",
+           "a rooftop at golden hour", "a cozy Discord VC with one friend")
+
+
+def offline_persona(name: str, lines: list[str], seed: int) -> dict:
+    """A deterministic 'Your Vibe' from simple signals, so Wrapped's persona page works without AI."""
+    import hashlib
+
+    blob = " ".join(lines).lower()
+    n = max(len(lines), 1)
+    slang = sum(blob.count(x) for x in (" fr", "ngl", "lowkey", "istg", "💀", "😭", "lmao", "bruh", "deadass", "idk"))
+    emoji = sum(1 for c in " ".join(lines) if ord(c) > 0x2600)
+    avg_len = sum(len(line.split()) for line in lines) / n
+    punct = blob.count(".") + blob.count(",")
+    youth = slang / n * 6 + emoji / n * 2 - avg_len * 0.4 - punct / n * 1.5
+    age = int(max(14, min(40, round(24 - youth))))
+
+    def pick(options):
+        return options[int(hashlib.sha1(f"{seed}:{options[0]}".encode()).hexdigest(), 16) % len(options)]
+
+    return {
+        "sound_status": pick(_STATUSES),
+        "status_blurb": f"SYKE read {name}'s whole year and stands by it.",
+        "home_place": pick(_PLACES),
+        "place_blurb": "Where the vibe matches the energy.",
+        "discord_age": age,
+        "age_blurb": "Typed into existence. Not a real birth certificate.",
+    }
+
+
 METER_STATS = ("rizz", "menace", "simp", "clown", "aura")
 
 METER_PROMPT = """You are SYKE, scoring one Discord member on five joke meters, from their real messages only.

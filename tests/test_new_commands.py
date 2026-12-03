@@ -412,3 +412,38 @@ async def test_quote_book_pages_through_the_most_reacted(bot):
     assert view.forward.disabled and "quote number 3" in view.card().description
     await cog.quotebook(ctx, "decade", None)
     assert "Which pages" in ctx.replies[-1].title
+
+
+def test_offline_persona_is_deterministic_and_reads_age_from_style():
+    from syke import ai
+    slangy = ["omg lmao 😭 fr", "ngl lowkey bruh 💀", "deadass istg", "lets gooo", "idk brb"] * 5
+    formal = ["Good evening everyone.", "I believe that is correct.", "Thank you for clarifying.",
+              "Let us discuss this further."] * 5
+    young = ai.offline_persona("Ada", slangy, seed=7)
+    old = ai.offline_persona("Bo", formal, seed=7)
+    assert set(young) == {"sound_status", "status_blurb", "home_place", "place_blurb", "discord_age", "age_blurb"}
+    assert young == ai.offline_persona("Ada", slangy, seed=7)        # deterministic
+    assert young["discord_age"] < old["discord_age"]                 # slang reads younger than full sentences
+    assert 13 <= young["discord_age"] <= 99
+
+
+async def test_wrapped_persona_needs_ai_and_enough_messages():
+    from syke import ai
+    import types
+    none = types.SimpleNamespace(ai_provider="none")
+    assert await ai.wrapped_persona(none, "Ada", ["hi"] * 20) is None
+    real = types.SimpleNamespace(ai_provider="openai")
+    assert await ai.wrapped_persona(real, "Ada", ["hi"]) is None     # too few messages, no AI call
+
+
+def test_persona_card_renders_without_tofu():
+    import io
+    from syke import social
+    from PIL import Image
+    persona = {"sound_status": "Chronically Online 😭", "status_blurb": "never logs off",
+               "home_place": "a 3am Waffle House", "place_blurb": "chaotic and comforting",
+               "discord_age": 19, "age_blurb": "pure slang"}
+    png = social.render_persona_card("Ging", 2026, persona, None, 892)
+    img = Image.open(io.BytesIO(png))
+    assert img.size == (1080, 1350) and img.format == "PNG"
+    assert social._no_tofu("lmao 😭 fr 💀") == "lmao  fr"             # emoji stripped from drawn text
