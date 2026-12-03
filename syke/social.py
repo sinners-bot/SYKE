@@ -498,6 +498,52 @@ def render_persona_card(name: str, year: int, persona: dict, avatar: bytes | Non
     return out.getvalue()
 
 
+class WrappedView(discord.ui.View):
+    """Flip through the Wrapped cards (Overview, Your Vibe, …) with ◀ ▶ buttons. Each page is its own image."""
+
+    def __init__(self, pages: list[dict], *, timeout: float = 180):
+        super().__init__(timeout=timeout)
+        self.pages = pages
+        self.index = 0
+        self.message: discord.Message | None = None
+        self._sync()
+
+    def file(self) -> discord.File:
+        page = self.pages[self.index]
+        return discord.File(io.BytesIO(page["bytes"]), filename=page["filename"])
+
+    def _sync(self) -> None:
+        self.prev.disabled = self.index == 0
+        self.next.disabled = self.index >= len(self.pages) - 1
+        self.counter.label = f"{self.index + 1}/{len(self.pages)}"
+
+    async def _show(self, interaction: discord.Interaction) -> None:
+        self._sync()
+        await interaction.response.edit_message(embed=self.pages[self.index]["embed"],
+                                                attachments=[self.file()], view=self)
+
+    @discord.ui.button(emoji="◀", style=discord.ButtonStyle.secondary)
+    async def prev(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        self.index = max(0, self.index - 1)
+        await self._show(interaction)
+
+    @discord.ui.button(label="1/1", style=discord.ButtonStyle.secondary, disabled=True)
+    async def counter(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.defer()
+
+    @discord.ui.button(emoji="▶", style=discord.ButtonStyle.secondary)
+    async def next(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        self.index = min(len(self.pages) - 1, self.index + 1)
+        await self._show(interaction)
+
+    async def on_timeout(self) -> None:
+        for item in self.children:
+            item.disabled = True
+        if self.message is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await self.message.edit(view=self)
+
+
 # Vibe
 
 VIBE_PROMPT = """You read the last messages of a Discord channel and judge its vibe like a funny friend would.
@@ -1035,21 +1081,26 @@ class Social(commands.Cog, name="Social"):
             persona = persona or ai.offline_persona(who.display_name, contents, who.id)
             persona_png = await asyncio.to_thread(render_persona_card, who.display_name, year, persona, avatar,
                                                   len(rows))
-        files = [discord.File(io.BytesIO(png), filename=f"wrapped-{year}.png"),
-                 discord.File(io.BytesIO(persona_png), filename=f"vibe-{year}.png")]
         card = discord.Embed(colour=discord.Colour.from_str("#EC4899"))
+        card.set_author(name=f"{who.display_name}'s {year} Wrapped · Overview")
         card.set_image(url=f"attachment://wrapped-{year}.png")
         if stats.get("best"):
             best = discord.utils.escape_mentions(" ".join(stats["best"].split()))[:200]
             card.description = f"😂 Funniest message ({stats['best_laughs']} laughs):\n> {best}"
-        card.set_footer(text=f"From {len(rows):,} stored messages this year")
+        card.set_footer(text=f"From {len(rows):,} stored messages this year  ·  ▶ for Your Vibe")
         vibe_card = discord.Embed(colour=discord.Colour.from_str("#17B8A0"))
+        vibe_card.set_author(name=f"{who.display_name}'s {year} Wrapped · Your Vibe")
         vibe_card.set_image(url=f"attachment://vibe-{year}.png")
         vibe_card.description = (f"🩺 **Sound status:** {persona['sound_status']}\n"
                                  f"🏠 **Feels at home in:** {persona['home_place']}\n"
                                  f"🎂 **Discord age:** {persona['discord_age']}")
-        await ctx.reply(embeds=[card, vibe_card], files=files,
-                        allowed_mentions=discord.AllowedMentions.none())
+        vibe_card.set_footer(text="◀ back to the Overview")
+        pages = [{"bytes": png, "filename": f"wrapped-{year}.png", "embed": card},
+                 {"bytes": persona_png, "filename": f"vibe-{year}.png", "embed": vibe_card}]
+        view = WrappedView(pages)
+        sent = await ctx.reply(embed=pages[0]["embed"], file=view.file(), view=view,
+                               allowed_mentions=discord.AllowedMentions.none())
+        view.message = sent
 
     @commands.command(name="wrapped", aliases=["recapcard", "yearreview"],
                       help="Your year on the server, Spotify Wrapped style")

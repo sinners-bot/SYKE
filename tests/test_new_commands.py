@@ -447,3 +447,17 @@ def test_persona_card_renders_without_tofu():
     img = Image.open(io.BytesIO(png))
     assert img.size == (1080, 1350) and img.format == "PNG"
     assert social._no_tofu("lmao 😭 fr 💀") == "lmao  fr"             # emoji stripped from drawn text
+
+
+def test_wrapped_view_pages_with_buttons():
+    import discord
+    from syke import social
+    pages = [{"bytes": b"a", "filename": "wrapped.png", "embed": discord.Embed(description="overview")},
+             {"bytes": b"b", "filename": "vibe.png", "embed": discord.Embed(description="vibe")}]
+    view = social.WrappedView(pages)
+    assert view.counter.label == "1/2" and view.prev.disabled and not view.next.disabled
+    assert view.file().filename == "wrapped.png"
+    view.index = 1
+    view._sync()
+    assert view.counter.label == "2/2" and not view.prev.disabled and view.next.disabled
+    assert view.file().filename == "vibe.png"
