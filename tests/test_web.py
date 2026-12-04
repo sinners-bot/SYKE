@@ -362,6 +362,7 @@ def test_unresolved_reply_is_not_called_deleted(dash):
     m = _fake_message(402, 7, "Ada", "hi", 1_700_000_000)
     m.guild = guild
     m.channel = types.SimpleNamespace(id=10)
+    m.guild = types.SimpleNamespace(id=guild.id)
     m.reference = types.SimpleNamespace(message_id=12345, resolved=None)  # no type -> normal reply
     # Not in refs and not in the deleted set -> neutral stub, not a false "deleted".
     html = web._one_message(m, None, refs={}, deleted=set())
@@ -582,14 +583,15 @@ def test_media_tiles_show_sender_and_freeze_gifs(dash):
     assert len(tiles) == 1
     assert "<img src='https://cdn/x.png'" in tiles[0] and "class='tile gif'" not in tiles[0]
     assert "Ada" in tiles[0] and "capav" in tiles[0]        # sender name + avatar in caption
-    # A GIF attachment: rendered as a real <img> with a GIF badge, and openable in the lightbox.
+    # A GIF attachment: frozen first frame on a canvas (no autoplay), opens animated in the viewer.
     gif = _fake_message(2, 8, "Bo", "", 1_700_000_100)
-    gif.attachments = [types.SimpleNamespace(url="https://cdn/y.gif", content_type="image/gif",
-                                             filename="y.gif", size=4096)]
+    gif.attachments = [types.SimpleNamespace(url="https://cdn.discordapp.com/attachments/1/2/y.gif",
+                                             content_type="image/gif", filename="y.gif", size=4096)]
     gtiles = web._media_tiles(gif)
-    assert "class='tile gif'" in gtiles[0] and "GIF" in gtiles[0] and "<canvas>" not in gtiles[0]
-    assert "<img src='https://cdn/y.gif'" in gtiles[0]       # the actual gif renders (no blank canvas)
-    assert "data-lb='https://cdn/y.gif'" in gtiles[0] and "data-lb-type='image'" in gtiles[0]  # opens in viewer
+    assert "class='tile gif'" in gtiles[0] and "GIF" in gtiles[0]
+    assert "canvas class='giffreeze'" in gtiles[0] and "<video" not in gtiles[0]   # frozen, not animating
+    assert "data-gif='https://media.discordapp.net/attachments/1/2/y.gif'" in gtiles[0]   # CORS-friendly paint src
+    assert "data-lb='https://cdn.discordapp.com/attachments/1/2/y.gif'" in gtiles[0]       # viewer plays the gif
 
 
 async def test_media_scan_pages_through_full_history(dash, monkeypatch):
@@ -1386,3 +1388,30 @@ async def test_pages_include_the_lightbox_script(dash):
         for path in (f"/g/{guild.id}/c/10", f"/g/{guild.id}/c/10/media"):
             body = await (await cl.get(path)).text()
             assert ".lb-stage{" in body and "ArrowRight" in body
+
+
+def test_embed_wraps_in_emb_main_and_renders_title_emoji(dash):
+    web, bot, guild = dash
+    field = types.SimpleNamespace(name="Given by", value="<@1408507539968229457>", inline=True)
+    e = types.SimpleNamespace(
+        author=None, url=None, title="<:roleGiven:1355563229593473197> Role Given",
+        description="The <@&1355563229593473197> role was given to someone", fields=[field],
+        video=None, image=None, thumbnail=None, type="rich", footer=None, timestamp=None,
+        colour=types.SimpleNamespace(value=0x2ecc71))
+    html = web._embed_html(e, guild, {})
+    # One text column, not each part collapsing into its own sliver (the one-char-per-line bug).
+    assert html.count("class='emb-main'") == 1 and html.index("emb-main") < html.index("Role Given")
+    assert "<img class='ie'" in html                       # custom emoji in the title becomes an image
+    assert "class='ed'" in html and "class='ef inline'" in html
+
+
+def test_media_tiles_link_to_their_message_and_freeze_gifs(dash):
+    web, bot, guild = dash
+    m = _fake_message(55, 7, "Ada", "", 1_700_000_000)
+    m.channel = types.SimpleNamespace(id=10)
+    m.guild = types.SimpleNamespace(id=guild.id)
+    m.attachments = [types.SimpleNamespace(url="https://cdn/p.png", content_type="image/png",
+                                           filename="p.png", size=1)]
+    tile = web._media_tiles(m)[0]
+    assert f"/g/{guild.id}/c/10?to=55" in tile              # jump-to-message link
+    assert "class='tilejump'" in tile and "data-lb-jump=" in tile   # jump button + viewer "go to message"

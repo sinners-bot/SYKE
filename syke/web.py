@@ -87,6 +87,7 @@ LIGHTBOX_JS = (
     "\"<button class='lb-nav lb-prev' aria-label='Previous'>\\u2039</button><div class='lb-stage'></div>\"+"
     "\"<button class='lb-nav lb-next' aria-label='Next'>\\u203a</button>\"+"
     "\"<div class='lb-bar'><span class='lb-cap'></span><span class='lb-act'>\"+"
+    "\"<a class='lb-jump'>Go to message \\u21aa</a>\"+"
     "\"<a class='lb-open' target='_blank' rel='noreferrer'>Open original \\u2197</a>\"+"
     "\"<a class='lb-dl'>Download \\u2b07</a></span></div>\";document.body.appendChild(box);"
     "stage=box.querySelector('.lb-stage');"
@@ -99,6 +100,8 @@ LIGHTBOX_JS = (
     "stage.innerHTML=type==='video'?\"<video src='\"+full+\"' controls autoplay playsinline></video>\""
     ":\"<img src='\"+full+\"' alt=''>\";"
     "box.querySelector('.lb-open').href=open;box.querySelector('.lb-dl').href=full;"
+    "var jl=box.querySelector('.lb-jump');if(it.dataset.lbJump){jl.href=it.dataset.lbJump;jl.style.display='';}"
+    "else{jl.style.display='none';}"
     "box.querySelector('.lb-cap').textContent=it.dataset.lbCap||'';"
     "box.querySelector('.lb-count').textContent=items.length>1?(idx+1)+' / '+items.length:'';"
     "box.querySelector('.lb-prev').style.visibility=idx>0?'':'hidden';"
@@ -224,6 +227,20 @@ def _role_pos(member) -> int:
 
 _TOKEN = re.compile(r"<a?:\w{2,32}:\d+>|<@!?\d+>|<#\d+>|<@&\d+>|@everyone|@here")
 _EMOJI = re.compile(r"<(a)?:(\w{2,32}):(\d+)>")
+
+
+def render_emoji(text: str, guild, names: dict | None = None) -> str:
+    """Escape a short string (an embed title/footer) but turn custom emoji and mentions into images/chips."""
+    if not text:
+        return ""
+    names = names or {}
+    out, last = [], 0
+    for mo in _TOKEN.finditer(text):
+        out.append(esc(text[last:mo.start()]))
+        out.append(_token_html(mo.group(0), guild, names))
+        last = mo.end()
+    out.append(esc(text[last:]))
+    return "".join(out)
 
 
 def _token_html(token: str, guild, names: dict) -> str:
@@ -950,25 +967,35 @@ border-radius:6px;color:var(--text);font-size:13px;}
 .ch-tabs a{font-size:13px;font-weight:600;color:var(--muted);padding:4px 10px;border-radius:6px;}
 .ch-tabs a:hover{background:#22222c;color:var(--text);text-decoration:none;}
 .ch-tabs a.on{background:#2d2d3a;color:#fff;}
-.media-grid{flex:1;overflow-y:auto;padding:14px 16px;display:grid;gap:8px;align-content:start;
-grid-template-columns:repeat(auto-fill,minmax(150px,1fr));}
-.media-grid.mem{flex:none;overflow:visible;padding:0;margin-top:8px;
-grid-template-columns:repeat(auto-fill,minmax(120px,1fr));}
-.tile-wrap{position:relative;}
+/* Masonry: full images at their own aspect ratio, nothing cropped — Discord-style. */
+.media-grid{flex:1;overflow-y:auto;padding:14px 16px;columns:5 220px;column-gap:8px;}
+.media-grid.mem{flex:none;overflow:visible;padding:0;margin-top:8px;columns:4 120px;}
+@media(max-width:900px){.media-grid{columns:3 160px;}}
+@media(max-width:560px){.media-grid{columns:2 140px;}}
+.tile-wrap{position:relative;break-inside:avoid;margin:0 0 8px;}
+.tile-wrap .tile{margin:0;}
 .tile-wrap .rm{position:absolute;top:4px;right:4px;margin:0;z-index:2;}
 .rmx{width:24px;height:24px;line-height:1;padding:0;border:0;border-radius:50%;cursor:pointer;
 background:rgba(0,0,0,.65);color:#fff;font-size:13px;opacity:0;transition:opacity .12s;}
 .tile-wrap:hover .rmx,.rmx:focus{opacity:1;}
 .rmx:hover{background:#dc2626;}
-.tile{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#000;display:block;}
-.tile img,.tile video,.tile canvas{width:100%;height:100%;object-fit:cover;display:block;background:#17171d;}
-.tile .cap{position:absolute;left:0;right:0;bottom:0;padding:5px 7px;font-size:11px;color:#fff;display:flex;
+.tile{position:relative;break-inside:avoid;margin:0 0 8px;border-radius:8px;overflow:hidden;
+background:#17171d;display:block;min-height:60px;}
+.tile img,.tile video,.tile canvas{width:100%;height:auto;display:block;background:#17171d;}
+.tilejump{position:absolute;top:6px;right:6px;z-index:3;width:28px;height:28px;border-radius:7px;
+display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);color:#fff;font-size:14px;
+opacity:0;transition:opacity .12s;text-decoration:none;}
+.tile:hover .tilejump{opacity:1;}
+.tilejump:hover{background:var(--brand);text-decoration:none;}
+.tile .cap{position:absolute;left:0;right:0;bottom:0;padding:14px 7px 5px;font-size:11px;color:#fff;display:flex;
 align-items:center;gap:5px;background:linear-gradient(transparent,rgba(0,0,0,.85));white-space:nowrap;
 overflow:hidden;text-overflow:ellipsis;}
 .tile .capav{width:16px;height:16px;border-radius:50%;flex:none;}
 .tile .gifbadge{position:absolute;top:6px;left:6px;font-size:10px;font-weight:700;letter-spacing:.04em;
-background:rgba(0,0,0,.72);color:#fff;border-radius:4px;padding:1px 5px;pointer-events:none;}
+background:rgba(0,0,0,.72);color:#fff;border-radius:4px;padding:1px 5px;pointer-events:none;z-index:2;}
 .tile.gif:hover .gifbadge{background:var(--brand);}
+.tile.gif canvas{min-height:120px;background:#17171d;}
+.tile.gif canvas.painted{min-height:0;}
 .tile .giflabel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
 text-align:center;padding:10px;font-size:12px;font-weight:600;color:#c9c9d4;background:#17171d;
 text-transform:capitalize;word-break:break-word;}
@@ -3057,8 +3084,18 @@ channels.</li>
             "document.querySelectorAll('time[data-ts]').forEach(function(e){e.textContent=fmt(+e.dataset.ts);});"
             # Infinite scroll through the channel's full media history.
             "var G=document.getElementById('mediagrid');"
+            # Freeze GIFs: paint the first frame onto each canvas, only when it scrolls into view, so a page full of
+            # GIFs never animates (no lag). If a host blocks cross-origin reads, the tile keeps its dark placeholder.
+            "var gifObs=new IntersectionObserver(function(es){es.forEach(function(en){if(!en.isIntersecting)return;"
+            "var c=en.target;gifObs.unobserve(c);var im=new Image();im.crossOrigin='anonymous';"
+            "im.onload=function(){try{c.width=im.naturalWidth||320;c.height=im.naturalHeight||240;"
+            "c.getContext('2d').drawImage(im,0,0,c.width,c.height);c.classList.add('painted');}catch(e){}};"
+            "im.src=c.dataset.gif;});},{rootMargin:'300px'});"
+            "function freezeGifs(root){(root||document).querySelectorAll('canvas.giffreeze:not([data-seen])')"
+            ".forEach(function(c){c.setAttribute('data-seen','1');gifObs.observe(c);});}"
+            "freezeGifs(document);"
             "function stampIn(el){el.querySelectorAll('time[data-ts]').forEach(function(e){"
-            "if(!e.textContent)e.textContent=fmt(+e.dataset.ts);});}"
+            "if(!e.textContent)e.textContent=fmt(+e.dataset.ts);});freezeGifs(el);}"
             "async function more(){if(!G||G.dataset.done==='1'||G.dataset.loading==='1')return;"
             "G.dataset.loading='1';try{"
             "var u=location.pathname+'/page'+(G.dataset.oldest?('?before='+G.dataset.oldest):'');"
@@ -3082,11 +3119,27 @@ channels.</li>
     def _is_gif(url: str, ct: str = "") -> bool:
         return ct == "image/gif" or (url or "").split("?")[0].lower().endswith(".gif")
 
-    def _image_tile(self, url: str, open_url: str, cap: str, is_gif: bool, who: str = "") -> str:
-        badge = "<span class='gifbadge'>GIF</span>" if is_gif else ""
-        return (f"<a class='tile{' gif' if is_gif else ''}' href='{esc(open_url)}' data-lb='{esc(url)}' "
-                f"data-lb-type='image' data-lb-open='{esc(open_url)}' data-lb-cap='{esc(who)}'>"
-                f"<img src='{esc(url)}' loading='lazy' alt=''>{badge}{cap}</a>")
+    @staticmethod
+    def _gif_paint_url(url: str) -> str:
+        """A CORS-friendly URL for freezing a GIF's first frame to a canvas. Discord's media proxy sends the
+        headers a canvas needs; other hosts are used as-is (and fall back to a placeholder if they block it)."""
+        return url.replace("cdn.discordapp.com", "media.discordapp.net") if "discordapp" in url else url
+
+    def _tile_jump(self, jump: str) -> str:
+        return (f"<a class='tilejump' href='{esc(jump)}' title='Jump to message' "
+                f"onclick='event.stopPropagation()'>↪</a>") if jump else ""
+
+    def _image_tile(self, url: str, open_url: str, cap: str, is_gif: bool, who: str = "", jump: str = "") -> str:
+        data = (f"data-lb='{esc(url)}' data-lb-type='image' data-lb-open='{esc(open_url)}' "
+                f"data-lb-cap='{esc(who)}'" + (f" data-lb-jump='{esc(jump)}'" if jump else ""))
+        if is_gif:
+            # Frozen: a canvas painted with the first frame (lazily, in-view only). The GIF only animates when
+            # opened in the viewer — so a wall of GIFs never plays at once and the page stays smooth.
+            return (f"<div class='tile gif' {data}><canvas class='giffreeze' "
+                    f"data-gif='{esc(self._gif_paint_url(url))}'></canvas>"
+                    f"<span class='gifbadge'>GIF</span>{self._tile_jump(jump)}{cap}</div>")
+        return (f"<div class='tile' {data}><img src='{esc(url)}' loading='lazy' alt=''>"
+                f"{self._tile_jump(jump)}{cap}</div>")
 
     def _media_tiles(self, m) -> list[str]:
         """Tile HTML for every piece of media in one message (attachments + embed images)."""
@@ -3095,24 +3148,30 @@ channels.</li>
         av = esc(getattr(getattr(m.author, "display_avatar", None), "url", ""))
         cap = (f"<span class='cap'><img class='capav' src='{av}' alt=''>{who} · "
                f"<time data-ts='{ts}'></time></span>")
+        gid = getattr(getattr(m, "guild", None), "id", 0)
+        cid = getattr(getattr(m, "channel", None), "id", 0)
+        jump = f"/g/{gid}/c/{cid}?to={m.id}" if gid and cid else ""
         tiles = []
         for a in m.attachments:
             ct = a.content_type or ""
             if ct.startswith("image"):
-                tiles.append(self._image_tile(a.url, a.url, cap, self._is_gif(a.url, ct), who))
+                tiles.append(self._image_tile(a.url, a.url, cap, self._is_gif(a.url, ct), who, jump))
             elif ct.startswith("video"):
-                tiles.append(f"<a class='tile' href='{esc(a.url)}' data-lb='{esc(a.url)}' data-lb-type='video' "
-                             f"data-lb-cap='{esc(who)}'><video src='{esc(a.url)}#t=0.1' preload='metadata' muted>"
-                             f"</video><span class='play'>▶</span>{cap}</a>")
+                jattr = f" data-lb-jump='{esc(jump)}'" if jump else ""
+                tiles.append(f"<div class='tile' data-lb='{esc(a.url)}' data-lb-type='video' "
+                             f"data-lb-cap='{esc(who)}'{jattr}>"
+                             f"<video src='{esc(a.url)}#t=0.1' preload='metadata' muted></video>"
+                             f"<span class='play'>▶</span>{self._tile_jump(jump)}{cap}</div>")
             else:
                 kb = f"{a.size // 1024} KB" if getattr(a, "size", 0) else ""
                 tiles.append(f"<a class='tile file' href='{esc(a.url)}' target='_blank' rel='noreferrer'>"
-                             f"📎 {esc(a.filename)}<br><span class='muted'>{kb} · {who}</span></a>")
+                             f"📎 {esc(a.filename)}<br><span class='muted'>{kb} · {who}</span>"
+                             f"{self._tile_jump(jump)}</a>")
         for e in m.embeds:
             url = getattr(getattr(e, "thumbnail", None), "url", None) or getattr(getattr(e, "image", None), "url", None)
             if url:
                 gif = self._is_gif(url) or getattr(e, "type", "") == "gifv"
-                tiles.append(self._image_tile(url, getattr(e, "url", None) or url, cap, gif, who))
+                tiles.append(self._image_tile(url, getattr(e, "url", None) or url, cap, gif, who, jump))
         return tiles
 
     async def _media_scan(self, channel, before: int | None = None) -> tuple[list[str], int | None, bool]:
@@ -3202,7 +3261,7 @@ channels.</li>
                 aname = f"<a href='{esc(aurl)}' target='_blank' rel='noreferrer'>{aname}</a>"
             parts.append(f"<div class='ea'>{ic}<span>{aname}</span></div>")
         link = getattr(e, "url", None)
-        title = esc(e.title)
+        title = render_emoji(e.title, guild) if e.title else ""
         if title:
             parts.append(f"<a class='et' href='{esc(link)}' target='_blank' rel='noreferrer'>{title}</a>"
                          if link else f"<div class='et'>{title}</div>")
@@ -3239,8 +3298,9 @@ channels.</li>
             return ""
         accent = getattr(getattr(e, "colour", None), "value", None)
         bar = f" style='border-left-color:#{accent:06x}'" if accent else ""
-        inner = f"<div class='emb-main'>{''.join(parts)}</div>{thumb}" if thumb else "".join(parts)
-        return f"<div class='emb'{bar}>{inner}</div>"
+        # Always wrap the text column in .emb-main, so inside the flex row it stays one column next to the
+        # thumbnail instead of each part collapsing into its own sliver (which wrapped text one char per line).
+        return f"<div class='emb'{bar}><div class='emb-main'>{''.join(parts)}</div>{thumb}</div>"
 
     def _components_html(self, components, guild, names) -> str:
         """Render a Components-V2 message (what many modern bots like .fmbot now send)."""
