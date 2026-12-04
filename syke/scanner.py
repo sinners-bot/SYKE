@@ -42,6 +42,28 @@ def _laughs(message: discord.Message) -> tuple[int, int]:
     return laugh, total
 
 
+def searchable_text(message: discord.Message) -> str:
+    """Everything a keyword search should match: the message text, plus embed title/description/fields/author/
+    footer and attachment filenames — none of which live in message.content. Kept separate so SYKE never reads it."""
+    bits = [message.content or ""]
+    for a in getattr(message, "attachments", None) or []:
+        name = getattr(a, "filename", None)
+        if name:
+            bits.append(name)
+    for e in getattr(message, "embeds", None) or []:
+        for value in (getattr(e, "title", None), getattr(e, "description", None),
+                      getattr(getattr(e, "author", None), "name", None),
+                      getattr(getattr(e, "footer", None), "text", None)):
+            if value:
+                bits.append(value)
+        for field in getattr(e, "fields", None) or []:
+            if getattr(field, "name", None):
+                bits.append(field.name)
+            if getattr(field, "value", None):
+                bits.append(field.value)
+    return " ".join(b for b in bits if b).strip()
+
+
 def to_msg(message: discord.Message) -> Msg:
     laugh, total = _laughs(message)
     return Msg(
@@ -54,6 +76,7 @@ def to_msg(message: discord.Message) -> Msg:
         total_reactions=total,
         message_id=message.id,
         reply_to=_reply_author(message),
+        search_text=searchable_text(message),
     )
 
 

@@ -1415,3 +1415,37 @@ def test_media_tiles_link_to_their_message_and_freeze_gifs(dash):
     tile = web._media_tiles(m)[0]
     assert f"/g/{guild.id}/c/10?to=55" in tile              # jump-to-message link
     assert "class='tilejump'" in tile and "data-lb-jump=" in tile   # jump button + viewer "go to message"
+
+
+def test_search_matches_embeds_and_filenames():
+    import tempfile
+    from syke.storage import Storage
+    st = Storage(tempfile.mktemp(suffix=".db"))
+    st.track(1, 10)
+    # human text message whose embed (not its content) holds the keyword
+    st.add_corpus(1, [(100, 10, 7, "hello", 1_700_000_000.0, "Ada", 0, 0, 0, "hello Role Given special")])
+    # a bot role-log: content empty, only an embed — never enters the main corpus
+    st.add_searchable(1, 200, 10, 999, "LogBot", "", "Role Given the Pears Wife role was given", 1_700_000_100.0)
+    # a caption-less media post indexed by its filename
+    st.add_searchable(1, 300, 10, 8, "Bo", "", "cute_cat.gif", 1_700_000_200.0)
+    found = lambda rows: sorted(r[0] for r in rows)
+    assert found(st.search_guild(1, ["Role", "Given"], channel_ids=[10])) == [100, 200]
+    assert found(st.search_guild(1, ["cat"], channel_ids=[10])) == [300]
+    assert found(st.search_channel(1, 10, "role")) == [100, 200]
+    # an embed-only result shows the embed text (not a blank), and SYKE never reads any of it
+    bot_row = next(r for r in st.search_guild(1, ["Pears"], channel_ids=[10]) if r[0] == 200)
+    assert "Pears Wife" in bot_row[4]
+    assert sorted({a for a, _ in st.corpus(1)}) == [7]        # only the human author in SYKE's corpus
+
+
+def test_to_msg_search_text_captures_embeds(dash):
+    import types
+    from syke.scanner import searchable_text
+    msg = types.SimpleNamespace(
+        content="check this", attachments=[types.SimpleNamespace(filename="meme.gif")],
+        embeds=[types.SimpleNamespace(title="Role Given", description="given to Bob",
+                                      author=None, footer=None,
+                                      fields=[types.SimpleNamespace(name="By", value="Mod")])])
+    text = searchable_text(msg)
+    for part in ("check this", "meme.gif", "Role Given", "given to Bob", "By", "Mod"):
+        assert part in text

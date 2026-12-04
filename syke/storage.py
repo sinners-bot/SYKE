@@ -21,6 +21,7 @@ CORPUS_EXTRA_COLUMNS = (
     ("laugh_reactions", "INTEGER NOT NULL DEFAULT 0"),
     ("total_reactions", "INTEGER NOT NULL DEFAULT 0"),
     ("reply_to", "INTEGER NOT NULL DEFAULT 0"),     # author the message replied to (0 = not a reply / unknown)
+    ("search_text", "TEXT"),                         # content + embed text + filenames, for dashboard search only
 )
 # Timers added to econ_wallets after it first shipped (migrated in on startup).
 WALLET_EXTRA_COLUMNS = (
@@ -64,6 +65,20 @@ CREATE TABLE IF NOT EXISTS blacklisted_messages (
     PRIMARY KEY (guild_id, message_id)
 );
 CREATE INDEX IF NOT EXISTS blacklisted_messages_guild ON blacklisted_messages (guild_id);
+-- Messages that never enter `corpus` (bot logs/embeds, caption-less media) but should still be searchable from
+-- the dashboard. SYKE never reads this table; only the search view does.
+CREATE TABLE IF NOT EXISTS searchable_extra (
+    guild_id    INTEGER NOT NULL,
+    message_id  INTEGER NOT NULL,
+    channel_id  INTEGER NOT NULL,
+    author_id   INTEGER NOT NULL,
+    author_name TEXT NOT NULL DEFAULT '',
+    content     TEXT NOT NULL DEFAULT '',
+    search_text TEXT NOT NULL,
+    created_at  REAL,
+    PRIMARY KEY (guild_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS searchable_extra_guild ON searchable_extra (guild_id);
 CREATE TABLE IF NOT EXISTS corpus (
     guild_id   INTEGER NOT NULL,
     message_id INTEGER NOT NULL,
@@ -436,12 +451,17 @@ class Storage:
                     self._conn.execute(f"ALTER TABLE corpus ADD COLUMN {column} {kind}")
             # What the dashboard search reads: every stored message plus blacklisted users'. SYKE's own corpus
             # reads stay on `corpus` alone, so blacklisted users never reach his yaps, Wrapped or profiles.
+            self._conn.execute("DROP VIEW IF EXISTS searchable_corpus")   # rebuilt to add search_text
             self._conn.execute(
-                "CREATE VIEW IF NOT EXISTS searchable_corpus AS "
-                "SELECT guild_id, message_id, channel_id, author_id, author_name, content, created_at FROM corpus "
+                "CREATE VIEW searchable_corpus AS "
+                "SELECT guild_id, message_id, channel_id, author_id, author_name, content, created_at, "
+                "COALESCE(NULLIF(search_text, ''), content) AS search_text FROM corpus "
                 "UNION ALL "
-                "SELECT guild_id, message_id, channel_id, author_id, author_name, content, created_at "
-                "FROM blacklisted_messages")
+                "SELECT guild_id, message_id, channel_id, author_id, author_name, content, created_at, "
+                "content AS search_text FROM blacklisted_messages "
+                "UNION ALL "
+                "SELECT guild_id, message_id, channel_id, author_id, author_name, content, created_at, "
+                "COALESCE(NULLIF(search_text, ''), content) AS search_text FROM searchable_extra")
             self._conn.commit()
 
     @property
@@ -570,6 +590,20 @@ class Storage:
                 (guild_id, message_id, channel_id, author_id, author_name, content, created_at))
             self._conn.commit()
 
+    def add_searchable(self, guild_id: int, message_id: int, channel_id: int, author_id: int,
+                       author_name: str, content: str, search_text: str, created_at: float | None) -> None:
+        """Record a message that's not in the main corpus (a bot log/embed, or caption-less media) so the dashboard
+        can still find it by keyword. SYKE never reads this table."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO searchable_extra "
+                "(guild_id, message_id, channel_id, author_id, author_name, content, search_text, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(guild_id, message_id) DO UPDATE SET search_text = excluded.search_text, "
+                "content = excluded.content, author_name = excluded.author_name",
+                (guild_id, message_id, channel_id, author_id, author_name, content, search_text, created_at))
+            self._conn.commit()
+
     def add_corpus(self, guild_id: int, rows: list[CorpusRow]) -> int:
         """Store messages; returns how many were new. Known rows gain any timestamp/reactions they lacked.
 
@@ -577,8 +611,18 @@ class Storage:
         """
         if not rows:
             return 0
-        defaults = (None, "", 0, 0, 0)   # created_at, author_name, laughs, reactions, reply_to
-        full = [(guild_id, *row[:4], *row[4:9], *defaults[max(0, len(row) - 4):]) for row in rows]
+        full = []
+        for row in rows:
+            content = row[3]
+            full.append((
+                guild_id, row[0], row[1], row[2], content,
+                row[4] if len(row) > 4 else None,          # created_at
+                row[5] if len(row) > 5 else "",            # author_name
+                row[6] if len(row) > 6 else 0,             # laughs
+                row[7] if len(row) > 7 else 0,             # reactions
+                row[8] if len(row) > 8 else 0,             # reply_to
+                row[9] if len(row) > 9 else (content or ""),   # search_text
+            ))
         added = 0
         for start in range(0, len(full), CORPUS_CHUNK):
             chunk = full[start:start + CORPUS_CHUNK]
@@ -586,7 +630,8 @@ class Storage:
                 before = self._conn.total_changes
                 self._conn.executemany(
                     "INSERT INTO corpus (guild_id, message_id, channel_id, author_id, content, created_at, "
-                    "author_name, laugh_reactions, total_reactions, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "author_name, laugh_reactions, total_reactions, reply_to, search_text) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(guild_id, message_id) DO NOTHING",
                     chunk,
                 )
@@ -597,9 +642,10 @@ class Storage:
                     "author_name = CASE WHEN ? != '' THEN ? ELSE author_name END, "
                     "laugh_reactions = MAX(laugh_reactions, ?), "
                     "total_reactions = MAX(total_reactions, ?), "
-                    "reply_to = CASE WHEN reply_to = 0 THEN ? ELSE reply_to END "
+                    "reply_to = CASE WHEN reply_to = 0 THEN ? ELSE reply_to END, "
+                    "search_text = CASE WHEN ? != '' THEN ? ELSE search_text END "
                     "WHERE guild_id = ? AND message_id = ?",
-                    [(r[5], r[6], r[6], r[7], r[8], r[9] or 0, r[0], r[1]) for r in chunk],
+                    [(r[5], r[6], r[6], r[7], r[8], r[9] or 0, r[10] or "", r[10] or "", r[0], r[1]) for r in chunk],
                 )
                 self._conn.commit()
         return added
@@ -1442,8 +1488,9 @@ class Storage:
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like = f"%{escaped}%"
         return self._read(
-            "SELECT message_id, author_id, author_name, content, created_at FROM searchable_corpus "
-            "WHERE guild_id = ? AND channel_id = ? AND content != '' AND content LIKE ? ESCAPE '\\' "
+            "SELECT message_id, author_id, author_name, "
+            "COALESCE(NULLIF(content, ''), search_text) AS content, created_at FROM searchable_corpus "
+            "WHERE guild_id = ? AND channel_id = ? AND search_text != '' AND search_text LIKE ? ESCAPE '\\' "
             "ORDER BY created_at IS NULL, created_at DESC LIMIT ?",
             (guild_id, channel_id, like, limit),
         )
@@ -1461,11 +1508,11 @@ class Storage:
 
         This is the fast path for text/author searches: one indexed query instead of scanning Discord live.
         """
-        clauses = ["guild_id = ?", "content != ''"]
+        clauses = ["guild_id = ?", "search_text != ''"]
         params: list = [guild_id]
         for term in terms:
             if term.strip():
-                clauses.append("content LIKE ? ESCAPE '\\'")
+                clauses.append("search_text LIKE ? ESCAPE '\\'")      # matches message text, embeds and filenames
                 params.append(self._like(term))
         if author_ids:
             clauses.append(f"author_id IN ({','.join('?' * len(author_ids))})")
@@ -1476,7 +1523,8 @@ class Storage:
         order = "DESC" if newest else "ASC"
         params.append(limit)
         return self._read(
-            "SELECT message_id, channel_id, author_id, author_name, content, created_at FROM searchable_corpus "
+            "SELECT message_id, channel_id, author_id, author_name, "
+            "COALESCE(NULLIF(content, ''), search_text) AS content, created_at FROM searchable_corpus "
             f"WHERE {' AND '.join(clauses)} ORDER BY created_at IS NULL, created_at {order} LIMIT ?",
             tuple(params),
         )

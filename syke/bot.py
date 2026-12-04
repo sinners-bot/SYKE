@@ -83,7 +83,7 @@ from .achievements import Achievements
 from .lore import Lore
 from .moderation import Moderation, help_lines as moderation_help, pretty as pretty_permission
 from .profile import Profile, ServerAnalysis, analyze_server, build_profile, refine_scores
-from .scanner import Scanner, to_msg
+from .scanner import Scanner, searchable_text as to_searchable_text, to_msg
 from .security import Security
 from .textfun import TextFun
 from .ship import read_ship, ship_embed, voice_sample
@@ -295,7 +295,8 @@ def corpus_row(message: discord.Message) -> tuple:
 
 def msg_row(m: Msg) -> tuple:
     return (m.message_id, m.channel_id, m.author_id, m.content, m.created_at.timestamp(),
-            m.author_name, m.laugh_reactions, m.total_reactions, m.reply_to)
+            m.author_name, m.laugh_reactions, m.total_reactions, m.reply_to,
+            m.search_text or m.content or "")
 
 
 def server_emojis(guild: discord.Guild) -> dict[str, str]:
@@ -794,6 +795,29 @@ class Syke(commands.Bot):
             self.storage.note_dm(person.id, getattr(person, "global_name", None) or getattr(person, "name", "") or "",
                                  at)
 
+    def _store_searchable(self, message) -> None:
+        """Index messages the main corpus never stores — bot logs/embeds and caption-less media — so the dashboard
+        can search them. The main corpus already covers human text (with its embeds), so skip those. SYKE never
+        reads this table, so bot logs don't leak into his yaps or Wrapped."""
+        guild = getattr(message, "guild", None)
+        channel = getattr(message, "channel", None)
+        author = getattr(message, "author", None)
+        if guild is None or channel is None or author is None:
+            return
+        if not author.bot and (message.content or "").strip():
+            return                                  # a human text message already goes to the corpus
+        text = to_searchable_text(message)
+        if not text.strip():
+            return
+        with contextlib.suppress(Exception):
+            if channel.id not in self.storage.tracked(guild.id):
+                return
+            created = getattr(message, "created_at", None)
+            self.storage.add_searchable(
+                guild.id, message.id, channel.id, author.id,
+                getattr(author, "display_name", None) or getattr(author, "name", "") or "",
+                message.content or "", text, created.timestamp() if created else None)
+
     def _store_blacklisted(self, message) -> None:
         """Keep a blacklisted user's guild messages for dashboard search, only on channels SYKE collects, so the
         owner can still find them. These go to a separate table SYKE never reads for yaps, Wrapped or profiles."""
@@ -820,6 +844,7 @@ class Syke(commands.Bot):
                 await self.process_commands(message)
             except Exception:
                 log.exception("Failed to handle a message as a command")
+        self._store_searchable(message)
         if message.author.bot:
             return
         with contextlib.suppress(Exception):
