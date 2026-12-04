@@ -78,6 +78,42 @@ SIDEBAR_JS = (
     "n=n.nextElementSibling;}c.style.display=a?'':'none';});});}"
 )
 
+# A Discord-style media viewer: click any image/GIF/video (in chat, in the media tab, or a search result) to open
+# it full-screen, with ← → to browse everything on the page, Esc / click-away to close, and open/download links.
+LIGHTBOX_JS = (
+    "(function(){var items=[],idx=0,box,stage;"
+    "function build(){box=document.createElement('div');box.className='lb';box.hidden=true;"
+    "box.innerHTML=\"<span class='lb-count'></span><button class='lb-x' aria-label='Close'>\\u00d7</button>\"+"
+    "\"<button class='lb-nav lb-prev' aria-label='Previous'>\\u2039</button><div class='lb-stage'></div>\"+"
+    "\"<button class='lb-nav lb-next' aria-label='Next'>\\u203a</button>\"+"
+    "\"<div class='lb-bar'><span class='lb-cap'></span><span class='lb-act'>\"+"
+    "\"<a class='lb-open' target='_blank' rel='noreferrer'>Open original \\u2197</a>\"+"
+    "\"<a class='lb-dl'>Download \\u2b07</a></span></div>\";document.body.appendChild(box);"
+    "stage=box.querySelector('.lb-stage');"
+    "box.querySelector('.lb-x').onclick=close;"
+    "box.querySelector('.lb-prev').onclick=function(e){e.stopPropagation();step(-1);};"
+    "box.querySelector('.lb-next').onclick=function(e){e.stopPropagation();step(1);};"
+    "box.addEventListener('click',function(e){if(e.target===box||e.target===stage)close();});}"
+    "function show(){var it=items[idx];if(!it)return;var full=it.dataset.lb,type=it.dataset.lbType||'image',"
+    "open=it.dataset.lbOpen||full;"
+    "stage.innerHTML=type==='video'?\"<video src='\"+full+\"' controls autoplay playsinline></video>\""
+    ":\"<img src='\"+full+\"' alt=''>\";"
+    "box.querySelector('.lb-open').href=open;box.querySelector('.lb-dl').href=full;"
+    "box.querySelector('.lb-cap').textContent=it.dataset.lbCap||'';"
+    "box.querySelector('.lb-count').textContent=items.length>1?(idx+1)+' / '+items.length:'';"
+    "box.querySelector('.lb-prev').style.visibility=idx>0?'':'hidden';"
+    "box.querySelector('.lb-next').style.visibility=idx<items.length-1?'':'hidden';}"
+    "function openAt(el){items=[].slice.call(document.querySelectorAll('[data-lb]'));idx=items.indexOf(el);"
+    "if(idx<0)return;box.hidden=false;document.body.style.overflow='hidden';show();}"
+    "function close(){box.hidden=true;document.body.style.overflow='';stage.innerHTML='';}"
+    "function step(d){var n=idx+d;if(n<0||n>=items.length)return;idx=n;show();}"
+    "build();"
+    "document.addEventListener('click',function(e){var el=e.target.closest('[data-lb]');if(!el)return;"
+    "e.preventDefault();openAt(el);});"
+    "document.addEventListener('keydown',function(e){if(box.hidden)return;"
+    "if(e.key==='Escape')close();else if(e.key==='ArrowLeft')step(-1);else if(e.key==='ArrowRight')step(1);});})();"
+)
+
 # Shared by the channel and DM views: timestamps (and Discord <t:…> stamps), day separators, spoilers, the hover
 # actions on each message (reply as SYKE, copy text, copy ID) and a stand-in for avatars that no longer load.
 CHAT_JS = (
@@ -1106,6 +1142,24 @@ padding:1px 9px 1px 2px;margin:3px 4px 0 0;font-size:13px;}
 .mention{background:#5865f233;color:#c9cdfb;border-radius:3px;padding:0 2px;font-weight:500;}
 .sticker{max-width:160px;max-height:160px;border-radius:8px;margin-top:4px;display:block;}
 .rx .ie{width:1.1em;height:1.1em;vertical-align:-0.2em;}
+.tile:not(.file),.att img{cursor:zoom-in;}
+.lb{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;}
+.lb[hidden]{display:none;}
+.lb-stage{max-width:94vw;max-height:84vh;display:flex;align-items:center;justify-content:center;}
+.lb-stage img,.lb-stage video{max-width:94vw;max-height:84vh;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.6);}
+.lb-x{position:absolute;top:14px;right:20px;background:none;border:0;color:#fff;font-size:34px;line-height:1;cursor:pointer;opacity:.85;}
+.lb-x:hover{opacity:1;}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.4);border:0;color:#fff;
+font-size:46px;width:62px;height:88px;cursor:pointer;border-radius:10px;opacity:.7;}
+.lb-nav:hover{opacity:1;background:rgba(0,0,0,.6);}
+.lb-prev{left:12px;}.lb-next{right:12px;}
+.lb-count{position:absolute;top:18px;left:22px;color:#b5bac1;font-size:13px;}
+.lb-bar{position:absolute;bottom:14px;left:0;right:0;display:flex;justify-content:center;gap:16px;
+align-items:center;color:#dbdee1;font-size:13px;padding:0 20px;flex-wrap:wrap;}
+.lb-act{display:flex;gap:16px;}
+.lb-act a{color:#00a8fc;text-decoration:none;}
+.lb-act a:hover{text-decoration:underline;}
+@media(max-width:600px){.lb-nav{width:46px;height:62px;font-size:34px;}.lb-stage img,.lb-stage video{max-height:74vh;}}
 """
 
 
@@ -1925,7 +1979,7 @@ channels.</li>
         url = esc(a.url)
         fn = esc(getattr(a, "filename", "file"))
         if ct.startswith("image"):
-            return (f"<a class='att' href='{url}' target='_blank' rel='noreferrer'>"
+            return (f"<a class='att' href='{url}' data-lb='{url}' data-lb-type='image'>"
                     f"<img src='{url}' alt='{fn}' loading='lazy'></a>")
         if ct.startswith("video"):
             return (f"<div class='att'><video class='att-media' src='{url}' controls "
@@ -1952,7 +2006,7 @@ channels.</li>
                 out.append(f"<div class='att'><video class='att-media' src='{esc(url)}' controls loop muted "
                            f"playsinline preload='metadata'></video></div>")
             else:
-                out.append(f"<a class='att' href='{esc(url)}' target='_blank' rel='noreferrer'>"
+                out.append(f"<a class='att' href='{esc(url)}' data-lb='{esc(url)}' data-lb-type='image'>"
                            f"<img src='{esc(url)}' alt='' loading='lazy'></a>")
         return out
 
@@ -2337,7 +2391,7 @@ channels.</li>
                "var before=pane.scrollHeight;f.insertAdjacentHTML('beforebegin',h);stamp(pane);"
                "pane.scrollTop+=pane.scrollHeight-before;}}}catch(e){}loading=false;}"
                "pane.addEventListener('scroll',function(){if(pane.scrollTop<150)older();});")
-            + SIDEBAR_JS +
+            + SIDEBAR_JS + LIGHTBOX_JS +
             "</script>"
         )
         return layout(f"#{channel.name}", body, user=user, wide=True)
@@ -2481,7 +2535,7 @@ channels.</li>
             "<div class='jumpwrap'><button id='jumpnow' class='jumpnow' type='button' hidden>Jump to present</button>"
             "</div></div>"
             "<style>.m .acts [data-act=reply]{display:none;}</style>"
-            "<script>" + CHAT_JS + DM_JS + "</script>"
+            "<script>" + CHAT_JS + DM_JS + LIGHTBOX_JS + "</script>"
         )
         return layout(f"DM · {name}", body, user=user, wide=True)
 
@@ -3001,16 +3055,10 @@ channels.</li>
             "if(d.toDateString()===n.toDateString())return'Today '+t;"
             "if(d.toDateString()===y.toDateString())return'Yesterday '+t;return d.toLocaleDateString();}"
             "document.querySelectorAll('time[data-ts]').forEach(function(e){e.textContent=fmt(+e.dataset.ts);});"
-            # Freeze GIFs: paint their first frame to a canvas so they don't all autoplay.
-            "function paintGifs(root){(root||document).querySelectorAll('.tile.gif[data-gif]:not([data-painted])')"
-            ".forEach(function(a){a.setAttribute('data-painted','1');var c=a.querySelector('canvas');if(!c)return;"
-            "var img=new Image();img.onload=function(){c.width=img.naturalWidth||300;c.height=img.naturalHeight||300;"
-            "try{c.getContext('2d').drawImage(img,0,0,c.width,c.height);}catch(e){}};img.src=a.dataset.gif;});}"
-            "paintGifs(document);"
             # Infinite scroll through the channel's full media history.
             "var G=document.getElementById('mediagrid');"
             "function stampIn(el){el.querySelectorAll('time[data-ts]').forEach(function(e){"
-            "if(!e.textContent)e.textContent=fmt(+e.dataset.ts);});paintGifs(el);}"
+            "if(!e.textContent)e.textContent=fmt(+e.dataset.ts);});}"
             "async function more(){if(!G||G.dataset.done==='1'||G.dataset.loading==='1')return;"
             "G.dataset.loading='1';try{"
             "var u=location.pathname+'/page'+(G.dataset.oldest?('?before='+G.dataset.oldest):'');"
@@ -3026,7 +3074,7 @@ channels.</li>
             "if(G){G.addEventListener('scroll',function(){"
             "if(G.scrollHeight-G.scrollTop-G.clientHeight<500)more();});"
             "if(G.dataset.done!=='1'&&(G.children.length===0||G.scrollHeight<=G.clientHeight+40))more();}"
-            + SIDEBAR_JS + "</script>"
+            + SIDEBAR_JS + LIGHTBOX_JS + "</script>"
         )
         return layout(f"#{channel.name} · media", body, user=user, wide=True)
 
@@ -3034,13 +3082,11 @@ channels.</li>
     def _is_gif(url: str, ct: str = "") -> bool:
         return ct == "image/gif" or (url or "").split("?")[0].lower().endswith(".gif")
 
-    def _image_tile(self, url: str, open_url: str, cap: str, is_gif: bool) -> str:
-        if is_gif:
-            # Freeze GIFs: show a static first frame (painted to a canvas by JS); click to open/play.
-            return (f"<a class='tile gif' href='{esc(open_url)}' target='_blank' rel='noreferrer' "
-                    f"data-gif='{esc(url)}'><canvas></canvas><span class='gifbadge'>GIF</span>{cap}</a>")
-        return (f"<a class='tile' href='{esc(open_url)}' target='_blank' rel='noreferrer'>"
-                f"<img src='{esc(url)}' loading='lazy' alt=''>{cap}</a>")
+    def _image_tile(self, url: str, open_url: str, cap: str, is_gif: bool, who: str = "") -> str:
+        badge = "<span class='gifbadge'>GIF</span>" if is_gif else ""
+        return (f"<a class='tile{' gif' if is_gif else ''}' href='{esc(open_url)}' data-lb='{esc(url)}' "
+                f"data-lb-type='image' data-lb-open='{esc(open_url)}' data-lb-cap='{esc(who)}'>"
+                f"<img src='{esc(url)}' loading='lazy' alt=''>{badge}{cap}</a>")
 
     def _media_tiles(self, m) -> list[str]:
         """Tile HTML for every piece of media in one message (attachments + embed images)."""
@@ -3053,11 +3099,11 @@ channels.</li>
         for a in m.attachments:
             ct = a.content_type or ""
             if ct.startswith("image"):
-                tiles.append(self._image_tile(a.url, a.url, cap, self._is_gif(a.url, ct)))
+                tiles.append(self._image_tile(a.url, a.url, cap, self._is_gif(a.url, ct), who))
             elif ct.startswith("video"):
-                tiles.append(f"<a class='tile' href='{esc(a.url)}' target='_blank' rel='noreferrer'>"
-                             f"<video src='{esc(a.url)}#t=0.1' preload='metadata' muted></video>"
-                             f"<span class='play'>▶</span>{cap}</a>")
+                tiles.append(f"<a class='tile' href='{esc(a.url)}' data-lb='{esc(a.url)}' data-lb-type='video' "
+                             f"data-lb-cap='{esc(who)}'><video src='{esc(a.url)}#t=0.1' preload='metadata' muted>"
+                             f"</video><span class='play'>▶</span>{cap}</a>")
             else:
                 kb = f"{a.size // 1024} KB" if getattr(a, "size", 0) else ""
                 tiles.append(f"<a class='tile file' href='{esc(a.url)}' target='_blank' rel='noreferrer'>"
@@ -3066,7 +3112,7 @@ channels.</li>
             url = getattr(getattr(e, "thumbnail", None), "url", None) or getattr(getattr(e, "image", None), "url", None)
             if url:
                 gif = self._is_gif(url) or getattr(e, "type", "") == "gifv"
-                tiles.append(self._image_tile(url, getattr(e, "url", None) or url, cap, gif))
+                tiles.append(self._image_tile(url, getattr(e, "url", None) or url, cap, gif, who))
         return tiles
 
     async def _media_scan(self, channel, before: int | None = None) -> tuple[list[str], int | None, bool]:

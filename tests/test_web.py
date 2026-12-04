@@ -582,14 +582,14 @@ def test_media_tiles_show_sender_and_freeze_gifs(dash):
     assert len(tiles) == 1
     assert "<img src='https://cdn/x.png'" in tiles[0] and "class='tile gif'" not in tiles[0]
     assert "Ada" in tiles[0] and "capav" in tiles[0]        # sender name + avatar in caption
-    # A GIF attachment: frozen poster (canvas + GIF badge), NOT an auto-animating <img>.
+    # A GIF attachment: rendered as a real <img> with a GIF badge, and openable in the lightbox.
     gif = _fake_message(2, 8, "Bo", "", 1_700_000_100)
     gif.attachments = [types.SimpleNamespace(url="https://cdn/y.gif", content_type="image/gif",
                                              filename="y.gif", size=4096)]
     gtiles = web._media_tiles(gif)
-    assert "class='tile gif'" in gtiles[0] and "<canvas>" in gtiles[0] and "GIF" in gtiles[0]
-    assert "data-gif='https://cdn/y.gif'" in gtiles[0]
-    assert "<img src='https://cdn/y.gif'" not in gtiles[0]   # the gif does not auto-play as an <img>
+    assert "class='tile gif'" in gtiles[0] and "GIF" in gtiles[0] and "<canvas>" not in gtiles[0]
+    assert "<img src='https://cdn/y.gif'" in gtiles[0]       # the actual gif renders (no blank canvas)
+    assert "data-lb='https://cdn/y.gif'" in gtiles[0] and "data-lb-type='image'" in gtiles[0]  # opens in viewer
 
 
 async def test_media_scan_pages_through_full_history(dash, monkeypatch):
@@ -1364,3 +1364,25 @@ def test_media_preview_skips_what_is_already_shown():
     emb = types.SimpleNamespace(attachments=[], embeds=[types.SimpleNamespace(
         image=types.SimpleNamespace(url="https://img.site/a.png"), thumbnail=None, video=None, url=None)])
     assert WebDashboard._media_in_text("x https://img.site/a.png", WebDashboard._media_urls_shown(emb)) == []
+
+
+def test_media_and_chat_images_open_in_the_lightbox(dash):
+    web, bot, guild = dash
+    img = types.SimpleNamespace(content_type="image/png", url="https://cdn/p.png", filename="p.png", size=1)
+    assert "data-lb='https://cdn/p.png'" in web._attachment_html(img)
+    assert "target='_blank'" not in web._attachment_html(img)        # opens in viewer, not a new tab
+    out = web._media_in_text("look https://cdn/a.gif", set())
+    assert "data-lb='https://cdn/a.gif'" in out[0]
+    vid = _fake_message(9, 7, "Ada", "", 1_700_000_000)
+    vid.attachments = [types.SimpleNamespace(url="https://cdn/v.mp4", content_type="video/mp4",
+                                             filename="v.mp4", size=10)]
+    assert "data-lb-type='video'" in web._media_tiles(vid)[0]
+
+
+async def test_pages_include_the_lightbox_script(dash):
+    async with serving(dash) as (cl, web, bot, guild):
+        guild.get_channel(10)._history = [_fake_message(1, 7, "Ada", "hi", 1_700_000_000)]
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        for path in (f"/g/{guild.id}/c/10", f"/g/{guild.id}/c/10/media"):
+            body = await (await cl.get(path)).text()
+            assert ".lb-stage{" in body and "ArrowRight" in body
