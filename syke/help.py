@@ -293,7 +293,7 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu"],
+        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice"],
         {
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
                       "**Open a ticket** button. Members get a private thread with staff; **Claim** and **Close** "
@@ -318,15 +318,21 @@ CATALOG: list[Category] = [
                         "`fri 20:00`, `24.12 18:00`; add `daily`, `weekly`, `monthly` or `hourly` to repeat. "
                         "The slash version opens a form for the message. `announce` lists them, "
                         "`announce cancel 3`, `announce test 3`. Times use the server's timezone.",
+            "voicemaster": "Join-to-Create voice channels. Admins: `voicemaster setup` makes a hub; joining it "
+                           "gives you your own channel with a control panel. `voicemaster hide @role` makes a role "
+                           "(e.g. unverified) completely unable to see or join the created channels.",
+            "voice": "Control your own Join-to-Create channel: `voice lock`, `unlock`, `hide`, `reveal`, "
+                     "`limit <n>`, `name <text>`, `permit/reject @user`, `kick @user`, `claim`, `transfer @user`.",
             "rolemenu": "Self-roles. `rolemenu create <title> [buttons|dropdown|reactions] [exclusive]`, then "
                         "`rolemenu add <number> @role 🎮 [label]`. Exclusive menus allow one role at a time. "
                         "`rolemenu colors` makes 11 colour roles and a pick-one menu in one go. "
                         "Also `rolemenu remove`, `edit`, `delete`.",
         },
         sections=[("Everyone", ["ticket", "quote"]),
-                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu"])],
+                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster"]),
+                  ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
-                   "rolemenu": MODERATOR},
+                   "rolemenu": MODERATOR, "voicemaster": MODERATOR},
     ),
     Category(
         "music", "🎵", "Music", EVERYONE,
@@ -580,6 +586,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
+    "voicemaster": "Join-to-Create voice channels", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",
