@@ -31,6 +31,7 @@ class Settings:
     openai_chat_model: str = ""      # model for yaps and replies; empty = openai_model
     anthropic_chat_model: str = ""   # same for Anthropic
     yap_cooldown: int = 75
+    ai_daily_usd: float = 5.0        # estimated daily OpenAI/Anthropic spend cap; 0 = no cap
     deep_scan_limit: int = 20000
     manage_install: bool = True
     # Owner web dashboard (off unless a client id, secret and session secret are all set).
@@ -95,6 +96,7 @@ def load_settings() -> Settings:
         owner_ids=_ids(os.getenv("SYKE_OWNER_IDS", DEFAULT_OWNER_IDS)),
         yap_chance=min(max(_float("SYKE_YAP_CHANCE", 0.2), 0.0), 1.0),
         yap_cooldown=_int("SYKE_YAP_COOLDOWN", 75),
+        ai_daily_usd=max(_float("SYKE_AI_DAILY_USD", 5.0), 0.0),
         deep_scan_limit=_int("SYKE_DEEP_SCAN_LIMIT", 20000),
         manage_install=os.getenv("SYKE_MANAGE_INSTALL", "1").strip().lower() not in {"0", "false", "no", "off"},
         web_enabled=web_enabled,

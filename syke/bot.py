@@ -179,9 +179,9 @@ COLLECT_SINCE_CAP = 500_000      # per channel, for `collect since …` / `colle
 COLLECT_BATCH = 1000
 COLLECT_PROGRESS_SECONDS = 8
 YAP_REPLY_COOLDOWN = 4
-YAP_SEARCH = 150
-YAP_RANDOM = 40
-YAP_CONTEXT = 20
+YAP_SEARCH = 60       # candidate lines sent to the AI per yap — trimmed from 150 to cut input tokens ~2/3
+YAP_RANDOM = 15
+YAP_CONTEXT = 14
 PICK_SHOWN = 30
 COMMON_WORDS = STOPWORDS | CHAT_FILLER   # never treated as someone's name
 DIVIDER_ROLE = re.compile(r"^[\W_]{3,}|[\W_]{3,}$")   # '──── Games ────', '=== Pings ==='
@@ -206,7 +206,7 @@ WRONG_REPLY = 0.005         # once in a long while: reply to the wrong message, 
 REACT_WITH_REPLY = 0.35     # when the AI suggests a reaction and also replies, react too this often
 YAP_REACT_ONLY = 0.3        # jumping in: just react to the message instead of saying something
 YAP_REACT_LATER = 0.3       # ...and sometimes still say something a bit later           # best-matching real lines the AI chooses a random yap from
-YAP_TONED = 40
+YAP_TONED = 20
 YAP_CHAIN_SIZE = 15000
 YAP_CHAIN_TTL = 600
 YAP_RECENT = 16
@@ -459,6 +459,7 @@ class Syke(commands.Bot):
         super().dispatch(event_name, *args, **kwargs)
 
     async def setup_hook(self) -> None:
+        ai.set_daily_budget(self.settings.ai_daily_usd)     # hard cap on estimated AI spend per day
         await self.add_cog(blacklist.Blacklist(self))
         await self.add_cog(SykeCommands(self))
         await self.add_cog(Moderation(self))
@@ -3397,6 +3398,22 @@ class SykeCommands(commands.Cog, name="SYKE"):
     @commands.guild_only()
     async def talkative(self, ctx: commands.Context, level: str | None = None) -> None:
         await self.set_talk(ctx, level)
+
+    @commands.command(name="aicost", aliases=["aibudget", "aispend"],
+                      help="Today's estimated AI spend and the daily cap (owner only)")
+    async def aicost(self, ctx: commands.Context, cap: float | None = None) -> None:
+        if not is_owner(ctx.author):
+            return
+        if cap is not None:
+            ai.set_daily_budget(max(0.0, cap))
+        s = ai.spend_today()
+        capline = (f"${s['cap']:.2f}/day" if s["cap"] else "no cap set")
+        body = (f"**Today (UTC):** ~${s['usd']:.2f} over {s['calls']} AI call{'s' if s['calls'] != 1 else ''}\n"
+                f"**Daily cap:** {capline}\n"
+                f"When the cap is hit, SYKE pauses AI until midnight UTC. Set it with `{self.p(ctx)}aicost 3` "
+                f"(dollars), or make it permanent with the `SYKE_AI_DAILY_USD` variable.\n"
+                f"*Estimate from token counts — treat it as a guardrail, not your bill.*")
+        await ctx.reply(embed=notice("AI spend 💸", body, BRAND), ephemeral=True)
 
     @commands.hybrid_command(name="yap", description="Let SYKE chime in in the server's own words")
     @app_commands.describe(enabled="On: SYKE yaps in this channel now and then. Off: it stops.",

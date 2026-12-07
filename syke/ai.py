@@ -8,6 +8,7 @@ import contextlib
 import logging
 import random
 import re
+from datetime import datetime, timezone
 
 import httpx
 
@@ -182,8 +183,81 @@ def _note_response(resp) -> None:
 
 
 def _reasoning_model(model: str) -> bool:
-    """GPT-5 and o-series models take no custom temperature."""
+    """GPT-5 and o-series models take no custom temperature, and think in (billed) reasoning tokens."""
     return model.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
+def _reasoning_effort(model: str) -> str:
+    """Least thinking the model allows — a one-line yap needs none. gpt-5 supports 'minimal'; o-series only 'low'."""
+    return "minimal" if model.startswith("gpt-5") else "low"
+
+
+# Rough $/1M-token prices (input, output) so SYKE can cap its own daily spend. Estimates only — the guard
+# exists to stop runaway cost, not to bill exactly. Unknown models fall back to a middling default.
+_PRICES = {
+    "gpt-4o-mini": (0.15, 0.60), "gpt-4o": (2.50, 10.0), "gpt-4.1-mini": (0.40, 1.60),
+    "gpt-4.1": (2.00, 8.00), "gpt-5-mini": (0.25, 2.00), "gpt-5-nano": (0.05, 0.40),
+    "gpt-5": (1.25, 10.0), "o4-mini": (1.10, 4.40), "claude-3-5-haiku-latest": (0.80, 4.00),
+}
+_PRICE_DEFAULT = (1.00, 4.00)
+
+
+def _price(model: str) -> tuple[float, float]:
+    """Best-effort price for a model name, matching the variant (mini/nano) within a family."""
+    if model in _PRICES:
+        return _PRICES[model]
+    m = model.lower()
+    if m.startswith("claude-3-5-haiku"):
+        return _PRICES["claude-3-5-haiku-latest"]
+    if m.startswith(("o1", "o3", "o4")):
+        return _PRICES["o4-mini"] if "mini" in m else (3.0, 12.0)
+    if m.startswith("gpt-5"):
+        return _PRICES["gpt-5-nano"] if "nano" in m else _PRICES["gpt-5-mini"] if "mini" in m else _PRICES["gpt-5"]
+    if m.startswith("gpt-4.1"):
+        return _PRICES["gpt-4.1-mini"] if "mini" in m else _PRICES["gpt-4.1"]
+    if m.startswith("gpt-4o"):
+        return _PRICES["gpt-4o-mini"] if "mini" in m else _PRICES["gpt-4o"]
+    return _PRICE_DEFAULT
+
+
+# Estimated AI spend today (UTC). Reset at midnight. The owner's daily cap lives in settings.
+_SPEND = {"day": "", "usd": 0.0, "calls": 0}
+_BUDGET = {"usd": 0.0}          # 0 = no cap; set from settings at startup
+
+
+def set_daily_budget(usd: float) -> None:
+    _BUDGET["usd"] = max(0.0, float(usd or 0))
+
+
+def _today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _roll_day() -> None:
+    if _SPEND["day"] != _today():
+        _SPEND.update(day=_today(), usd=0.0, calls=0)
+
+
+def spend_today() -> dict:
+    _roll_day()
+    return {"usd": round(_SPEND["usd"], 4), "calls": _SPEND["calls"], "cap": _BUDGET["usd"]}
+
+
+def _check_budget() -> None:
+    _roll_day()
+    if _BUDGET["usd"] and _SPEND["usd"] >= _BUDGET["usd"]:
+        raise AIPaused(f"daily AI budget of ${_BUDGET['usd']:.2f} reached (${_SPEND['usd']:.2f} spent)")
+
+
+def _record_usage(data: dict, model: str) -> None:
+    """Add a call's estimated cost to today's running total, for the budget guard."""
+    _roll_day()
+    u = (data or {}).get("usage") or {}
+    pin = u.get("prompt_tokens", u.get("input_tokens", 0)) or 0
+    pout = u.get("completion_tokens", u.get("output_tokens", 0)) or 0
+    cin, cout = _price(model)
+    _SPEND["usd"] += (pin * cin + pout * cout) / 1_000_000
+    _SPEND["calls"] += 1
 
 
 async def _call_openai(settings: Settings, system: str, user: str, temperature: float = 1.0,
@@ -200,9 +274,14 @@ async def _call_openai(settings: Settings, system: str, user: str, temperature: 
             {"role": "user", "content": content},
         ],
     }
-    if not _reasoning_model(model):
+    if _reasoning_model(model):
+        body["reasoning_effort"] = _reasoning_effort(model)   # a one-line yap needs no deep thinking
+        body["max_completion_tokens"] = 1200
+    else:
         body["temperature"] = temperature
+        body["max_tokens"] = 500
     _check_pause()
+    _check_budget()
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(
             "https://api.openai.com/v1/chat/completions",
@@ -211,7 +290,9 @@ async def _call_openai(settings: Settings, system: str, user: str, temperature: 
         )
         _note_response(resp)
         resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+        data = resp.json()
+        _record_usage(data, model)
+        return data["choices"][0]["message"]["content"]
 
 
 async def _call_anthropic(settings: Settings, system: str, user: str, temperature: float = 1.0,
@@ -220,6 +301,8 @@ async def _call_anthropic(settings: Settings, system: str, user: str, temperatur
     content = user if not images else [*[{"type": "image", "source": {"type": "url", "url": url}} for url in images],
                                        {"type": "text", "text": user}]
     _check_pause()
+    _check_budget()
+    amodel = model or settings.anthropic_model
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(
             "https://api.anthropic.com/v1/messages",
@@ -228,8 +311,8 @@ async def _call_anthropic(settings: Settings, system: str, user: str, temperatur
                 "anthropic-version": "2023-06-01",
             },
             json={
-                "model": model or settings.anthropic_model,
-                "max_tokens": 1500,
+                "model": amodel,
+                "max_tokens": 600,
                 "temperature": temperature,
                 "system": system,
                 "messages": [{"role": "user", "content": content}],
@@ -237,7 +320,9 @@ async def _call_anthropic(settings: Settings, system: str, user: str, temperatur
         )
         _note_response(resp)
         resp.raise_for_status()
-        return "".join(b.get("text", "") for b in resp.json()["content"])
+        data = resp.json()
+        _record_usage(data, amodel)
+        return "".join(b.get("text", "") for b in data["content"])
 
 
 async def _call_chat(settings: Settings, system: str, user: str, temperature: float = 1.0,
@@ -1128,32 +1213,47 @@ async def _image_call(settings: Settings, system: str, text: str, image_url: str
         content: list[dict] = [{"type": "text", "text": text}]
         if image_url:
             content.append({"type": "image_url", "image_url": {"url": image_url, "detail": "low"}})
+        body = {"model": settings.openai_model,
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
+        if _reasoning_model(settings.openai_model):
+            body["reasoning_effort"] = _reasoning_effort(settings.openai_model)
+            body["max_completion_tokens"] = 1200
+        else:
+            body["temperature"] = 1.0
+            body["max_tokens"] = 500
+        _check_pause()
+        _check_budget()
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
                 "https://api.openai.com/v1/chat/completions",
                 headers={"Authorization": f"Bearer {settings.openai_api_key}"},
-                json={
-                    "model": settings.openai_model, "temperature": 1.0,
-                    "response_format": {"type": "json_object"},
-                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
-                },
+                json=body,
             )
+            _note_response(resp)
             resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"]
+            data = resp.json()
+            _record_usage(data, settings.openai_model)
+            return data["choices"][0]["message"]["content"]
     content = [{"type": "text", "text": text}]
     if image_url:
         content.insert(0, {"type": "image", "source": {"type": "url", "url": image_url}})
+    _check_pause()
+    _check_budget()
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(
             "https://api.anthropic.com/v1/messages",
             headers={"x-api-key": settings.anthropic_api_key, "anthropic-version": "2023-06-01"},
             json={
-                "model": settings.anthropic_model, "max_tokens": 300, "temperature": 1.0,
+                "model": settings.anthropic_model, "max_tokens": 500, "temperature": 1.0,
                 "system": system, "messages": [{"role": "user", "content": content}],
             },
         )
+        _note_response(resp)
         resp.raise_for_status()
-        return "".join(b.get("text", "") for b in resp.json()["content"])
+        data = resp.json()
+        _record_usage(data, settings.anthropic_model)
+        return "".join(b.get("text", "") for b in data["content"])
 
 
 def natural(text: str) -> str:
