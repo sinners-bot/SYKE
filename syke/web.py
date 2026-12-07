@@ -2005,14 +2005,22 @@ channels.</li>
 
     async def _scan_live(self, guild, targets, f, newest) -> list:
         """Scan Discord history across the target channels for filters the corpus can't answer
-        (has:/mentions:/pinned:/date-only). Capped so a server-wide scan stays bounded."""
+        (has:/mentions:/pinned:, or any filter in a channel SYKE never stored). Capped so a server-wide scan
+        stays bounded. A date filter is pushed into history(before=/after=) so the scan lands on the right slice
+        instead of only the newest messages — otherwise `before:` in a busy channel would match nothing."""
         rows, per = [], max(60, SEARCH_SCAN // max(1, min(len(targets), SEARCH_CHANNELS)))
+        hist = {"limit": per}
+        if f.before is not None:
+            hist["before"] = datetime.fromtimestamp(f.before, tz=timezone.utc)
+        if f.after is not None:
+            hist["after"] = datetime.fromtimestamp(f.after, tz=timezone.utc)
+            hist["oldest_first"] = False      # newest-first within the window, so the cap keeps the latest
         for ch in targets[:SEARCH_CHANNELS]:
             if not ch.permissions_for(guild.me).read_message_history:
                 continue
             got = 0
             with contextlib.suppress(discord.HTTPException):
-                async for m in ch.history(limit=per):
+                async for m in ch.history(**hist):
                     if message_matches(m, f):
                         rows.append((m.id, m.author.display_name, self._result_text(m),
                                      m.created_at.timestamp() if m.created_at else None, ch))

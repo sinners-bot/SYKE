@@ -32,18 +32,31 @@ class Channel:
     def permissions_for(self, who):
         return discord.Permissions(read_message_history=self._read, send_messages=self._send, view_channel=True)
 
-    async def history(self, limit=50, before=None, around=None):
+    async def history(self, limit=50, before=None, after=None, around=None, oldest_first=None):
+        from datetime import datetime as _dt
         msgs = list(getattr(self, "_history", []))
         if around is not None:
             # A jump window: just hand back everything (newest first) so the target is present.
             for m in sorted(msgs, key=lambda m: m.id, reverse=True)[:limit]:
                 yield m
             return
-        if before is not None:
-            bid = getattr(before, "id", before)
-            msgs = [m for m in msgs if m.id < bid]
-        # Discord returns newest first.
-        for m in sorted(msgs, key=lambda m: m.id, reverse=True)[:limit]:
+
+        def ok(m):
+            for bound, lt in ((before, True), (after, False)):
+                if bound is None:
+                    continue
+                if isinstance(bound, _dt):                       # a date bound, like Discord's before=/after=
+                    if (m.created_at < bound) != lt:
+                        return False
+                else:                                            # a snowflake/id bound (message paging)
+                    bid = getattr(bound, "id", bound)
+                    if (m.id < bid) != lt:
+                        return False
+            return True
+
+        msgs = [m for m in msgs if ok(m)]
+        rev = True if oldest_first is None else (not oldest_first)   # default newest-first
+        for m in sorted(msgs, key=lambda m: m.id, reverse=rev)[:limit]:
             yield m
 
     async def send(self, content=None, **kwargs):
@@ -1341,6 +1354,20 @@ async def test_search_date_and_mentions_use_the_corpus(dash):
         pinged = await (await cl.get(f"/g/{guild.id}/c/10",
                                      params={"q": "mentions:<@7>"})).text()
         assert "about the budget" in pinged and "results may be partial" not in pinged
+
+
+async def test_search_date_live_scan_reaches_old_messages(dash):
+    # A channel whose old messages were never stored (e.g. a bot #logs channel): in:#logs before:DATE must
+    # still find them by fetching the slice before that date, not just the newest messages.
+    async with serving(dash) as (cl, web, bot, guild):
+        ch = guild.get_channel(10)
+        old = _fake_message(100, 7, "LogBot", "role given long ago", 1_690_000_000)      # 2023-07
+        recent = _fake_message(900, 7, "LogBot", "role given yesterday", 1_764_000_000)   # 2025-11
+        ch._history = [old, recent]
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        body = await (await cl.get(f"/g/{guild.id}/c/10",
+                                   params={"q": "in:<#10> before:2024-01-01", "here": "1"})).text()
+        assert "role given long ago" in body and "yesterday" not in body
 
 
 async def test_search_pinned_scans_live(dash):
