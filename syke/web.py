@@ -117,6 +117,74 @@ LIGHTBOX_JS = (
     "if(e.key==='Escape')close();else if(e.key==='ArrowLeft')step(-1);else if(e.key==='ArrowRight')step(1);});})();"
 )
 
+SEARCH_JS = r"""
+(function(){
+var f=document.querySelector('.ch-search'); if(!f) return;
+var inp=f.querySelector('input[name=q]'); if(!inp) return;
+var btn=f.querySelector('.srch-ops'), menu=f.querySelector('.srch-menu');
+if(btn&&menu){
+  btn.addEventListener('click',function(e){e.preventDefault();menu.hidden=!menu.hidden;if(!menu.hidden)inp.focus();});
+  menu.querySelectorAll('[data-op]').forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();
+    var v=inp.value; if(v&&!/\s$/.test(v)) v+=' '; inp.value=v+b.dataset.op; menu.hidden=true; inp.focus(); update();});});
+  document.addEventListener('click',function(e){if(!f.contains(e.target))menu.hidden=true;});
+}
+var base=(f.getAttribute('action')||'').split('/c/')[0];
+var box=document.createElement('div'); box.className='srch-sugg'; box.hidden=true;
+(f.querySelector('.srch-wrap')||f).appendChild(box);
+var items=[], sel=-1, timer=null, seq=0;
+var FILTERS=[['from:','from:','messages from a user'],['mentions:','mentions:','mentions a user'],
+  ['has:','has:','image, video, link, file…'],['in:','in:','in a channel'],
+  ['before:','before:','before a date (YYYY-MM-DD)'],['after:','after:','after a date'],
+  ['on:','on:','on a date'],['pinned:true','pinned:true','pinned messages']];
+var HAS=['image','video','audio','file','link','embed','sticker','gif'];
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}
+function close(){box.hidden=true; items=[]; sel=-1;}
+function bounds(){var v=inp.value,c=inp.selectionStart==null?v.length:inp.selectionStart,s=0,q=false;
+  for(var i=0;i<c;i++){var ch=v[i]; if(ch==='"')q=!q; else if(ch===' '&&!q)s=i+1;} return [s,c];}
+function token(){var b=bounds(); return inp.value.slice(b[0],b[1]);}
+function render(){ if(!items.length){close();return;} if(sel>=items.length)sel=items.length-1;
+  box.innerHTML=items.map(function(it,i){
+    var ic=it.icon?("<img class='si-av' src='"+esc(it.icon)+"' alt=''>"):("<span class='si-g'>"+esc(it.glyph||'⌕')+"</span>");
+    return "<div class='si"+(i===sel?' on':'')+"' data-i='"+i+"'>"+ic+"<span class='si-l'>"+esc(it.label)+"</span>"+
+      (it.sub?("<span class='si-s'>"+esc(it.sub)+"</span>"):"")+"</div>";}).join('');
+  box.hidden=false;}
+function choose(i){var it=items[i]; if(!it)return; var b=bounds(),v=inp.value;
+  var op=/:$/.test(it.value); var ins=it.value+(op?'':' ');
+  inp.value=v.slice(0,b[0])+ins+v.slice(b[1]); var p=b[0]+ins.length; inp.setSelectionRange(p,p);
+  close(); inp.focus(); update();}
+function statics(list,partial){var p=partial.toLowerCase();
+  items=list.filter(function(x){return !p||x[0].toLowerCase().indexOf(p)===0||x[1].toLowerCase().indexOf(p)>=0;})
+    .map(function(x){return {value:x[1],label:x[0],sub:x[2],glyph:'⌕'};});
+  sel=items.length?0:-1; render();}
+async function people(kind,partial){var my=++seq;
+  try{var r=await fetch(base+'/suggest?f='+kind+'&q='+encodeURIComponent(partial));
+    if(!r.ok||my!==seq)return; var d=await r.json();
+    items=(d.items||[]).map(function(it){return {value:it.value,label:it.label,sub:it.sub,icon:it.icon,
+      glyph:(kind==='in'?'#':'@')};});
+    sel=items.length?0:-1; render();}catch(e){}}
+function update(){var tok=token(); var m=/^([a-zA-Z]+):(.*)$/.exec(tok);
+  if(m){var key=m[1].toLowerCase(), val=m[2].replace(/^"/,'').replace(/^[@#]/,'');
+    if(key==='from'||key==='mentions'||key==='in'){clearTimeout(timer);
+      timer=setTimeout(function(){people(key,val);},110); return;}
+    if(key==='has'){statics(HAS.map(function(k){return ['has:'+k,'has:'+k,''];}),val); return;}
+    if(key==='before'||key==='after'||key==='on'){
+      items=[{value:tok,label:(tok||key+':'),sub:'type a date — YYYY-MM-DD',glyph:'📅'}]; sel=0; render(); return;}
+    close(); return;}
+  if(tok.length===0 && inp.value.trim().length){close(); return;}
+  statics(FILTERS,tok);}
+inp.addEventListener('input',update);
+inp.addEventListener('focus',update);
+inp.addEventListener('keydown',function(e){ if(box.hidden||!items.length)return;
+  if(e.key==='ArrowDown'){e.preventDefault();sel=(sel+1)%items.length;render();}
+  else if(e.key==='ArrowUp'){e.preventDefault();sel=(sel-1+items.length)%items.length;render();}
+  else if(e.key==='Enter'&&sel>=0){e.preventDefault();choose(sel);}
+  else if(e.key==='Tab'&&sel>=0){e.preventDefault();choose(sel);}
+  else if(e.key==='Escape'){e.preventDefault();close();}});
+box.addEventListener('mousedown',function(e){var d=e.target.closest('.si');if(d){e.preventDefault();choose(+d.dataset.i);}});
+document.addEventListener('click',function(e){if(!f.contains(e.target))close();});
+})();
+"""
+
 # Shared by the channel and DM views: timestamps (and Discord <t:…> stamps), day separators, spoilers, the hover
 # actions on each message (reply as SYKE, copy text, copy ID) and a stand-in for avatars that no longer load.
 CHAT_JS = (
@@ -159,16 +227,12 @@ CHAT_JS = (
     "rb.hidden=false;rb.querySelector('b').textContent=b.parentNode.dataset.name;f.querySelector('textarea').focus();}});"
     "document.addEventListener('error',function(e){var t=e.target;if(t.tagName==='IMG'&&!t.dataset.fb&&"
     "t.closest('.av,.rav,.mrow,.dmhead,.dmcard')){t.dataset.fb=1;t.src='https://cdn.discordapp.com/embed/avatars/0.png';}},true);"
-    # Search box: a filters dropdown whose chips insert Discord-style operators into the query.
-    "(function(){var f=document.querySelector('.ch-search');if(!f)return;"
-    "var inp=f.querySelector('input[name=q]'),btn=f.querySelector('.srch-ops'),menu=f.querySelector('.srch-menu');"
-    "if(!btn||!menu)return;"
-    "btn.addEventListener('click',function(e){e.preventDefault();menu.hidden=!menu.hidden;if(!menu.hidden)inp.focus();});"
-    "document.addEventListener('click',function(e){if(!f.contains(e.target))menu.hidden=true;});"
-    "menu.querySelectorAll('[data-op]').forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();"
-    "var v=inp.value;if(v&&!/\\s$/.test(v))v+=' ';inp.value=v+b.dataset.op;inp.focus();"
-    "if(/:$/.test(b.dataset.op))menu.hidden=true;});});})();"
+    # Search box: a Discord-style autocomplete. Typing offers filters; from:/mentions: suggest people (with
+    # avatars) and in: suggests channels, inserted as tokens that never break on spaces. The ⚙ chip menu stays
+    # as a fallback.
+    + SEARCH_JS
 )
+
 
 # The DM view: scroll up for older messages, new ones arrive every few seconds, and a jump-to-present pill.
 DM_JS = (
@@ -580,13 +644,18 @@ def _parse_date(s: str) -> float | None:
     return None
 
 
-_TOKENISE = re.compile(r'"[^"]*"|\S+')
+# A token is: a filter with a quoted value (from:"Ada Lovelace"), a filter with a bare value (from:ada),
+# a bare quoted phrase ("exact words"), or a plain word. Quoted values keep names with spaces in one token,
+# which is how the autocomplete inserts them — so a filter never breaks apart on a space, like Discord.
+_TOKENISE = re.compile(r'[A-Za-z]+:"[^"]*"|"[^"]*"|\S+')
+_FILTER_TOK = re.compile(r'([A-Za-z]+):(?:"([^"]*)"|(\S*))$')
 
 
 def parse_search(query: str) -> SearchFilters:
     """Parse `from:@u has:image pinned:true before:2025-01-01 "exact phrase" words` into a SearchFilters.
 
-    Bare words are AND terms (all must appear); "quoted text" is one phrase term, both like Discord.
+    Bare words are AND terms (all must appear); "quoted text" is one phrase term, both like Discord. A filter
+    value may be quoted (`from:"Ada Lovelace"`) so display names with spaces stay in one token.
     """
     f = SearchFilters()
     words = []
@@ -597,40 +666,34 @@ def parse_search(query: str) -> SearchFilters:
                 f.terms.append(phrase)
                 words.append(phrase)
             continue
-        low = tok.lower()
-        if low.startswith("from:") and len(tok) > 5:
-            v = tok[5:]
-            m = _MENTION_ID.match(v) or _BARE_ID.match(v)
+        fm = _FILTER_TOK.match(tok)
+        key = (fm.group(1).lower() if fm else "")
+        val = ((fm.group(2) if fm.group(2) is not None else fm.group(3)) if fm else "")
+        if key in ("from", "mentions") and val:
+            m = _MENTION_ID.match(val) or _BARE_ID.match(val)
+            ids, names = ((f.from_ids, f.from_names) if key == "from" else (f.mention_ids, f.mention_names))
             if m:
-                f.from_ids.add(int(m.group(1)))
+                ids.add(int(m.group(1)))
             else:
-                f.from_names.append(v.lstrip("@").lower())
-        elif low.startswith("has:") and low[4:] in HAS_KINDS:
-            f.has.add(low[4:])
-        elif low.startswith("mentions:") and len(tok) > 9:
-            v = tok[9:]
-            m = _MENTION_ID.match(v) or _BARE_ID.match(v)
-            if m:
-                f.mention_ids.add(int(m.group(1)))
-            else:
-                f.mention_names.append(v.lstrip("@").lower())
-        elif low.startswith("in:") and len(tok) > 3:
-            v = tok[3:]
-            m = re.match(r"<#(\d+)>$", v)
+                names.append(val.lstrip("@").lower())
+        elif key == "has" and val.lower() in HAS_KINDS:
+            f.has.add(val.lower())
+        elif key == "in" and val:
+            m = re.match(r"<#(\d+)>$", val) or _BARE_ID.match(val)
             if m:
                 f.in_ids.add(int(m.group(1)))
             else:
-                f.in_names.append(v.lstrip("#").lower())
-        elif low.startswith("before:"):
-            f.before = _parse_date(tok[7:]) or f.before
-        elif low.startswith("after:"):
-            f.after = _parse_date(tok[6:]) or f.after
-        elif low.startswith("on:"):
-            day = _parse_date(tok[3:])
+                f.in_names.append(val.lstrip("#").lower())
+        elif key == "before" and val:
+            f.before = _parse_date(val) or f.before
+        elif key == "after" and val:
+            f.after = _parse_date(val) or f.after
+        elif key == "on" and val:
+            day = _parse_date(val)
             if day is not None:
                 f.after, f.before = day, day + 86400      # that calendar day, midnight to midnight (UTC)
-        elif low.startswith("pinned:"):
-            v = low[7:]
+        elif key == "pinned" and val:
+            v = val.lower()
             if v in ("true", "yes", "1"):
                 f.pinned = True
             elif v in ("false", "no", "0"):
@@ -640,6 +703,12 @@ def parse_search(query: str) -> SearchFilters:
             f.terms.append(tok)
     f.text = " ".join(words)
     return f
+
+
+def _filter_value(kind: str, aid: int) -> str:
+    """The token the autocomplete inserts for a chosen person — the mention form, so it's unambiguous and
+    needs no member-cache lookup to resolve (the results header prettifies it back to @name)."""
+    return f"{kind}:<@{aid}>"
 
 
 def _msg_has(m, kind: str) -> bool:
@@ -1020,6 +1089,17 @@ border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:0 8px 24
 font-size:12px;cursor:pointer;font-family:ui-monospace,Consolas,monospace;}
 .srch-chips button:hover{background:var(--brand);border-color:var(--brand);color:#fff;}
 .srch-here{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;}
+.srch-sugg{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:30;background:#1f1f29;border:1px solid var(--line);
+border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:4px;max-height:300px;overflow:auto;}
+.srch-sugg .si{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;color:#dbdee1;}
+.srch-sugg .si.on,.srch-sugg .si:hover{background:var(--brand);color:#fff;}
+.srch-sugg .si-av{width:22px;height:22px;border-radius:50%;object-fit:cover;flex:none;}
+.srch-sugg .si-g{width:22px;height:22px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+background:#2b2d31;color:var(--muted);font-size:13px;}
+.srch-sugg .si.on .si-g{background:rgba(255,255,255,.2);color:#fff;}
+.srch-sugg .si-l{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.srch-sugg .si-s{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap;padding-left:8px;}
+.srch-sugg .si.on .si-s{color:rgba(255,255,255,.75);}
 .sr-head{color:var(--muted);font-size:13px;padding:4px 2px 10px;border-bottom:1px solid var(--line);margin-bottom:8px;
 display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
 .sr-sort{margin-left:auto;display:flex;gap:4px;align-items:center;}
@@ -1325,6 +1405,7 @@ class WebDashboard:
         a("/live/ws", self.live_ws)
         a("/g/{gid}/live", self.live_page)
         a("/g/{gid}/live/ws", self.live_ws)
+        a("/g/{gid}/suggest", self.search_suggest)
         a("/g/{gid}/c/{cid}", self.channel)
         a("/g/{gid}/c/{cid}/messages", self.channel_messages)
         a("/g/{gid}/c/{cid}/m/{mid}/reactions", self.message_reactions)
@@ -1858,6 +1939,21 @@ channels.</li>
         return (f"<div class='dc-head'>{burger}<span class='hash'>#</span> "
                 f"{esc(channel.name)}{topic_html}{search}{tabs}{tools}</div>")
 
+    def _pretty_query(self, guild, query: str) -> str:
+        """Show `from:<@id>`/`in:<#id>` tokens as `from:@Name`/`in:#channel` in the results header (HTML-safe)."""
+        def mention(mo):
+            m = guild.get_member(int(mo.group(1))) if hasattr(guild, "get_member") else None
+            return "@" + esc(m.display_name) if m else mo.group(0)
+
+        def chan(mo):
+            c = guild.get_channel(int(mo.group(1))) if hasattr(guild, "get_channel") else None
+            return "#" + esc(c.name) if c else mo.group(0)
+
+        out = esc(query)
+        out = re.sub(r"&lt;@!?(\d+)&gt;", mention, out)
+        out = re.sub(r"&lt;#(\d+)&gt;", chan, out)
+        return out
+
     def _highlight(self, text: str, terms) -> str:
         safe = esc(text)
         if isinstance(terms, str):
@@ -1950,6 +2046,20 @@ channels.</li>
                 missed.append(want)
         return found, missed
 
+    async def _corpus_ids_for(self, guild_id: int, names: list[str]) -> tuple[set[int], list[str]]:
+        """Resolve names to ids from the corpus of people who've posted (for when the member cache misses).
+        Returns the ids found and the names that matched nobody at all."""
+        found: set[int] = set()
+        missed: list[str] = []
+        for want in names:
+            rows = await asyncio.to_thread(self.bot.storage.authors_matching, guild_id, want, 25)
+            hits = {aid for aid, nm, _ in rows if nm and want in nm.lower()}
+            if hits:
+                found |= hits
+            else:
+                missed.append(want)
+        return found, missed
+
     async def _run_search(self, guild, channel, f: SearchFilters, here: bool, newest: bool) -> tuple[list, bool]:
         """All matching rows (mid, name, content, created, channel) and whether a live scan was used."""
         targets = self._search_targets(guild, channel, f, here)
@@ -1957,8 +2067,11 @@ channels.</li>
         if f.mention_names:
             resolved, missed = self._resolve_names(guild, f.mention_names)
             mention_ids |= resolved
-            if missed:                      # a pinged name SYKE can't map to an id: only a live scan can be sure
-                return await self._scan_live(guild, targets, f, newest), True
+            if missed:                      # member cache is sparse — fall back to who's actually posted
+                more, still = await self._corpus_ids_for(guild.id, missed)
+                mention_ids |= more
+                if still:                   # a pinged name SYKE truly can't map: only a live scan can be sure
+                    return await self._scan_live(guild, targets, f, newest), True
         if f.structural:
             return await self._scan_live(guild, targets, f, newest), True
         chan = {c.id: c for c in targets}
@@ -2003,8 +2116,8 @@ channels.</li>
                       f"<a class='{'' if newest else 'on'}' href='{base}?{qs}&sort=old{'&here=1' if here else ''}'>Oldest</a>"
                       f"</span>")
         clear = f"<a class='sr-clear' href='{base}'>✕ Clear</a>"
-        head = (f"<div class='sr-head'><span>{shown} for <strong>{esc(query)}</strong> {scope}</span>"
-                f"{sort_links}{clear}</div>")
+        head = (f"<div class='sr-head'><span>{shown} for <strong>{self._pretty_query(guild, query)}</strong> "
+                f"{scope}</span>{sort_links}{clear}</div>")
         note = "<div class='note'>Scanning recent history — results may be partial.</div>" if scanned else ""
         if not results:
             return head + "<div class='dc-empty'>No messages matched.</div>"
@@ -2307,6 +2420,34 @@ channels.</li>
             except discord.HTTPException:
                 pass  # couldn't load (no access / budget) — show a neutral stub, not "deleted"
         return refs, deleted
+
+    async def search_suggest(self, request: web.Request) -> web.Response:
+        """Autocomplete for the search box: people for from:/mentions:, channels for in:. Returns JSON
+        `{items:[{value,label,sub,icon}]}` where `value` is the token to insert (quoted if it has a space)."""
+        if self._user(request) is None:
+            raise web.HTTPForbidden()
+        guild = self._guild_or_404(request)
+        kind = (request.query.get("f") or "").lower()
+        q = (request.query.get("q") or "").strip()
+        items: list[dict] = []
+        if kind in ("from", "mentions"):
+            rows = await asyncio.to_thread(self.bot.storage.authors_matching, guild.id, q, 8)
+            for aid, name, n in rows:
+                nm = name or f"user {aid}"
+                member = guild.get_member(aid) if hasattr(guild, "get_member") else None
+                icon = getattr(getattr(member, "display_avatar", None), "url", None) if member else None
+                items.append({"value": _filter_value(kind, aid), "label": nm,
+                              "sub": f"{n} message{'s' if n != 1 else ''}", "icon": icon})
+        elif kind == "in":
+            ql = q.lstrip("#").lower()
+            chans = [c for c in getattr(guild, "text_channels", [])
+                     if (not ql or ql in c.name.lower())
+                     and c.permissions_for(guild.me).read_message_history]
+            chans.sort(key=lambda c: (ql not in c.name.lower()[:len(ql)] if ql else False,
+                                      getattr(c, "position", 0)))
+            for c in chans[:8]:
+                items.append({"value": f"in:<#{c.id}>", "label": f"#{c.name}", "sub": "", "icon": None})
+        return web.json_response({"items": items})
 
     async def channel(self, request: web.Request) -> web.Response:
         user = self._user(request)

@@ -1500,6 +1500,21 @@ class Storage:
         escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return f"%{escaped}%"
 
+    def authors_matching(self, guild_id: int, prefix: str, limit: int = 8) -> list[tuple[int, str, int]]:
+        """`(author_id, latest author_name, message count)` for people whose stored name contains `prefix`,
+        busiest first — the roster for from:/mentions: autocomplete. Draws on every searchable message (human,
+        bot and blacklisted) so the dashboard can suggest anyone who has ever posted, not just the cached members."""
+        like = self._like(prefix) if prefix.strip() else "%"
+        return self._read(
+            "SELECT author_id, "
+            "(SELECT author_name FROM searchable_corpus s2 WHERE s2.guild_id = s.guild_id "
+            " AND s2.author_id = s.author_id AND s2.author_name != '' ORDER BY s2.created_at IS NULL, "
+            " s2.created_at DESC LIMIT 1) AS name, COUNT(*) AS n "
+            "FROM searchable_corpus s WHERE guild_id = ? AND author_name LIKE ? ESCAPE '\\' AND author_id != 0 "
+            "GROUP BY author_id ORDER BY n DESC LIMIT ?",
+            (guild_id, like, limit),
+        )
+
     def search_guild(self, guild_id: int, terms: list[str], *, author_ids: list[int] | None = None,
                      channel_ids: list[int] | None = None, mention_ids: list[int] | None = None,
                      before: float | None = None, after: float | None = None, newest: bool = True,

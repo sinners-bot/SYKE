@@ -1459,6 +1459,43 @@ def test_search_matches_embeds_and_filenames():
     assert sorted({a for a, _ in st.corpus(1)}) == [7]        # only the human author in SYKE's corpus
 
 
+def test_authors_matching_suggests_posters_by_frequency():
+    import tempfile
+    from syke.storage import Storage
+    st = Storage(tempfile.mktemp(suffix=".db"))
+    st.track(1, 10)
+    st.add_corpus(1, [(i, 10, 7, "hi", 1_700_000_000.0 + i, "Ada Lovelace", 0, 0) for i in range(5)])
+    st.add_corpus(1, [(100 + i, 10, 8, "yo", 1_700_000_000.0 + i, "Adam", 0, 0) for i in range(2)])
+    rows = st.authors_matching(1, "ada")
+    assert [(aid, name) for aid, name, _ in rows] == [(7, "Ada Lovelace"), (8, "Adam")]   # busiest first
+    assert rows[0][2] == 5
+    assert st.authors_matching(1, "zzz") == []
+
+
+async def test_search_suggest_endpoint(dash):
+    async with serving(dash) as (cl, web, bot, guild):
+        bot.storage.add_corpus(guild.id, [
+            (900 + i, 10, 7, "hey", 1_700_000_000.0 + i, "Ada", 0, 0) for i in range(3)])
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        r = await cl.get(f"/g/{guild.id}/suggest", params={"f": "from", "q": "ad"})
+        data = await r.json()
+        assert data["items"] and data["items"][0]["value"] == "from:<@7>"
+        assert data["items"][0]["label"] == "Ada" and "3 message" in data["items"][0]["sub"]
+        # channel suggestions come from the live guild
+        ch = await (await cl.get(f"/g/{guild.id}/suggest", params={"f": "in", "q": "gen"})).json()
+        assert any(i["value"] == "in:<#10>" and i["label"] == "#general" for i in ch["items"])
+        # a stranger gets nothing
+        cl.session.cookie_jar.clear()
+        assert (await cl.get(f"/g/{guild.id}/suggest", params={"f": "from", "q": "a"})).status in (302, 403)
+
+
+def test_parse_search_quoted_filter_values():
+    from syke.web import parse_search
+    f = parse_search('from:"Ada Lovelace" mentions:<@7> in:<#10> cat')
+    assert f.from_names == ["ada lovelace"]      # a display name with a space stays one token
+    assert 7 in f.mention_ids and 10 in f.in_ids and f.terms == ["cat"]
+
+
 def test_search_guild_date_range_and_mentions():
     import tempfile
     from syke.storage import Storage
