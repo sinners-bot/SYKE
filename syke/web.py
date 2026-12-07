@@ -551,13 +551,16 @@ class SearchFilters:
 
     @property
     def structural(self) -> bool:
-        """Filters the stored corpus can't answer, so a live scan is needed."""
-        return bool(self.has or self.before is not None or self.after is not None
-                    or self.mention_ids or self.mention_names or self.pinned is not None)
+        """Filters the stored corpus can't answer, so a live scan is needed. Dates and mentions are NOT here:
+        `created_at` is stored and mentions live in the raw text, so the DB serves them. Only attachment kinds
+        (`has:`) and pin state (`pinned:`) aren't stored, so those still need a live scan."""
+        return bool(self.has or self.pinned is not None)
 
     @property
     def empty(self) -> bool:
-        return not (self.terms or self.has_from or self.has_in or self.structural)
+        return not (self.terms or self.has_from or self.has_in or self.structural
+                    or self.mention_ids or self.mention_names
+                    or self.before is not None or self.after is not None)
 
     @property
     def has_from(self) -> bool:
@@ -1925,15 +1928,45 @@ channels.</li>
         rows.sort(key=lambda r: r[3] or 0, reverse=newest)
         return rows
 
+    @staticmethod
+    def _roster(guild):
+        members = getattr(guild, "members", None) or []
+        return members.values() if isinstance(members, dict) else members
+
+    def _resolve_names(self, guild, names: list[str]) -> tuple[set[int], list[str]]:
+        """Turn display/global/user names into member ids (substring, case-insensitive). Returns the ids found
+        and the names that matched nobody in the roster."""
+        found: set[int] = set()
+        missed: list[str] = []
+        for want in names:
+            w = want.lower()
+            hits = {getattr(m, "id", 0) for m in self._roster(guild)
+                    if any(nm and w in nm.lower() for nm in
+                           (getattr(m, "display_name", None), getattr(m, "global_name", None),
+                            getattr(m, "name", None)))}
+            if hits:
+                found |= hits
+            else:
+                missed.append(want)
+        return found, missed
+
     async def _run_search(self, guild, channel, f: SearchFilters, here: bool, newest: bool) -> tuple[list, bool]:
         """All matching rows (mid, name, content, created, channel) and whether a live scan was used."""
         targets = self._search_targets(guild, channel, f, here)
+        mention_ids = set(f.mention_ids)
+        if f.mention_names:
+            resolved, missed = self._resolve_names(guild, f.mention_names)
+            mention_ids |= resolved
+            if missed:                      # a pinged name SYKE can't map to an id: only a live scan can be sure
+                return await self._scan_live(guild, targets, f, newest), True
         if f.structural:
             return await self._scan_live(guild, targets, f, newest), True
         chan = {c.id: c for c in targets}
         stored = await asyncio.to_thread(
             self.bot.storage.search_guild, guild.id, f.terms,
-            author_ids=sorted(f.from_ids) or None, channel_ids=list(chan), newest=newest, limit=SEARCH_CAP)
+            author_ids=sorted(f.from_ids) or None, channel_ids=list(chan),
+            mention_ids=sorted(mention_ids) or None, before=f.before, after=f.after,
+            newest=newest, limit=SEARCH_CAP)
         rows = []
         for mid, cid, aid, aname, content, created in stored:
             if f.from_names and not author_matches(aid, aname, f):

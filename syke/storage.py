@@ -1501,12 +1501,15 @@ class Storage:
         return f"%{escaped}%"
 
     def search_guild(self, guild_id: int, terms: list[str], *, author_ids: list[int] | None = None,
-                     channel_ids: list[int] | None = None, newest: bool = True,
+                     channel_ids: list[int] | None = None, mention_ids: list[int] | None = None,
+                     before: float | None = None, after: float | None = None, newest: bool = True,
                      limit: int = 500) -> list[tuple]:
         """Stored messages across a server (or a subset of channels) matching every term (AND) and, if given, one
-        of `author_ids`. Returns `(message_id, channel_id, author_id, author_name, content, created_at)`.
+        of `author_ids`, a date range, and/or a mention of one of `mention_ids`.
+        Returns `(message_id, channel_id, author_id, author_name, content, created_at)`.
 
-        This is the fast path for text/author searches: one indexed query instead of scanning Discord live.
+        This is the fast path for text/author/date/mention searches: one indexed query instead of scanning
+        Discord live. Mentions are matched against the raw `<@id>`/`<@!id>` text stored in each message.
         """
         clauses = ["guild_id = ?", "search_text != ''"]
         params: list = [guild_id]
@@ -1520,6 +1523,20 @@ class Storage:
         if channel_ids:
             clauses.append(f"channel_id IN ({','.join('?' * len(channel_ids))})")
             params.extend(channel_ids)
+        if mention_ids:
+            ors = []
+            for uid in mention_ids:                                   # the message pings at least one of them
+                ors.append("search_text LIKE ?")
+                params.append(f"%<@{int(uid)}>%")
+                ors.append("search_text LIKE ?")
+                params.append(f"%<@!{int(uid)}>%")
+            clauses.append("(" + " OR ".join(ors) + ")")
+        if before is not None:
+            clauses.append("created_at IS NOT NULL AND created_at < ?")
+            params.append(before)
+        if after is not None:
+            clauses.append("created_at IS NOT NULL AND created_at >= ?")
+            params.append(after)
         order = "DESC" if newest else "ASC"
         params.append(limit)
         return self._read(

@@ -1256,7 +1256,7 @@ def test_parse_search_phrases_and_new_operators():
     assert "exact phrase" in f.terms and "loose" in f.terms and "words" in f.terms
     assert f.pinned is True
     assert f.after is not None and f.before == f.after + 86400   # a single calendar day
-    assert f.structural                                           # pinned/date force a live scan
+    assert f.structural                                           # pinned: forces a live scan
     g = parse_search("just two words")
     assert g.terms == ["just", "two", "words"] and not g.structural
     assert parse_search("pinned:false").pinned is False
@@ -1320,6 +1320,27 @@ async def test_search_box_has_filter_chips_and_scope_toggle(dash):
         assert "class='srch-menu'" in body
         assert "data-op='has:image'" in body and "data-op='pinned:true'" in body
         assert "name='here'" in body
+
+
+async def test_search_date_and_mentions_use_the_corpus(dash):
+    async with serving(dash) as (cl, web, bot, guild):
+        jan = 1_700_000_000.0
+        bot.storage.add_corpus(guild.id, [
+            (5001, 10, 7, "budget talk last year", jan, "Ada", 0, 0),
+            (5002, 10, 7, "budget talk this week", jan + 400 * 86_400, "Ada", 0, 0),
+            (5003, 10, 8, "hey <@7> about the budget", jan + 401 * 86_400, "Bo", 0, 0),
+        ])
+        cl.session.cookie_jar.update_cookies(_session_cookie())
+        # a date-bounded keyword search returns the full corpus match, with no "partial" live-scan note
+        early = await (await cl.get(f"/g/{guild.id}/c/10",
+                                    params={"q": "budget before:2024-01-01"})).text()
+        assert "1 result" in early                       # only the pre-2024 message, from the corpus
+        assert "talk last year" in early and "this week" not in early   # "budget" itself is highlighted
+        assert "results may be partial" not in early
+        # mentions:@id finds the ping via the stored raw text, also from the corpus
+        pinged = await (await cl.get(f"/g/{guild.id}/c/10",
+                                     params={"q": "mentions:<@7>"})).text()
+        assert "about the budget" in pinged and "results may be partial" not in pinged
 
 
 async def test_search_pinned_scans_live(dash):
@@ -1436,6 +1457,29 @@ def test_search_matches_embeds_and_filenames():
     bot_row = next(r for r in st.search_guild(1, ["Pears"], channel_ids=[10]) if r[0] == 200)
     assert "Pears Wife" in bot_row[4]
     assert sorted({a for a, _ in st.corpus(1)}) == [7]        # only the human author in SYKE's corpus
+
+
+def test_search_guild_date_range_and_mentions():
+    import tempfile
+    from syke.storage import Storage
+    st = Storage(tempfile.mktemp(suffix=".db"))
+    st.track(1, 10)
+    jan = 1_700_000_000.0
+    st.add_corpus(1, [
+        (100, 10, 7, "old news here", jan, "Ada", 0, 0, 0, "old news here"),
+        (200, 10, 7, "new news here", jan + 86_400, "Ada", 0, 0, 0, "new news here"),
+        (300, 10, 8, "hey <@7> look at this news", jan + 2 * 86_400, "Bo", 0, 0, 0, "hey <@7> look at this news"),
+        (400, 10, 8, "ping with bracket <@!7> news", jan + 3 * 86_400, "Bo", 0, 0, 0, "ping <@!7> news"),
+    ])
+    ids = lambda rows: sorted(r[0] for r in rows)
+    # date range filters on stored created_at, no live scan needed
+    assert ids(st.search_guild(1, ["news"], channel_ids=[10], after=jan + 1)) == [200, 300, 400]
+    assert ids(st.search_guild(1, ["news"], channel_ids=[10], before=jan + 1)) == [100]
+    assert ids(st.search_guild(1, ["news"], channel_ids=[10],
+                               after=jan + 1, before=jan + 86_400 + 1)) == [200]
+    # mentions: matches both <@id> and <@!id> in the stored raw text
+    assert ids(st.search_guild(1, ["news"], channel_ids=[10], mention_ids=[7])) == [300, 400]
+    assert ids(st.search_guild(1, [], channel_ids=[10], mention_ids=[7])) == [300, 400]
 
 
 def test_to_msg_search_text_captures_embeds(dash):
