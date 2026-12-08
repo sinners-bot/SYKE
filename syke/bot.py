@@ -27,6 +27,7 @@ from .regular import Regular
 from .stories import Stories
 from .voicemaster import ControlPanel, VoiceMaster
 from .botprofile import BotProfile
+from .memberlog import MemberLog
 from .lexicon import CHAT_FILLER, STOPWORDS
 from .lexicon import CHAT_SLANG as CHAT_SLANG_WORDS
 from .isolation import Isolation
@@ -498,7 +499,8 @@ class Syke(commands.Bot):
         vm = VoiceMaster(self)
         await self.add_cog(vm)
         self.add_view(ControlPanel(vm))
-        await self.add_cog(BotProfile(self))        # persistent voice-control buttons survive restarts
+        await self.add_cog(BotProfile(self))
+        await self.add_cog(MemberLog(self))        # persistent voice-control buttons survive restarts
         log.info("Owners pass the permission checks of %d commands", bypass_checks(self))
         if self.settings.web_enabled:
             try:
