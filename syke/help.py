@@ -293,7 +293,7 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice"],
+        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile"],
         {
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
                       "**Open a ticket** button. Members get a private thread with staff; **Claim** and **Close** "
@@ -318,6 +318,9 @@ CATALOG: list[Category] = [
                         "`fri 20:00`, `24.12 18:00`; add `daily`, `weekly`, `monthly` or `hourly` to repeat. "
                         "The slash version opens a form for the message. `announce` lists them, "
                         "`announce cancel 3`, `announce test 3`. Times use the server's timezone.",
+            "serverprofile": "Admins: change how SYKE looks in this server only. `serverprofile name <name>` sets his "
+                             "nickname, `serverprofile avatar` (attach an image, reply to one, or give a link) sets "
+                             "his picture, and `serverprofile reset` puts both back. Other servers are unaffected.",
             "voicemaster": "Join-to-Create voice channels. Admins: `voicemaster setup` makes a hub; joining it "
                            "gives you your own channel with a control panel. `voicemaster hide @role` makes a role "
                            "(e.g. unverified) completely unable to see or join the created channels.",
@@ -329,10 +332,10 @@ CATALOG: list[Category] = [
                         "Also `rolemenu remove`, `edit`, `delete`.",
         },
         sections=[("Everyone", ["ticket", "quote"]),
-                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster"]),
+                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile"]),
                   ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
-                   "rolemenu": MODERATOR, "voicemaster": MODERATOR},
+                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": MODERATOR},
     ),
     Category(
         "music", "🎵", "Music", EVERYONE,
@@ -588,7 +591,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name & picture here", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",

@@ -48,6 +48,7 @@ from syke.human import Human
 from syke.isolation import Isolation
 from syke.stories import Stories
 from syke.voicemaster import VoiceMaster
+from syke.botprofile import BotProfile
 from test_commands import run
 
 
@@ -60,7 +61,7 @@ def bot(tmp_path):
     for cog in (SykeCommands(b), Moderation(b), AutoMod(b), Security(b), TextFun(b), Community(b),
                 Economy(b), StripWorld(b), StripSlash(b), StripFeed(b), Love(b), DashboardCog(b),
                 Tickets(b), Quotes(b), Starboard(b), Notices(b), RoleMenus(b), Music(b),
-                Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b)):
+                Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b)):
         run(b.add_cog(cog))
         names.append(cog.qualified_name)
     yield b
