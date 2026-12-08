@@ -76,7 +76,8 @@ def _msg(chan, mid=None, ts=None, author_bot=False, content="hello there", pinne
         threads.append((name, auto_archive_duration))
     m = types.SimpleNamespace(
         id=mid or _snowflake(ts), guild=chan.guild, channel=chan, type=mtype, webhook_id=webhook_id,
-        author=types.SimpleNamespace(id=author_id, bot=author_bot, name="ada", display_name="Ada"),
+        author=types.SimpleNamespace(id=author_id, bot=author_bot, name="ada", display_name="Ada",
+                                     mention=f"<@{author_id}>"),
         content=content, clean_content=content, created_at=datetime.fromtimestamp(ts, tz=timezone.utc),
         pinned=pinned, attachments=list(attachments), embeds=[], stickers=[], thread=None,
         create_thread=create_thread)
@@ -223,3 +224,128 @@ async def test_setup_refuses_without_permissions():
     assert "Manage Messages" in replies[-1].description and not st.get_config(1, autochannel.DELETE_KEY)
     await cog.autothread.callback(cog, ctx, chan)
     assert "Create Public Threads" in replies[-1].description and not st.get_config(1, autochannel.THREAD_KEY)
+
+
+# --- media-only ---
+
+from syke.autochannel import has_media  # noqa: E402
+
+
+def _att(name, ct=None):
+    return types.SimpleNamespace(filename=name, content_type=ct)
+
+
+def _emb(kind, image=None, video=None):
+    return types.SimpleNamespace(type=kind, image=types.SimpleNamespace(url=image),
+                                 video=types.SimpleNamespace(url=video))
+
+
+def test_has_media_rules():
+    chan = Chan()
+    Guild(chan)
+    assert has_media(_msg(chan, attachments=[_att("cat.png", "image/png")]))
+    assert has_media(_msg(chan, attachments=[_att("clip.MOV")]))                     # by extension
+    assert not has_media(_msg(chan, attachments=[_att("notes.pdf", "application/pdf")]))
+    gif = _msg(chan, content="https://tenor.com/x")
+    gif.embeds = [_emb("gifv")]
+    assert has_media(gif)
+    article = _msg(chan, content="https://news.example/story")
+    article.embeds = [_emb("rich", image="https://news.example/thumb.png")]
+    assert not has_media(article)
+    assert has_media(article, allow_links=True)
+    assert not has_media(_msg(chan, content="just talking"))
+
+
+class MemberPerms:
+    def __init__(self, manage=False):
+        self.manage_messages, self.administrator = manage, False
+
+
+def _media_chan(cog, st, chan, **cfg):
+    st.update_config(1, autochannel.MEDIA_KEY, channels={"10": {"links": False, "warn": True, **cfg}})
+    chan.notes = []
+
+    async def send(content=None, **kw):
+        chan.notes.append(content)
+    chan.send = send
+    chan.member_perms = MemberPerms()
+    chan.permissions_for = lambda who: chan.member_perms if getattr(who, "id", None) == 7 else chan._perms
+
+
+def _deletable(m):
+    m.deleted = False
+
+    async def delete():
+        m.deleted = True
+    m.delete = delete
+    return m
+
+
+async def test_mediaonly_removes_text_and_keeps_media(monkeypatch):
+    monkeypatch.setattr(autochannel, "EMBED_WAIT", 0)
+    cog, st, chan, g = _cog()
+    _media_chan(cog, st, chan)
+    st.update_config(1, autochannel.THREAD_KEY, channels={"10": {"archive": 60}})
+    text = _deletable(_msg(chan, content="lol"))
+    await cog.on_message(text)
+    assert text.deleted and text.threads == [] and "media only" in chan.notes[-1]
+    pic = _deletable(_msg(chan, content="look", attachments=[_att("a.jpg", "image/jpeg")]))
+    await cog.on_message(pic)
+    assert not pic.deleted and len(pic.threads) == 1                           # kept, and still autothreaded
+    again = _deletable(_msg(chan, content="hello?"))
+    await cog.on_message(again)
+    assert again.deleted and len(chan.notes) == 1                              # note throttled per person
+
+
+async def test_mediaonly_waits_for_link_previews(monkeypatch):
+    monkeypatch.setattr(autochannel, "EMBED_WAIT", 0)
+    cog, st, chan, g = _cog()
+    _media_chan(cog, st, chan)
+    link = _deletable(_msg(chan, content="https://giphy.com/gifs/abc"))
+    with_preview = _msg(chan, mid=link.id, content=link.content)
+    with_preview.embeds = [_emb("gifv")]
+
+    async def fetch_message(mid):
+        return with_preview
+    chan.fetch_message = fetch_message
+    await cog.on_message(link)
+    assert not link.deleted
+
+
+async def test_mediaonly_exempts_mods_bots_and_respects_options(monkeypatch):
+    monkeypatch.setattr(autochannel, "EMBED_WAIT", 0)
+    cog, st, chan, g = _cog()
+    _media_chan(cog, st, chan, links=True, warn=False)
+    chan.member_perms = MemberPerms(manage=True)
+    mod = _deletable(_msg(chan, content="rules: post pics"))
+    await cog.on_message(mod)
+    assert not mod.deleted
+    chan.member_perms = MemberPerms()
+    bot = _deletable(_msg(chan, content="beep", author_bot=True))
+    await cog.on_message(bot)
+    assert not bot.deleted
+
+    async def fetch_message(mid):
+        raise discord.NotFound(types.SimpleNamespace(status=404, reason="nf"), "gone")
+    chan.fetch_message = fetch_message
+    link = _deletable(_msg(chan, content="https://example.com/page"))
+    await cog.on_message(link)
+    assert not link.deleted                                                   # links allowed
+    text = _deletable(_msg(chan, content="words"))
+    await cog.on_message(text)
+    assert text.deleted and chan.notes == []                                  # note turned off
+
+
+async def test_mediaonly_setup_command():
+    cog, st, chan, g = _cog()
+    ctx, replies = _ctx(g)
+    await cog.mediaonly.callback(cog, ctx, chan)
+    assert st.get_config(1, autochannel.MEDIA_KEY)["channels"]["10"] == {"links": False, "warn": True}
+    assert "Media-only on" in replies[-1].title and "autothread" in replies[-1].description
+    await cog.mo_links.callback(cog, ctx, chan, "on")
+    assert st.get_config(1, autochannel.MEDIA_KEY)["channels"]["10"]["links"] is True
+    await cog.mo_off.callback(cog, ctx, chan)
+    assert st.get_config(1, autochannel.MEDIA_KEY)["channels"] == {}
+    chan._perms = Perms(manage_messages=False)
+    await cog.mediaonly.callback(cog, ctx, chan)
+    assert "Manage Messages" in replies[-1].description

@@ -293,7 +293,7 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete"],
+        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly"],
         {
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
                       "**Open a ticket** button. Members get a private thread with staff; **Claim** and **Close** "
@@ -321,6 +321,10 @@ CATALOG: list[Category] = [
             "autothread": "Mods: every new message in a channel gets its own thread — `autothread #channel`. "
                           "Optional: a name template (`autothread #ch {name}: {content}`), `archive #ch 1h|1d|3d|1w`, "
                           "`bots #ch on` to thread bot posts too, `off #ch` to stop.",
+            "mediaonly": "Mods: a channel for images, videos and GIFs only — `mediaonly #channel`. Text-only posts "
+                         "are removed with a short note (captions with media are fine); bots, mods and threads "
+                         "are exempt. `links #ch on` allows any link, `warn #ch off` hides the note, `off #ch` "
+                         "stops it. Pairs well with `autothread` for comment threads.",
             "autodelete": "Mods: delete messages a set time after they're sent — `autodelete #channel 10m`. "
                           "Add a mode: `all` (default), `humans`, `bots`, or `text` (keeps images/videos/files). Only "
                           "messages sent after it's turned on are touched; pinned messages are never deleted. "
@@ -344,10 +348,10 @@ CATALOG: list[Category] = [
                         "Also `rolemenu remove`, `edit`, `delete`.",
         },
         sections=[("Everyone", ["ticket", "quote"]),
-                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete"]),
+                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly"]),
                   ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
-                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": MODERATOR, "joinleave": MODERATOR, "autothread": MODERATOR, "autodelete": MODERATOR},
+                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": MODERATOR, "joinleave": MODERATOR, "autothread": MODERATOR, "autodelete": MODERATOR, "mediaonly": MODERATOR},
     ),
     Category(
         "music", "🎵", "Music", EVERYONE,
@@ -603,7 +607,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",

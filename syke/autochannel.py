@@ -9,6 +9,14 @@
                                         mode: all (default) · humans · bots · text (keeps images/videos/files)
     autodelete off #channel             stop
 
+    mediaonly #channel                  only images, videos, audio and GIF/video links; text gets removed
+    mediaonly links #channel on|off     also allow any link
+    mediaonly warn #channel on|off      the short "media only" note (on by default)
+    mediaonly off #channel              stop
+
+Media-only skips bots and mods (Manage Messages) and never touches threads, so pairing it with autothread gives
+a clean gallery with the chat in each post's thread.
+
 Autodelete only touches messages sent *after* it was turned on (enabling it never wipes a channel's history),
 never deletes pinned messages, and catches up after a restart or outage with a periodic sweep.
 """
@@ -19,6 +27,7 @@ import asyncio
 import contextlib
 import heapq
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -31,6 +40,13 @@ log = logging.getLogger("syke.autochannel")
 
 THREAD_KEY = "autothread"
 DELETE_KEY = "autodelete"
+MEDIA_KEY = "mediaonly"
+MEDIA_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif", ".avif", ".tif", ".tiff",
+             ".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi", ".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".opus")
+MEDIA_EMBEDS = {"image", "gifv", "video"}
+URL_RE = re.compile(r"https?://\S+", re.I)
+EMBED_WAIT = 3.0          # Discord adds link previews a moment after the message arrives
+WARN_EVERY = 30           # seconds between "media only" notes for the same person
 MAX_CHANNELS = 25
 ARCHIVE = {"1h": 60, "1d": 1440, "3d": 4320, "1w": 10080}
 ARCHIVE_NAMES = {60: "1 hour", 1440: "1 day", 4320: "3 days", 10080: "1 week"}
@@ -57,6 +73,22 @@ def thread_name(template: str, message) -> str:
     return (name or f"{author}'s post")[:100]
 
 
+def is_media_attachment(att) -> bool:
+    ct = (getattr(att, "content_type", None) or "").lower()
+    return ct.startswith(("image/", "video/", "audio/")) or (att.filename or "").lower().endswith(MEDIA_EXT)
+
+
+def has_media(message, allow_links: bool = False) -> bool:
+    """True if the message carries an image/video/audio file, a GIF/image/video link preview, or (when links are
+    allowed) any link. Text alongside media is fine."""
+    if any(is_media_attachment(a) for a in message.attachments):
+        return True
+    for e in message.embeds:
+        if e.type in MEDIA_EMBEDS or (e.video and e.video.url) or (e.type != "rich" and e.image and e.image.url):
+            return True
+    return bool(allow_links and URL_RE.search(message.content or ""))
+
+
 def matches_mode(message, mode: str) -> bool:
     is_bot = bool(message.author.bot or getattr(message, "webhook_id", None))
     if mode == "humans":
@@ -76,6 +108,7 @@ class AutoChannels(commands.Cog, name="Auto Thread & Delete"):
         self._queued: set[int] = set()
         self._pins: dict[int, tuple[float, set[int]]] = {}
         self._warned: set[tuple[int, str]] = set()
+        self._media_notes: dict[tuple[int, int], float] = {}
 
     async def cog_load(self) -> None:
         self._deleter.start()
@@ -90,6 +123,9 @@ class AutoChannels(commands.Cog, name="Auto Thread & Delete"):
 
     def _deletes(self, gid: int) -> dict:
         return dict(self.storage.get_config(gid, DELETE_KEY).get("channels") or {})
+
+    def _media(self, gid: int) -> dict:
+        return dict(self.storage.get_config(gid, MEDIA_KEY).get("channels") or {})
 
     def _p(self, ctx) -> str:
         return self.bot.prefix_for(ctx.guild.id) if hasattr(self.bot, "prefix_for") else "!"
@@ -110,12 +146,48 @@ class AutoChannels(commands.Cog, name="Auto Thread & Delete"):
         if guild is None or isinstance(message.channel, discord.Thread):
             return
         cid = str(message.channel.id)
+        mo = self._media(guild.id).get(cid)
+        if mo is not None and await self._media_only(message, mo):
+            return                                          # removed: don't thread or queue it
         t = self._threads(guild.id).get(cid)
         if t:
             await self._autothread(message, t)
         d = self._deletes(guild.id).get(cid)
         if d:
             self._enqueue_if_due(message, d)
+
+    async def _media_only(self, message, cfg: dict) -> bool:
+        """Remove a non-media message from a media-only channel. True if it was removed."""
+        author = message.author
+        if author.id == self._me() or author.bot or message.webhook_id or message.type not in THREADABLE:
+            return False
+        perms = message.channel.permissions_for(author)
+        if getattr(perms, "manage_messages", False) or getattr(perms, "administrator", False):
+            return False                                        # mods can post notices
+        if has_media(message, cfg.get("links", False)):
+            return False
+        if URL_RE.search(message.content or ""):                 # give Discord a moment to add the link preview
+            await asyncio.sleep(EMBED_WAIT)
+            with contextlib.suppress(discord.HTTPException):
+                message = await message.channel.fetch_message(message.id)
+                if has_media(message, cfg.get("links", False)):
+                    return False
+        try:
+            await message.delete()
+        except discord.NotFound:
+            return True
+        except discord.HTTPException:
+            self._warn_once(message.guild.id, "mediaonly")
+            return False
+        if cfg.get("warn", True):
+            key, now = (message.channel.id, author.id), time.monotonic()
+            if now - self._media_notes.get(key, 0) >= WARN_EVERY:
+                self._media_notes[key] = now
+                with contextlib.suppress(discord.HTTPException):
+                    await message.channel.send(
+                        f"{author.mention} this channel is **media only** — post an image or video, and chat in "
+                        "its thread.", delete_after=6, allowed_mentions=discord.AllowedMentions(users=[author]))
+        return True
 
     async def _autothread(self, message, cfg: dict) -> None:
         if message.author.id == self._me() or message.type not in THREADABLE:
@@ -382,3 +454,83 @@ class AutoChannels(commands.Cog, name="Auto Thread & Delete"):
     @autodelete.command(name="list", help="Channels with autodelete on")
     async def ad_list(self, ctx: commands.Context) -> None:
         await self._delete_list(ctx)
+
+    # --- media-only commands ---
+
+    @commands.group(name="mediaonly", aliases=["mediachannel", "imageonly", "imagesonly", "onlymedia"],
+                    invoke_without_command=True, case_insensitive=True,
+                    help="Only images, videos and GIFs in a channel; text gets removed")
+    @commands.guild_only()
+    @moderator("manage_messages")
+    async def mediaonly(self, ctx: commands.Context, channel: discord.TextChannel | None = None) -> None:
+        p = self._p(ctx)
+        if channel is None:
+            lines = []
+            for cid, cfg in self._media(ctx.guild.id).items():
+                ch = ctx.guild.get_channel(int(cid))
+                if ch is not None:
+                    extra = [x for x, on in (("links allowed", cfg.get("links")),
+                                             ("no note", not cfg.get("warn", True))) if on]
+                    lines.append(ch.mention + (f" — {' · '.join(extra)}" if extra else ""))
+            body = "\n".join(lines) or "Not on anywhere yet."
+            await ctx.reply(embed=embed("🖼️ Media-only channels", f"{body}\n\nTurn it on: `{p}mediaonly #channel`",
+                                        BRAND))
+            return
+        channels = self._media(ctx.guild.id)
+        if str(channel.id) not in channels and len(channels) >= MAX_CHANNELS:
+            await ctx.reply(embed=embed("Too many", f"Media-only is on in {MAX_CHANNELS} channels already.", WARN))
+            return
+        perms = channel.permissions_for(ctx.guild.me)
+        if not (perms.view_channel and perms.manage_messages and perms.read_message_history):
+            await ctx.reply(embed=embed("SYKE needs permissions there",
+                                        f"Give SYKE **Manage Messages** and **Read Message History** in "
+                                        f"{channel.mention}.", DANGER))
+            return
+        channels[str(channel.id)] = channels.get(str(channel.id)) or {"links": False, "warn": True}
+        self.storage.update_config(ctx.guild.id, MEDIA_KEY, channels=channels)
+        threaded = str(channel.id) in self._threads(ctx.guild.id)
+        tip = ("" if threaded else f"\n\n💡 Pair it with `{p}autothread #{channel.name}` so every post gets a thread "
+                                   "for comments.")
+        await ctx.reply(embed=embed(
+            "🖼️ Media-only on", f"In {channel.mention}, messages need an image, video, audio file or a GIF/video "
+            "link — captions are fine. Anything else is removed with a short note.\n"
+            "Bots and mods (Manage Messages) are exempt, and threads aren't affected.\n\n"
+            f"Allow any link: `{p}mediaonly links #{channel.name} on` · No note: `{p}mediaonly warn "
+            f"#{channel.name} off` · Stop: `{p}mediaonly off #{channel.name}`{tip}", OK))
+
+    async def _media_edit(self, ctx, channel, **changes) -> bool:
+        channels = self._media(ctx.guild.id)
+        cfg = channels.get(str(channel.id))
+        if cfg is None:
+            await ctx.reply(embed=embed("Media-only isn't on there",
+                                        f"Turn it on first: `{self._p(ctx)}mediaonly {channel.mention}`", WARN))
+            return False
+        cfg.update(changes)
+        channels[str(channel.id)] = cfg
+        self.storage.update_config(ctx.guild.id, MEDIA_KEY, channels=channels)
+        return True
+
+    @mediaonly.command(name="off", aliases=["remove", "disable", "stop"], help="Stop media-only in a channel")
+    async def mo_off(self, ctx: commands.Context, channel: discord.TextChannel) -> None:
+        channels = self._media(ctx.guild.id)
+        channels.pop(str(channel.id), None)
+        self.storage.update_config(ctx.guild.id, MEDIA_KEY, channels=channels)
+        await ctx.reply(embed=embed("🖼️ Media-only off", f"{channel.mention} accepts any message again.", WARN))
+
+    @mediaonly.command(name="links", help="Also allow messages with any link: on or off")
+    async def mo_links(self, ctx: commands.Context, channel: discord.TextChannel, toggle: str) -> None:
+        on = toggle.lower() in ("on", "yes", "true", "1")
+        if await self._media_edit(ctx, channel, links=on):
+            await ctx.reply(embed=embed("✅ Saved", f"Links {'are allowed' if on else 'need a media preview'} in "
+                                        f"{channel.mention}.", OK))
+
+    @mediaonly.command(name="warn", aliases=["note", "notify"], help="The short 'media only' note: on or off")
+    async def mo_warn(self, ctx: commands.Context, channel: discord.TextChannel, toggle: str) -> None:
+        on = toggle.lower() in ("on", "yes", "true", "1")
+        if await self._media_edit(ctx, channel, warn=on):
+            await ctx.reply(embed=embed("✅ Saved", f"Removed messages in {channel.mention} "
+                                        f"{'get' if on else 'no longer get'} a short note.", OK))
+
+    @mediaonly.command(name="list", help="Media-only channels")
+    async def mo_list(self, ctx: commands.Context) -> None:
+        await self.mediaonly.callback(self, ctx, None)
