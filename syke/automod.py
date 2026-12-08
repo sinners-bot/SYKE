@@ -41,6 +41,7 @@ from .moderation import (
     problem,
 )
 from .traits import score_message
+from . import removed
 
 log = logging.getLogger("syke.automod")
 
@@ -351,6 +352,7 @@ class AutoMod(commands.Cog, name="Automod"):
     async def act(self, message: discord.Message, config: dict, hit: Hit) -> None:
         guild, member = message.guild, message.author
         deleted = False
+        removed.mark(getattr(message, "id", None))
         with contextlib.suppress(discord.HTTPException):
             await message.delete()
             deleted = True

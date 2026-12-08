@@ -21,6 +21,7 @@ from discord.ext import commands, tasks
 from . import ai
 from .expressions import notice
 from .moderation import moderator
+from . import removed
 
 MAX_IN = 400       # cap input so outputs stay sane
 MAX_OUT = 1800     # Discord-safe output cap
@@ -341,6 +342,7 @@ async def vanish(message: discord.Message) -> bool:
             return True
         except discord.HTTPException:
             pass
+    removed.mark(getattr(message, "id", None))
     try:
         await message.delete()
         return True

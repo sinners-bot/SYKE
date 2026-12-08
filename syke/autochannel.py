@@ -35,6 +35,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .moderation import BRAND, DANGER, OK, WARN, bot_lacks, embed, human_duration, moderator, parse_duration
+from . import removed
 
 log = logging.getLogger("syke.autochannel")
 
@@ -172,6 +173,7 @@ class AutoChannels(commands.Cog, name="Auto Thread & Delete"):
                 message = await message.channel.fetch_message(message.id)
                 if has_media(message, cfg.get("links", False)):
                     return False
+        removed.mark(getattr(message, "id", None))
         try:
             await message.delete()
         except discord.NotFound:
@@ -258,6 +260,7 @@ class AutoChannels(commands.Cog, name="Auto Thread & Delete"):
                     continue
                 await channel.delete_messages([discord.Object(id=m) for m in chunk], reason="Autodelete")
             for m in single:
+                removed.mark(m)
                 with contextlib.suppress(discord.NotFound):
                     await channel.get_partial_message(m).delete()
         except discord.NotFound:

@@ -26,6 +26,7 @@ from typing import Callable, Literal, Optional, TypeVar
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
+from . import removed
 
 log = logging.getLogger("syke.moderation")
 
@@ -640,6 +641,7 @@ class Moderation(commands.Cog, name="Moderation"):
         why = violation(message, kinds, own)
         if why is None:
             return
+        removed.mark(getattr(message, "id", None))
         try:
             await message.delete()
         except discord.NotFound:
@@ -854,6 +856,7 @@ class Moderation(commands.Cog, name="Moderation"):
         if ctx.interaction is not None:
             await ctx.defer(ephemeral=True)
         elif ctx.message is not None:
+            removed.mark(getattr(ctx.message, "id", None))
             with contextlib.suppress(discord.HTTPException):
                 await ctx.message.delete()
         left = amount

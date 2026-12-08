@@ -132,8 +132,11 @@ CATALOG: list[Category] = [
         "Hands-on moderation tools. Every action is logged as a numbered case.",
         ["timeout", "untimeout", "warn", "warnings", "history", "delwarn", "clearwarns",
          "purge", "slowmode", "lock", "unlock", "kick", "ban", "unban", "tempban", "softban",
-         "restrict", "unrestrict", "restrictions", "contaminate", "decontaminate", "contaminated", "modlog"],
+         "restrict", "unrestrict", "restrictions", "contaminate", "decontaminate", "contaminated", "modlog", "temprole"],
         {
+            "temprole": "Give a role for a while — `temprole @user @role 7d [reason]`; SYKE takes it off when "
+                        "the time is up, even after a restart. `temprole list`, `remove @user @role`, `keep @user "
+                        "@role` (stop the timer).",
             "contaminate": "Hide every channel and every member from someone: `contaminate @member [2h] [reason]`. "
                            "Their roles are saved and taken off, they get the `SYKE · contaminated` role, and they "
                            "can only see #contamination with the mods. Giving that role by hand works too.",
@@ -172,8 +175,13 @@ CATALOG: list[Category] = [
     Category(
         "security", "🚨", "Server Security", ADMIN,
         "Heavy-duty protection against nukes and raids. Off by default — turn on what you need.",
-        ["antinuke", "antiraid", "raidmode"],
+        ["antinuke", "antiraid", "raidmode", "serverbackup"],
         {
+            "serverbackup": "Snapshots of roles, channels and permissions — `serverbackup create`, or `auto on` "
+                            "for a daily one (last 7 kept). If the server is nuked, the **server owner** runs "
+                            "`serverbackup restore <id>`: after a preview it recreates missing roles, categories "
+                            "and channels with their permissions and gives roles back to members. It never deletes "
+                            "or changes anything that still exists.",
             "antinuke": "Stops a rogue admin or compromised account from nuking the server. If one person mass-deletes "
                         "channels or roles, or mass-bans/kicks members in seconds, SYKE instantly neutralises them "
                         "(strips their roles or bans them). Whitelist people you trust with "
@@ -189,8 +197,14 @@ CATALOG: list[Category] = [
         "setup", "⚙️", "Setup & Settings", ADMIN,
         "Configure SYKE for your server: verification, welcomes, awards and what it reads.",
         ["verify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
-         "rescan", "collect", "dashboard", "demo", "sample"],
+         "rescan", "collect", "dashboard", "demo", "sample", "autorole", "boosts"],
         {
+            "autorole": "Roles everyone gets on join — `autorole @role`, and `autorole bots @role` for bots. Waits "
+                        "for Discord's rules screening if the server uses it. Roles with dangerous permissions "
+                        "are refused. `autorole remove @role`, `autorole off`.",
+            "boosts": "Booster perks — `boosts channel #ch` thanks new boosters there (`boosts message` to customise, "
+                      "`boosts test` to preview). `boosts roles on` lets boosters make their own custom role with "
+                      "`boostrole`; those roles have no permissions and disappear when the boost ends.",
             "verify": "A one-click verification gate. `verify setup` walks through the role, channel, button and "
                       "wording; members run `verify` (or tap the button) to get in.",
             "welcome": "Custom welcome messages for new members — title, text, image, colour, pings and links to your "
@@ -206,6 +220,7 @@ CATALOG: list[Category] = [
                        "that date, and `collect all` reads everything, with a live progress message. "
                        "`collect #channel since 1y` for one channel.",
         },
+        access_of={"autorole": MODERATOR},
     ),
     Category(
         "economy", "💸", "The Strip", EVERYONE,
@@ -293,8 +308,10 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly"],
+        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole"],
         {
+            "boostrole": "Boosters: your own role — `boostrole create <name> #hex`, then `boostrole name` / "
+                         "`boostrole color` / `boostrole delete`. Needs the admins to run `boosts roles on`.",
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
                       "**Open a ticket** button. Members get a private thread with staff; **Claim** and **Close** "
                       "buttons inside. Closing saves an HTML transcript to the log channel and DMs it to the member. "
@@ -347,11 +364,11 @@ CATALOG: list[Category] = [
                         "`rolemenu colors` makes 11 colour roles and a pick-one menu in one go. "
                         "Also `rolemenu remove`, `edit`, `delete`.",
         },
-        sections=[("Everyone", ["ticket", "quote"]),
+        sections=[("Everyone", ["ticket", "quote", "boostrole"]),
                   ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly"]),
                   ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
-                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": MODERATOR, "joinleave": MODERATOR, "autothread": MODERATOR, "autodelete": MODERATOR, "mediaonly": MODERATOR},
+                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": ADMIN, "joinleave": ADMIN, "autothread": MODERATOR, "autodelete": MODERATOR, "mediaonly": MODERATOR},
     ),
     Category(
         "music", "🎵", "Music", EVERYONE,
@@ -409,8 +426,14 @@ CATALOG: list[Category] = [
     Category(
         "social", "💬", "Social", EVERYONE,
         "AFK, birthdays, your year in review, memories, the channel's vibe and what you missed.",
-        ["afk", "birthday", "wrapped", "vibe", "catchup", "timemachine", "quotebook", "lore", "beef", "racist"],
+        ["afk", "birthday", "wrapped", "vibe", "catchup", "timemachine", "quotebook", "lore", "beef", "racist", "remind", "reminders", "snipe"],
         {
+            "remind": "Get pinged later — `remind 2h feed the cat`, `remind in 3 days call mum`, `remind tomorrow "
+                      "dentist`. Survives restarts; DMs you if the channel is gone. `remind list`, `remind cancel <id>`.",
+            "reminders": "Your reminders, soonest first. Cancel one with `remind cancel <id>`.",
+            "snipe": "The last deleted message in this channel, with a remark from SYKE — `snipe`, or `snipe 2` "
+                     "for older ones (15 minutes back, up to 5). Never people who used `optout`, never things "
+                     "automod or moderators removed. Admins: `snipe off`.",
             "afk": "`afk [reason]`: anyone who pings you is told you're away (and your name gets [AFK] if SYKE can "
                    "change it). Send any message to come back and see who pinged you, with links.",
             "birthday": "`birthday set 24.12` saves yours. On the day SYKE wishes you in the birthday channel, gives "
@@ -442,7 +465,8 @@ CATALOG: list[Category] = [
         },
         sections=[("Away", ["afk", "catchup"]), ("Celebrate", ["birthday", "wrapped"]),
                   ("Memories", ["timemachine", "quotebook", "lore"]),
-                  ("Read the room", ["vibe", "beef", "racist"])],
+                  ("Read the room", ["vibe", "beef", "racist", "snipe"]),
+                  ("Handy", ["remind", "reminders"])],
     ),
     Category(
         "syke", "🫀", "SYKE himself", EVERYONE,
@@ -544,11 +568,12 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
         ("Timeouts & bans", ["timeout", "untimeout", "kick", "ban", "unban", "tempban", "softban"]),
         ("Channels", ["purge", "slowmode", "lock", "unlock"]),
         ("Restrictions", ["restrict", "unrestrict", "restrictions", "modlog"]),
-        ("Contamination", ["contaminate", "decontaminate", "contaminated"])]),
+        ("Contamination", ["contaminate", "decontaminate", "contaminated"]),
+        ("Roles", ["temprole"])]),
     "automod": ("Automod", "Rules enforced on every message. Mods are never caught.", []),
     "security": ("Security", "Anti-nuke and anti-raid. Off until you turn it on.", []),
     "setup": ("Setup", "Verification, welcomes and what SYKE reads.", [
-        ("Members", ["verify", "welcome", "awards"]),
+        ("Members", ["verify", "welcome", "awards", "autorole", "boosts"]),
         ("Reading", ["track", "trackall", "untrack", "channels", "rescan", "collect"]),
         ("Server", ["prefix", "timezone", "dashboard", "demo", "sample"])]),
     "meta": ("About", "SYKE itself, and your data.", [
@@ -607,7 +632,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",

@@ -51,6 +51,12 @@ from syke.voicemaster import VoiceMaster
 from syke.botprofile import BotProfile
 from syke.memberlog import MemberLog
 from syke.autochannel import AutoChannels
+from syke.temproles import TempRoles
+from syke.reminders import Reminders
+from syke.autorole import AutoRole
+from syke.snipe import Snipe
+from syke.serverbackup import ServerBackup
+from syke.boosts import Boosts
 from test_commands import run
 
 
@@ -63,7 +69,7 @@ def bot(tmp_path):
     for cog in (SykeCommands(b), Moderation(b), AutoMod(b), Security(b), TextFun(b), Community(b),
                 Economy(b), StripWorld(b), StripSlash(b), StripFeed(b), Love(b), DashboardCog(b),
                 Tickets(b), Quotes(b), Starboard(b), Notices(b), RoleMenus(b), Music(b),
-                Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b)):
+                Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b)):
         run(b.add_cog(cog))
         names.append(cog.qualified_name)
     yield b

@@ -416,6 +416,38 @@ CREATE TABLE IF NOT EXISTS persona_diary (
     written    REAL NOT NULL,
     PRIMARY KEY (guild_id, day)
 );
+CREATE TABLE IF NOT EXISTS temp_roles (
+    guild_id     INTEGER NOT NULL,
+    user_id      INTEGER NOT NULL,
+    role_id      INTEGER NOT NULL,
+    until        REAL NOT NULL,
+    moderator_id INTEGER NOT NULL DEFAULT 0,
+    reason       TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (guild_id, user_id, role_id)
+);
+CREATE INDEX IF NOT EXISTS temp_roles_due ON temp_roles (until);
+CREATE TABLE IF NOT EXISTS reminders (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    guild_id   INTEGER NOT NULL DEFAULT 0,     -- 0 = set in DMs
+    channel_id INTEGER NOT NULL DEFAULT 0,
+    due        REAL NOT NULL,
+    text       TEXT NOT NULL,
+    jump       TEXT NOT NULL DEFAULT '',       -- link back to the message that set it
+    created    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reminders_due ON reminders (due);
+CREATE INDEX IF NOT EXISTS reminders_user ON reminders (user_id, due);
+CREATE TABLE IF NOT EXISTS server_backups (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id   INTEGER NOT NULL,
+    created    REAL NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'manual',  -- manual | auto
+    author_id  INTEGER NOT NULL DEFAULT 0,
+    summary    TEXT NOT NULL DEFAULT '',
+    data       TEXT NOT NULL                    -- JSON snapshot
+);
+CREATE INDEX IF NOT EXISTS server_backups_guild ON server_backups (guild_id, created);
 """
 
 
@@ -523,6 +555,75 @@ class Storage:
         return self._write(
             "DELETE FROM optouts WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)
         ) > 0
+
+    # Temp roles
+
+    def add_temp_role(self, guild_id: int, user_id: int, role_id: int, until: float,
+                      moderator_id: int = 0, reason: str = "") -> None:
+        self._write("INSERT OR REPLACE INTO temp_roles VALUES (?, ?, ?, ?, ?, ?)",
+                    (guild_id, user_id, role_id, until, moderator_id, reason))
+
+    def remove_temp_role(self, guild_id: int, user_id: int, role_id: int) -> bool:
+        return self._write("DELETE FROM temp_roles WHERE guild_id = ? AND user_id = ? AND role_id = ?",
+                           (guild_id, user_id, role_id)) > 0
+
+    def temp_roles(self, guild_id: int, user_id: int | None = None) -> list[tuple]:
+        """`(user_id, role_id, until, moderator_id, reason)` soonest first."""
+        if user_id is None:
+            return self._read("SELECT user_id, role_id, until, moderator_id, reason FROM temp_roles "
+                              "WHERE guild_id = ? ORDER BY until", (guild_id,))
+        return self._read("SELECT user_id, role_id, until, moderator_id, reason FROM temp_roles "
+                          "WHERE guild_id = ? AND user_id = ? ORDER BY until", (guild_id, user_id))
+
+    def due_temp_roles(self, now: float) -> list[tuple]:
+        """`(guild_id, user_id, role_id)` whose time is up."""
+        return self._read("SELECT guild_id, user_id, role_id FROM temp_roles WHERE until <= ?", (now,))
+
+    # Reminders
+
+    def add_reminder(self, user_id: int, guild_id: int, channel_id: int, due: float, text: str,
+                     jump: str = "", created: float = 0.0) -> int:
+        return self._insert("INSERT INTO reminders (user_id, guild_id, channel_id, due, text, jump, created) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)", (user_id, guild_id, channel_id, due, text, jump, created))
+
+    def reminders_of(self, user_id: int) -> list[tuple]:
+        """`(id, guild_id, channel_id, due, text, jump)` soonest first."""
+        return self._read("SELECT id, guild_id, channel_id, due, text, jump FROM reminders WHERE user_id = ? "
+                          "ORDER BY due", (user_id,))
+
+    def cancel_reminder(self, user_id: int, reminder_id: int) -> bool:
+        return self._write("DELETE FROM reminders WHERE id = ? AND user_id = ?", (reminder_id, user_id)) > 0
+
+    def due_reminders(self, now: float) -> list[tuple]:
+        """`(id, user_id, guild_id, channel_id, due, text, jump, created)` whose time is up."""
+        return self._read("SELECT id, user_id, guild_id, channel_id, due, text, jump, created FROM reminders "
+                          "WHERE due <= ? ORDER BY due LIMIT 50", (now,))
+
+    def delete_reminder(self, reminder_id: int) -> None:
+        self._write("DELETE FROM reminders WHERE id = ?", (reminder_id,))
+
+    # Server backups
+
+    def add_backup(self, guild_id: int, created: float, kind: str, author_id: int, summary: str, data: str) -> int:
+        return self._insert("INSERT INTO server_backups (guild_id, created, kind, author_id, summary, data) "
+                            "VALUES (?, ?, ?, ?, ?, ?)", (guild_id, created, kind, author_id, summary, data))
+
+    def backups(self, guild_id: int) -> list[tuple]:
+        """`(id, created, kind, author_id, summary)` newest first."""
+        return self._read("SELECT id, created, kind, author_id, summary FROM server_backups WHERE guild_id = ? "
+                          "ORDER BY created DESC", (guild_id,))
+
+    def backup_data(self, guild_id: int, backup_id: int) -> str | None:
+        rows = self._read("SELECT data FROM server_backups WHERE guild_id = ? AND id = ?", (guild_id, backup_id))
+        return rows[0][0] if rows else None
+
+    def delete_backup(self, guild_id: int, backup_id: int) -> bool:
+        return self._write("DELETE FROM server_backups WHERE guild_id = ? AND id = ?", (guild_id, backup_id)) > 0
+
+    def prune_backups(self, guild_id: int, kind: str, keep: int) -> None:
+        self._write("DELETE FROM server_backups WHERE guild_id = ? AND kind = ? AND id NOT IN ("
+                    "SELECT id FROM server_backups WHERE guild_id = ? AND kind = ? ORDER BY created DESC LIMIT ?)",
+                    (guild_id, kind, guild_id, kind, keep))
 
     def optouts(self, guild_id: int) -> set[int]:
         rows = self._read("SELECT user_id FROM optouts WHERE guild_id = ?", (guild_id,))
