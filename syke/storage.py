@@ -457,6 +457,13 @@ CREATE TABLE IF NOT EXISTS lastfm_guild_members (
     guild_id   INTEGER NOT NULL,
     user_id    INTEGER NOT NULL,
     PRIMARY KEY (guild_id, user_id)
+);CREATE TABLE IF NOT EXISTS trivia_scores (
+    guild_id   INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    points     INTEGER NOT NULL DEFAULT 0,
+    correct    INTEGER NOT NULL DEFAULT 0,
+    answered   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
 );
 """
 
@@ -634,6 +641,24 @@ class Storage:
         self._write("DELETE FROM server_backups WHERE guild_id = ? AND kind = ? AND id NOT IN ("
                     "SELECT id FROM server_backups WHERE guild_id = ? AND kind = ? ORDER BY created DESC LIMIT ?)",
                     (guild_id, kind, guild_id, kind, keep))
+
+    # Trivia
+
+    def add_trivia_result(self, guild_id: int, user_id: int, points: int, correct: bool) -> None:
+        self._write("INSERT INTO trivia_scores (guild_id, user_id, points, correct, answered) VALUES (?, ?, ?, ?, 1) "
+                    "ON CONFLICT(guild_id, user_id) DO UPDATE SET points = points + excluded.points, "
+                    "correct = correct + excluded.correct, answered = answered + 1",
+                    (guild_id, user_id, points, int(correct)))
+
+    def trivia_top(self, guild_id: int, limit: int = 10) -> list[tuple]:
+        """`(user_id, points, correct, answered)` best first."""
+        return self._read("SELECT user_id, points, correct, answered FROM trivia_scores WHERE guild_id = ? "
+                          "ORDER BY points DESC, correct DESC LIMIT ?", (guild_id, limit))
+
+    def trivia_score(self, guild_id: int, user_id: int) -> tuple | None:
+        rows = self._read("SELECT points, correct, answered FROM trivia_scores WHERE guild_id = ? AND user_id = ?",
+                          (guild_id, user_id))
+        return rows[0] if rows else None
 
     # Last.fm
 

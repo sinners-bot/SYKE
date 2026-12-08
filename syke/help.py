@@ -447,6 +447,29 @@ CATALOG: list[Category] = [
                   ("Last.fm", ["fm", "whoknows"])],
     ),
     Category(
+        "learn", "📚", "Learn", EVERYONE,
+        "Facts, trivia, definitions, Wikipedia, history, word of the day, a calculator, and channels that post them.",
+        ["fact", "trivia", "define", "wiki", "todayinhistory", "wotd", "calc", "learn"],
+        {
+            "fact": "A random fact — `fact`. Learning channels never repeat one in the same server for a long while.",
+            "trivia": "Multiple choice with buttons — `trivia`, or pick a topic and difficulty: `trivia science hard`. "
+                      "One guess each; hard questions are worth more and the fastest correct answer gets +1. "
+                      "`trivia top` (leaderboard), `trivia score`, `trivia categories`.",
+            "define": "Dictionary definition with pronunciation, examples and similar words — `define serendipity`.",
+            "wiki": "A Wikipedia summary — `wiki black hole`.",
+            "todayinhistory": "Events from today's date in history, from Wikipedia — `todayinhistory`.",
+            "wotd": "Today's word of the day, with its meaning — `wotd`.",
+            "calc": "A safe calculator — `calc 2^10`, `calc 15% of 80`, `calc sqrt(2) * pi`, `calc sin(pi/2)`.",
+            "learn": "Mods: channels that post on a schedule — `learn facts #ch 6h`, `learn trivia #ch 12h`, "
+                     "`learn word #ch`, `learn history #ch`. `learn test <kind>` posts one now, `learn off <kind>` "
+                     "stops it, `learn` shows the settings.",
+        },
+        sections=[("Ask SYKE", ["fact", "define", "wiki", "todayinhistory", "wotd", "calc"]),
+                  ("Play", ["trivia"]),
+                  ("Learning channels", ["learn"])],
+        access_of={"learn": MODERATOR},
+    ),
+    Category(
         "social", "💬", "Social", EVERYONE,
         "AFK, birthdays, your year in review, memories, the channel's vibe and what you missed.",
         ["afk", "birthday", "wrapped", "vibe", "catchup", "timemachine", "quotebook", "lore", "beef", "racist", "remind", "reminders", "snipe", "editsnipe", "reactionsnipe"],
@@ -659,7 +682,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",
