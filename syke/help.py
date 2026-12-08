@@ -293,7 +293,7 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave"],
+        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete"],
         {
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
                       "**Open a ticket** button. Members get a private thread with staff; **Claim** and **Close** "
@@ -318,6 +318,13 @@ CATALOG: list[Category] = [
                         "`fri 20:00`, `24.12 18:00`; add `daily`, `weekly`, `monthly` or `hourly` to repeat. "
                         "The slash version opens a form for the message. `announce` lists them, "
                         "`announce cancel 3`, `announce test 3`. Times use the server's timezone.",
+            "autothread": "Mods: every new message in a channel gets its own thread — `autothread #channel`. "
+                          "Optional: a name template (`autothread #ch {name}: {content}`), `archive #ch 1h|1d|3d|1w`, "
+                          "`bots #ch on` to thread bot posts too, `off #ch` to stop.",
+            "autodelete": "Mods: delete messages a set time after they're sent — `autodelete #channel 10m`. "
+                          "Add a mode: `all` (default), `humans`, `bots`, or `text` (keeps images/videos/files). Only "
+                          "messages sent after it's turned on are touched; pinned messages are never deleted. "
+                          "`autodelete off #ch` stops it.",
             "joinleave": "Admins: announce every join and leave in a channel. `joinleave channel #ch` (or `join` / "
                          "`leave` separately), custom lines with `joinmessage` / `leavemessage`, preview with "
                          "`joinleave test`. Join cards show account age, member count and inviter; leave cards "
@@ -337,10 +344,10 @@ CATALOG: list[Category] = [
                         "Also `rolemenu remove`, `edit`, `delete`.",
         },
         sections=[("Everyone", ["ticket", "quote"]),
-                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave"]),
+                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete"]),
                   ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
-                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": MODERATOR, "joinleave": MODERATOR},
+                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": MODERATOR, "joinleave": MODERATOR, "autothread": MODERATOR, "autodelete": MODERATOR},
     ),
     Category(
         "music", "🎵", "Music", EVERYONE,
@@ -596,7 +603,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",
