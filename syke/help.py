@@ -319,8 +319,9 @@ CATALOG: list[Category] = [
                         "The slash version opens a form for the message. `announce` lists them, "
                         "`announce cancel 3`, `announce test 3`. Times use the server's timezone.",
             "serverprofile": "Admins: change how SYKE looks in this server only. `serverprofile name <name>` sets his "
-                             "nickname, `serverprofile avatar` (attach an image, reply to one, or give a link) sets "
-                             "his picture, and `serverprofile reset` puts both back. Other servers are unaffected.",
+                             "nickname, `serverprofile bio <text>` his About Me, and `serverprofile avatar` / "
+                             "`serverprofile banner` (attach an image, reply to one, or give a link) his picture and "
+                             "banner. `serverprofile reset` puts everything back. Other servers are unaffected.",
             "voicemaster": "Join-to-Create voice channels. Admins: `voicemaster setup` makes a hub; joining it "
                            "gives you your own channel with a control panel. `voicemaster hide @role` makes a role "
                            "(e.g. unverified) completely unable to see or join the created channels.",
@@ -591,7 +592,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name & picture here", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",

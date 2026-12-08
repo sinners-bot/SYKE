@@ -39,7 +39,7 @@ class Perms:
 
 class Me:
     def __init__(self, perms=None):
-        self.name, self.nick, self.guild_avatar = "SYKE", None, None
+        self.name, self.nick, self.guild_avatar, self.guild_banner = "SYKE", None, None, None
         self.guild_permissions = perms or Perms()
         self.display_avatar = types.SimpleNamespace(url="https://cdn.discordapp.com/avatars/1/a.png")
         self.edits = []
@@ -54,6 +54,9 @@ class Me:
             self.nick = changes["nick"]
         if "avatar" in changes:
             self.guild_avatar = "set" if changes["avatar"] else None
+        if "banner" in changes:
+            self.guild_banner = (types.SimpleNamespace(url="https://cdn.discordapp.com/banners/1/b.png")
+                                 if changes["banner"] else None)
         return self
 
 
@@ -86,8 +89,24 @@ def _ctx(me, attachments=(), reference=None):
     return ctx, replies
 
 
+class Store:
+    def __init__(self):
+        self.cfg = {}
+
+    def get_config(self, gid, key):
+        return dict(self.cfg.get((gid, key), {}))
+
+    def update_config(self, gid, key, **changes):
+        cur = self.cfg.setdefault((gid, key), {})
+        for k, v in changes.items():
+            if v is None:
+                cur.pop(k, None)
+            else:
+                cur[k] = v
+
+
 def _cog():
-    return BotProfile(types.SimpleNamespace(prefix_for=lambda gid: "!"))
+    return BotProfile(types.SimpleNamespace(prefix_for=lambda gid: "!", storage=Store()))
 
 
 async def test_set_and_reset_nickname():
@@ -164,9 +183,50 @@ async def test_discord_rate_limit_is_explained():
     assert "few minutes" in replies[-1].description
 
 
-async def test_reset_both():
+async def test_banner_from_attachment_and_reset():
+    cog, me = _cog(), Me()
+    ctx, replies = _ctx(me, attachments=[Attachment(b"GIF89a" + b"\x00" * 20)])
+    await cog.sp_banner.callback(cog, ctx)
+    assert me.edits[-1] == {"banner": b"GIF89a" + b"\x00" * 20}
+    assert "Banner changed" in replies[-1].title and replies[-1].image.url.endswith("b.png")
+    ctx2, replies2 = _ctx(me)
+    await cog.sp_banner.callback(cog, ctx2, source="reset")
+    assert me.edits[-1] == {"banner": None} and "reset" in replies2[-1].title.lower()
+
+
+async def test_banner_hint_names_the_banner_command():
+    cog, me = _cog(), Me()
+    ctx, replies = _ctx(me)
+    await cog.sp_banner.callback(cog, ctx)
+    assert not me.edits and "serverprofile banner" in replies[-1].description
+
+
+async def test_bio_set_shown_and_reset():
+    cog, me = _cog(), Me()
+    ctx, replies = _ctx(me)
+    await cog.sp_bio.callback(cog, ctx, text="professional yapper")
+    assert me.edits[-1] == {"bio": "professional yapper"} and "professional yapper" in replies[-1].description
+    await cog.serverprofile.callback(cog, ctx)                      # status card remembers it
+    assert "professional yapper" in replies[-1].description
+    await cog.sp_bio.callback(cog, ctx, text="reset")
+    assert me.edits[-1] == {"bio": None}
+    await cog.serverprofile.callback(cog, ctx)
+    assert "his normal bio" in replies[-1].description
+
+
+async def test_bio_too_long():
+    cog, me = _cog(), Me()
+    ctx, replies = _ctx(me)
+    await cog.sp_bio.callback(cog, ctx, text="x" * 191)
+    assert not me.edits and "190" in replies[-1].description
+
+
+async def test_reset_everything():
     cog, me = _cog(), Me()
     me.nick, me.guild_avatar = "Old", "set"
     ctx, replies = _ctx(me)
+    await cog.sp_bio.callback(cog, ctx, text="hi")
     await cog.sp_reset.callback(cog, ctx)
-    assert me.edits[-1] == {"avatar": None, "nick": None} and "Back to normal" in replies[-1].title
+    assert me.edits[-1] == {"avatar": None, "banner": None, "bio": None, "nick": None}
+    assert "Back to normal" in replies[-1].title
+    assert cog._saved_bio(1) is None

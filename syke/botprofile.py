@@ -6,7 +6,9 @@ in that one server only — his global name and avatar, and every other server, 
     serverprofile                 show SYKE's look here
     serverprofile name <text>     nickname here (`reset` to clear)
     serverprofile avatar [url]    picture from an attachment, a replied-to image, or a link (`reset` to clear)
-    serverprofile reset           back to his normal name and picture
+    serverprofile banner [url]    profile banner, same sources (`reset` to clear)
+    serverprofile bio <text>      "About me" here (`reset` to clear)
+    serverprofile reset           back to his normal name, picture, banner and bio
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ log = logging.getLogger("syke.botprofile")
 
 RESET_WORDS = {"reset", "clear", "none", "off", "default", "remove"}
 MAX_NICK = 32
+MAX_BIO = 190                         # Discord's "About me" limit
 MAX_IMAGE = 8 * 1024 * 1024          # Discord takes up to ~10 MB; stay under it
 MAX_REDIRECTS = 3
 BLOCKED_SUFFIXES = (".internal", ".local", ".localhost", ".lan", ".home")
@@ -87,6 +90,16 @@ class BotProfile(commands.Cog, name="Server Profile"):
     def __init__(self, bot) -> None:
         self.bot = bot
 
+    def _saved_bio(self, guild_id: int) -> str | None:
+        """Discord doesn't send a member's bio back, so SYKE remembers the one he was given here."""
+        storage = getattr(self.bot, "storage", None)
+        return (storage.get_config(guild_id, "serverprofile") or {}).get("bio") if storage else None
+
+    def _remember_bio(self, guild_id: int, bio: str | None) -> None:
+        storage = getattr(self.bot, "storage", None)
+        if storage:
+            storage.update_config(guild_id, "serverprofile", bio=bio)
+
     def _p(self, ctx) -> str:
         prefix_for = getattr(self.bot, "prefix_for", None)
         return prefix_for(ctx.guild.id) if prefix_for else "!"
@@ -121,7 +134,7 @@ class BotProfile(commands.Cog, name="Server Profile"):
             return None
         return updated or ctx.guild.me
 
-    async def _image_from(self, ctx, source: str | None) -> bytes | None:
+    async def _image_from(self, ctx, source: str | None, what: str = "avatar") -> bytes | None:
         """The new picture: an attachment, the replied-to message's image, or a link. Replies itself on failure."""
         atts = list(ctx.message.attachments)
         ref = getattr(getattr(ctx.message, "reference", None), "resolved", None)
@@ -141,8 +154,8 @@ class BotProfile(commands.Cog, name="Server Profile"):
             else:
                 p = self._p(ctx)
                 await ctx.reply(embed=embed(
-                    "Which picture?", f"Attach an image to `{p}serverprofile avatar`, reply to an image with it, or "
-                    f"give a link: `{p}serverprofile avatar https://…`.", WARN))
+                    "Which picture?", f"Attach an image to `{p}serverprofile {what}`, reply to an image with it, or "
+                    f"give a link: `{p}serverprofile {what} https://…`.", WARN))
                 return None
         except ValueError as err:
             await ctx.reply(embed=embed("Couldn't use that image", str(err), DANGER))
@@ -161,12 +174,20 @@ class BotProfile(commands.Cog, name="Server Profile"):
     async def serverprofile(self, ctx: commands.Context) -> None:
         me, p = ctx.guild.me, self._p(ctx)
         has_pic = getattr(me, "guild_avatar", None) is not None
+        banner = getattr(me, "guild_banner", None)
+        bio = self._saved_bio(ctx.guild.id)
         body = (f"**Name here:** {discord.utils.escape_markdown(me.display_name)}"
                 f"{'' if me.nick else ' *(his normal name)*'}\n"
-                f"**Picture here:** {'custom for this server' if has_pic else 'his normal picture'}\n\n"
-                f"`{p}serverprofile name <new name>` · `{p}serverprofile avatar` (attach, reply, or link)\n"
-                f"`{p}serverprofile reset` puts both back.")
-        await ctx.reply(embed=self._card("🪪 SYKE's look in this server", body, me, BRAND))
+                f"**Picture here:** {'custom for this server' if has_pic else 'his normal picture'}\n"
+                f"**Banner here:** {'custom for this server' if banner is not None else 'his normal banner'}\n"
+                f"**Bio here:** {discord.utils.escape_markdown(bio) if bio else '*his normal bio*'}\n\n"
+                f"`{p}serverprofile name <new name>` · `{p}serverprofile bio <text>`\n"
+                f"`{p}serverprofile avatar` · `{p}serverprofile banner` (attach, reply, or link)\n"
+                f"`{p}serverprofile reset` puts everything back.")
+        card = self._card("🪪 SYKE's look in this server", body, me, BRAND)
+        if banner is not None and getattr(banner, "url", None):
+            card.set_image(url=banner.url)
+        await ctx.reply(embed=card)
 
     @serverprofile.command(name="name", aliases=["nick", "nickname", "rename"],
                            help="SYKE's nickname in this server (`reset` to clear)")
@@ -205,14 +226,55 @@ class BotProfile(commands.Cog, name="Server Profile"):
             await ctx.reply(embed=self._card("✅ Picture changed",
                                              "SYKE has a new profile picture in this server.", me))
 
+    @serverprofile.command(name="banner", aliases=["cover", "header"],
+                           help="SYKE's profile banner in this server: attach, reply to an image, or link")
+    @commands.cooldown(2, 60, commands.BucketType.guild)
+    async def sp_banner(self, ctx: commands.Context, *, source: str | None = None) -> None:
+        if source and source.strip().lower() in RESET_WORDS:
+            me = await self._apply(ctx, banner=None)
+            if me is not None:
+                await ctx.reply(embed=self._card("✅ Banner reset", "SYKE uses his normal banner here again.", me))
+            return
+        data = await self._image_from(ctx, source, "banner")
+        if data is None:
+            return
+        async with ctx.typing():
+            me = await self._apply(ctx, banner=data)
+        if me is not None:
+            card = self._card("✅ Banner changed", "SYKE has a new profile banner in this server.\n"
+                              "*Best at 680×240 — GIFs animate.*", me)
+            url = getattr(getattr(me, "guild_banner", None), "url", None)
+            if url:
+                card.set_image(url=url)
+            await ctx.reply(embed=card)
+
+    @serverprofile.command(name="bio", aliases=["about", "aboutme", "description"],
+                           help="SYKE's About Me in this server (`reset` to clear)")
+    async def sp_bio(self, ctx: commands.Context, *, text: str) -> None:
+        text = text.strip()
+        bio = None if text.lower() in RESET_WORDS else text
+        if bio is not None and len(bio) > MAX_BIO:
+            await ctx.reply(embed=embed("Too long", f"Discord bios are up to {MAX_BIO} characters "
+                                        f"(that's {len(bio)}).", WARN))
+            return
+        me = await self._apply(ctx, bio=bio)
+        if me is not None:
+            self._remember_bio(ctx.guild.id, bio)
+            if bio:
+                await ctx.reply(embed=self._card("✅ Bio changed",
+                                                 f"SYKE's About Me here:\n>>> {discord.utils.escape_markdown(bio)}", me))
+            else:
+                await ctx.reply(embed=self._card("✅ Bio reset", "SYKE uses his normal bio here again.", me))
+
     @serverprofile.command(name="reset", aliases=["clear", "default"],
-                           help="Put SYKE's name and picture back to normal in this server")
+                           help="Put SYKE's name, picture, banner and bio back to normal in this server")
     async def sp_reset(self, ctx: commands.Context) -> None:
-        changes: dict = {"avatar": None}
+        changes: dict = {"avatar": None, "banner": None, "bio": None}
         if ctx.guild.me.nick and not bot_lacks(ctx.guild, "change_nickname"):
             changes["nick"] = None
         me = await self._apply(ctx, **changes)
         if me is not None:
+            self._remember_bio(ctx.guild.id, None)
             await ctx.reply(embed=self._card("✅ Back to normal",
-                                             "SYKE's name and picture in this server are back to his usual ones.",
+                                             "SYKE's name, picture, banner and bio here are back to his usual ones.",
                                              me))
