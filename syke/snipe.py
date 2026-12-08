@@ -2,7 +2,9 @@
 
     snipe            the most recent deletion here
     snipe 3          the third most recent (up to 5)
-    snipe clear      mods: forget this channel's deletions
+    editsnipe [n]    the last edit here: what it said before and after
+    reactionsnipe [n] the last reaction someone took back
+    snipe clear      mods: forget this channel's deletions, edits and reactions
     snipe off / on   admins: turn snipe off or on for the server (on by default)
 
 Guard rails, so it's a joke and not a leak:
@@ -46,6 +48,19 @@ QUIPS = (
     "Thought you were sneaky. You were not.",
     "SYKE saw that. Everyone else is about to.",
 )
+EDIT_QUIPS = (
+    "Editing history doesn't erase it.",
+    "The first draft was more honest.",
+    "Ctrl+C, Ctrl+V, caught.",
+    "Revisionist history, live.",
+    "SYKE remembers the director's cut.",
+)
+REACT_QUIPS = (
+    "Commitment issues, but make it emoji.",
+    "Reacted, regretted, recorded.",
+    "That reaction was real for a second.",
+    "Took it back. SYKE didn't.",
+)
 
 
 class Snipe(commands.Cog, name="Snipe"):
@@ -53,6 +68,8 @@ class Snipe(commands.Cog, name="Snipe"):
         self.bot = bot
         self.storage = bot.storage
         self._gone: dict[int, deque] = {}
+        self._edits: dict[int, deque] = {}
+        self._reacts: dict[int, deque] = {}
 
     def _enabled(self, gid: int) -> bool:
         return (self.storage.get_config(gid, KEY) or {}).get("enabled", True)
@@ -75,14 +92,53 @@ class Snipe(commands.Cog, name="Snipe"):
             "created": message.created_at.timestamp(), "deleted": time.time(),
         })
 
-    def recent(self, channel_id: int, now: float | None = None) -> list[dict]:
+    @staticmethod
+    def _fresh(store: dict, channel_id: int, stamp: str, now: float | None = None) -> list[dict]:
         now = time.time() if now is None else now
-        q = self._gone.get(channel_id)
+        q = store.get(channel_id)
         if not q:
             return []
-        fresh = [e for e in q if now - e["deleted"] <= WINDOW]
-        self._gone[channel_id] = deque(fresh, maxlen=KEEP)
+        fresh = [e for e in q if now - e[stamp] <= WINDOW]
+        store[channel_id] = deque(fresh, maxlen=KEEP)
         return fresh
+
+    def recent(self, channel_id: int, now: float | None = None) -> list[dict]:
+        return self._fresh(self._gone, channel_id, "deleted", now)
+
+    def recent_edits(self, channel_id: int, now: float | None = None) -> list[dict]:
+        return self._fresh(self._edits, channel_id, "edited", now)
+
+    def recent_reactions(self, channel_id: int, now: float | None = None) -> list[dict]:
+        return self._fresh(self._reacts, channel_id, "removed", now)
+
+    @commands.Cog.listener()
+    async def on_message_edit(self, before, after) -> None:
+        guild, author = after.guild, after.author
+        if guild is None or author.bot or getattr(after, "webhook_id", None) or before.content == after.content:
+            return
+        if not before.content or not self._enabled(guild.id) or author.id in self.storage.optouts(guild.id):
+            return
+        self._edits.setdefault(after.channel.id, deque(maxlen=KEEP)).appendleft({
+            "author_id": author.id, "name": getattr(author, "display_name", author.name),
+            "avatar": author.display_avatar.url, "before": before.content, "after": after.content or "",
+            "jump": after.jump_url, "edited": time.time()})
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_remove(self, payload) -> None:
+        if payload.guild_id is None:
+            return
+        guild = self.bot.get_guild(payload.guild_id) if hasattr(self.bot, "get_guild") else None
+        if guild is None or not self._enabled(guild.id) or payload.user_id in self.storage.optouts(guild.id):
+            return
+        user = guild.get_member(payload.user_id) or (self.bot.get_user(payload.user_id)
+                                                     if hasattr(self.bot, "get_user") else None)
+        if user is None or user.bot:
+            return
+        self._reacts.setdefault(payload.channel_id, deque(maxlen=KEEP)).appendleft({
+            "author_id": user.id, "name": getattr(user, "display_name", user.name),
+            "avatar": user.display_avatar.url, "emoji": str(payload.emoji),
+            "jump": f"https://discord.com/channels/{payload.guild_id}/{payload.channel_id}/{payload.message_id}",
+            "removed": time.time()})
 
     async def _mod_removed(self, channel, entry) -> bool:
         """Did a moderator (not the author) delete it? Only checkable with View Audit Log."""
@@ -131,18 +187,59 @@ class Snipe(commands.Cog, name="Snipe"):
         card.set_footer(text=random.choice(QUIPS))
         await ctx.reply(embed=card, allowed_mentions=discord.AllowedMentions.none())
 
+    async def _pick(self, ctx, entries: list[dict], which: int, what: str) -> dict | None:
+        if not self._enabled(ctx.guild.id):
+            await ctx.reply(embed=embed("Snipe is off here", "The admins turned it off for this server.", WARN))
+            return None
+        which = which if 1 <= which <= KEEP else 1
+        if len(entries) < which or entries[which - 1]["author_id"] in self.storage.optouts(ctx.guild.id):
+            await ctx.reply(embed=embed("Nothing to snipe", f"No {what} here in the last 15 minutes.", BRAND))
+            return None
+        return entries[which - 1]
+
+    @commands.command(name="editsnipe", aliases=["esnipe", "es"], help="See what a message said before it was edited")
+    @commands.guild_only()
+    @commands.cooldown(1, 5, commands.BucketType.user)
+    async def editsnipe(self, ctx: commands.Context, which: int = 1) -> None:
+        entry = await self._pick(ctx, self.recent_edits(ctx.channel.id), which, "edited messages")
+        if entry is None:
+            return
+        card = discord.Embed(colour=BRAND, description=f"[Jump to message]({entry['jump']})")
+        card.set_author(name=entry["name"], icon_url=entry["avatar"])
+        card.add_field(name="Before", value=entry["before"][:1024], inline=False)
+        card.add_field(name="After", value=(entry["after"] or "*(no text)*")[:1024], inline=False)
+        card.add_field(name="\u200b", value=f"edited <t:{int(entry['edited'])}:R>", inline=False)
+        card.set_footer(text=random.choice(EDIT_QUIPS))
+        await ctx.reply(embed=card, allowed_mentions=discord.AllowedMentions.none())
+
+    @commands.command(name="reactionsnipe", aliases=["rsnipe", "rs"], help="See the last reaction someone took back")
+    @commands.guild_only()
+    @commands.cooldown(1, 5, commands.BucketType.user)
+    async def reactionsnipe(self, ctx: commands.Context, which: int = 1) -> None:
+        entry = await self._pick(ctx, self.recent_reactions(ctx.channel.id), which, "removed reactions")
+        if entry is None:
+            return
+        card = discord.Embed(colour=BRAND, description=f"**{discord.utils.escape_markdown(entry['name'])}** took back "
+                             f"{entry['emoji']} on [this message]({entry['jump']}) <t:{int(entry['removed'])}:R>.")
+        card.set_author(name=entry["name"], icon_url=entry["avatar"])
+        card.set_footer(text=random.choice(REACT_QUIPS))
+        await ctx.reply(embed=card, allowed_mentions=discord.AllowedMentions.none())
+
     @snipe.command(name="clear", aliases=["wipe", "forget"], help="Forget this channel's deleted messages")
     @moderator("manage_messages")
     async def sn_clear(self, ctx: commands.Context) -> None:
         self._gone.pop(ctx.channel.id, None)
+        self._edits.pop(ctx.channel.id, None)
+        self._reacts.pop(ctx.channel.id, None)
         await ctx.reply(embed=embed("🧽 Forgotten", "Nothing left to snipe in this channel.", OK))
 
     @snipe.command(name="off", aliases=["disable"], help="Turn snipe off for the server")
     @moderator("manage_guild")
     async def sn_off(self, ctx: commands.Context) -> None:
         self.storage.update_config(ctx.guild.id, KEY, enabled=False)
-        for ch in [c for c in self._gone if ctx.guild.get_channel(c)]:
-            self._gone.pop(ch, None)
+        for store in (self._gone, self._edits, self._reacts):
+            for ch in [c for c in store if ctx.guild.get_channel(c)]:
+                store.pop(ch, None)
         await ctx.reply(embed=embed("Snipe off", "Nobody can snipe deleted messages here now.", WARN))
 
     @snipe.command(name="on", aliases=["enable"], help="Turn snipe back on")

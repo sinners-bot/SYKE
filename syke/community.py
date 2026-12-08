@@ -31,6 +31,7 @@ from .awards import (
 from .models import Msg
 from .moderation import moderator
 from .verify import unacceptable_role
+from .embedscript import build_vars, is_script, render as render_script
 
 log = logging.getLogger("syke.community")
 
@@ -454,9 +455,16 @@ class Community(commands.Cog, name="Community"):
             roast = await write_welcome_roast(self.bot.settings, name, username, guild.name,
                                               welcome_mod.avatar_for_ai(member))
             roast = roast or welcome_mod.offline_roast(name, username, welcome_mod.has_custom_avatar(member))
-        content, card = welcome_mod.render(config, member, guild, roast)
+        view = None
+        if is_script(config.get("text")):                 # an embed script replaces the built-in card
+            out = render_script(config["text"], build_vars(member, guild, channel, extra={"roast": roast}))
+            content, card, view = out.content, out.embed, out.view
+            if config.get("ping") is False and content:
+                content = content.replace(member.mention, discord.utils.escape_markdown(member.display_name))
+        else:
+            content, card = welcome_mod.render(config, member, guild, roast)
         try:
-            await channel.send(content=content, embed=card,
+            await channel.send(content=content, embed=card, view=view,
                                allowed_mentions=discord.AllowedMentions(users=[member], everyone=False, roles=False))
         except discord.HTTPException:
             log.warning("Couldn't send a welcome in %s", guild.id, exc_info=True)

@@ -26,6 +26,7 @@ import discord
 from discord.ext import commands
 
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator
+from .embedscript import build_vars, is_script, render as render_script
 from .welcome import fill
 
 log = logging.getLogger("syke.memberlog")
@@ -40,7 +41,8 @@ NEW_ACCOUNT_DAYS = 7
 INVITE_WAIT = 3.0           # let SYKE's invite tracking settle so the card can name the inviter
 AUDIT_WAIT = 1.5            # audit-log entries for kicks/bans show up a moment after the leave
 AUDIT_WINDOW = 20           # seconds: a kick/ban this recent explains the leave
-PLACEHOLDERS = ("{mention}", "{name}", "{username}", "{server}", "{count}", "{inviter}", "{age}", "{stayed}")
+PLACEHOLDERS = ("{mention}", "{name}", "{username}", "{server}", "{count}", "{inviter}", "{age}", "{stayed}",
+                "— or a full `{embed}` script (see `embed`)")
 
 
 def ago(seconds: float) -> str:
@@ -140,9 +142,31 @@ class MemberLog(commands.Cog, name="Join & Leave"):
         perms = channel.permissions_for(guild.me)
         return channel if perms.send_messages and perms.embed_links else None
 
-    async def _send(self, channel, card) -> None:
+    def join_message(self, member, config: dict, inviter: str = ""):
+        """(content, embed, view): an embed script if the join line is one, else SYKE's join card."""
+        text = config.get("join_text")
+        if is_script(text):
+            created = getattr(member, "created_at", None)
+            age = ago(datetime.now(timezone.utc).timestamp() - created.timestamp()) if created else ""
+            out = render_script(text, build_vars(member, member.guild, extra={"inviter": inviter or "someone",
+                                                                              "age": age}))
+            return out.content, out.embed, out.view
+        return None, self.join_card(member, config, inviter), None
+
+    def leave_message(self, member, config: dict, how=None):
+        text = config.get("leave_text")
+        if is_script(text):
+            joined = _ts(getattr(member, "joined_at", None))
+            stayed = ago(datetime.now(timezone.utc).timestamp() - joined) if joined else "a while"
+            out = render_script(text, build_vars(member, member.guild, extra={"stayed": stayed}))
+            return out.content, out.embed, out.view
+        return None, self.leave_card(member, config, how), None
+
+    async def _send(self, channel, card, content=None, view=None) -> None:
+        if card is None and not content:
+            return
         try:
-            await channel.send(embed=card, allowed_mentions=discord.AllowedMentions.none())
+            await channel.send(content=content, embed=card, view=view, allowed_mentions=discord.AllowedMentions.none())
         except discord.HTTPException:
             log.warning("Couldn't post a join/leave card in %s", channel.guild.id, exc_info=True)
 
@@ -153,7 +177,8 @@ class MemberLog(commands.Cog, name="Join & Leave"):
         if channel is None:
             return
         await asyncio.sleep(INVITE_WAIT)
-        await self._send(channel, self.join_card(member, config, self._inviter(member.guild, member)))
+        content, card, view = self.join_message(member, config, self._inviter(member.guild, member))
+        await self._send(channel, card, content, view)
 
     async def _how_they_left(self, member) -> tuple[str, str] | None:
         """('kick'|'ban', 'by @mod') if the audit log shows SYKE a fresh kick or ban of them; else None."""
@@ -180,7 +205,8 @@ class MemberLog(commands.Cog, name="Join & Leave"):
         if channel is None:
             return
         how = await self._how_they_left(member)
-        await self._send(channel, self.leave_card(member, config, how))
+        content, card, view = self.leave_message(member, config, how)
+        await self._send(channel, card, content, view)
 
     # --- commands ---
 
@@ -263,9 +289,9 @@ class MemberLog(commands.Cog, name="Join & Leave"):
     @joinleave.command(name="test", aliases=["preview"], help="Preview the join and leave cards here")
     async def jl_test(self, ctx: commands.Context) -> None:
         cfg = self._cfg(ctx.guild.id)
-        await ctx.send(embed=self.join_card(ctx.author, cfg, self._inviter(ctx.guild, ctx.author)),
-                       allowed_mentions=discord.AllowedMentions.none())
-        await ctx.send(embed=self.leave_card(ctx.author, cfg), allowed_mentions=discord.AllowedMentions.none())
+        for content, card, view in (self.join_message(ctx.author, cfg, self._inviter(ctx.guild, ctx.author)),
+                                    self.leave_message(ctx.author, cfg)):
+            await ctx.send(content=content, embed=card, view=view, allowed_mentions=discord.AllowedMentions.none())
 
     @joinleave.command(name="off", aliases=["disable", "stop"], help="Stop all join and leave announcements")
     async def jl_off(self, ctx: commands.Context) -> None:

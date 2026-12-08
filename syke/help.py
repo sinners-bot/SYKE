@@ -132,8 +132,11 @@ CATALOG: list[Category] = [
         "Hands-on moderation tools. Every action is logged as a numbered case.",
         ["timeout", "untimeout", "warn", "warnings", "history", "delwarn", "clearwarns",
          "purge", "slowmode", "lock", "unlock", "kick", "ban", "unban", "tempban", "softban",
-         "restrict", "unrestrict", "restrictions", "contaminate", "decontaminate", "contaminated", "modlog", "temprole"],
+         "restrict", "unrestrict", "restrictions", "contaminate", "decontaminate", "contaminated", "modlog", "temprole", "logs"],
         {
+            "logs": "Message & member logs — `logs channel #staff-logs` sends deleted, edited and purged messages "
+                    "plus nickname and role changes there (`logs messages` / `logs members` to split them). "
+                    "`logs ignore #ch` skips a channel, `logs bots on` includes bot messages, `logs off` stops.",
             "temprole": "Give a role for a while — `temprole @user @role 7d [reason]`; SYKE takes it off when "
                         "the time is up, even after a restart. `temprole list`, `remove @user @role`, `keep @user "
                         "@role` (stop the timer).",
@@ -153,6 +156,7 @@ CATALOG: list[Category] = [
             "history": "A member's full moderation record — warnings, timeouts, bans and automod cases.",
             "modlog": "Choose the channel every moderation and automod action gets logged to. `modlog off` to stop.",
         },
+        access_of={"logs": ADMIN},
     ),
     Category(
         "automod", "🚦", "Automod", ADMIN,
@@ -197,8 +201,11 @@ CATALOG: list[Category] = [
         "setup", "⚙️", "Setup & Settings", ADMIN,
         "Configure SYKE for your server: verification, welcomes, awards and what it reads.",
         ["verify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
-         "rescan", "collect", "dashboard", "demo", "sample", "autorole", "boosts"],
+         "rescan", "collect", "dashboard", "demo", "sample", "autorole", "boosts", "vanityrole"],
         {
+            "vanityrole": "A role for members with the server's link in their custom status — `vanityrole set "
+                          "/yourserver @Supporter`, optional thank-you with `vanityrole channel #ch`. Needs Presence "
+                          "Intent on in the Developer Portal plus `SYKE_PRESENCES=1`.",
             "autorole": "Roles everyone gets on join — `autorole @role`, and `autorole bots @role` for bots. Waits "
                         "for Discord's rules screening if the server uses it. Roles with dangerous permissions "
                         "are refused. `autorole remove @role`, `autorole off`.",
@@ -308,8 +315,18 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole"],
+        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole", "embed", "autoresponder", "reactiontrigger", "autoreact"],
         {
+            "embed": "Embed scripts — `{embed}$v{title: Hi}$v{description: …}$v{color: #8b5cf6}$v{button: Rules && "
+                     "https://…}`. `embed preview <script>`, `embed send #ch <script>`, `embed variables`. Works in "
+                     "welcome, joinleave, boosts and autoresponder messages too.",
+            "autoresponder": "Replies to triggers — `autoresponder add \"ip\" play.server.net` or `autoresponder add "
+                             "hello, Hi {user.mention}!`. Flags: `--exact` `--contains` `--start` `--reply` "
+                             "`--delete`. Replies can be embed scripts. `list`, `remove <trigger>`, `test <text>`.",
+            "reactiontrigger": "React when a word comes up — `reactiontrigger add dead 💀` (up to 3 emojis). "
+                               "`list`, `remove <trigger>`.",
+            "autoreact": "React to every message in a channel, bots included — `autoreact #suggestions 👍 👎`. "
+                         "`autoreact off #ch`.",
             "boostrole": "Boosters: your own role — `boostrole create <name> #hex`, then `boostrole name` / "
                          "`boostrole color` / `boostrole delete`. Needs the admins to run `boosts roles on`.",
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
@@ -365,18 +382,23 @@ CATALOG: list[Category] = [
                         "Also `rolemenu remove`, `edit`, `delete`.",
         },
         sections=[("Everyone", ["ticket", "quote", "boostrole"]),
-                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly"]),
+                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "embed", "autoresponder", "reactiontrigger", "autoreact"]),
                   ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
-                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": ADMIN, "joinleave": ADMIN, "autothread": MODERATOR, "autodelete": MODERATOR, "mediaonly": MODERATOR},
+                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": ADMIN, "joinleave": ADMIN, "autothread": MODERATOR, "autodelete": MODERATOR, "mediaonly": MODERATOR, "embed": MODERATOR, "autoresponder": ADMIN, "reactiontrigger": MODERATOR, "autoreact": MODERATOR},
     ),
     Category(
         "music", "🎵", "Music", EVERYONE,
         "Play songs in voice from YouTube, Spotify, SoundCloud, Apple Music, Deezer and more.",
         ["play", "playnext", "skip", "queue", "nowplaying", "pause", "resume", "stop", "leave", "join", "volume",
          "loop", "shuffle", "remove", "move", "seek", "clearqueue", "autoplay", "247", "fx", "search", "music",
-         "radio", "story", "songquiz", "topsongs", "like", "liked", "blend", "party"],
+         "radio", "story", "songquiz", "topsongs", "like", "liked", "blend", "party", "fm", "whoknows"],
         {
+            "fm": "Last.fm — `fm set <username>` once, then `fm` (or `fm @user`) for what's playing. "
+                  "`fm topartists` / `toptracks` / `topalbums [7d|1m|3m|6m|12m|all]` and `fm chart [period]` "
+                  "for a 3×3 album grid.",
+            "whoknows": "Who in the server listens to an artist most — `whoknows Frank Ocean`, or just "
+                        "`whoknows` for what you're playing. Counts people who linked Last.fm and used `fm` here.",
             "play": "`play <song name or link>`: YouTube, YouTube Music, Spotify (songs, albums, playlists), "
                     "SoundCloud, Apple Music, Deezer, Bandcamp, Twitch, Vimeo, TikTok, Mixcloud, radio streams and "
                     "direct audio links. Playlists queue up to 200 songs. A now-playing card with buttons follows "
@@ -421,16 +443,20 @@ CATALOG: list[Category] = [
                   ("Fun", ["songquiz", "topsongs"]),
                   ("Control", ["skip", "pause", "resume", "stop", "seek", "volume", "loop", "shuffle", "fx"]),
                   ("Queue", ["remove", "move", "clearqueue", "autoplay"]),
-                  ("Voice", ["join", "leave", "247", "music"])],
+                  ("Voice", ["join", "leave", "247", "music"]),
+                  ("Last.fm", ["fm", "whoknows"])],
     ),
     Category(
         "social", "💬", "Social", EVERYONE,
         "AFK, birthdays, your year in review, memories, the channel's vibe and what you missed.",
-        ["afk", "birthday", "wrapped", "vibe", "catchup", "timemachine", "quotebook", "lore", "beef", "racist", "remind", "reminders", "snipe"],
+        ["afk", "birthday", "wrapped", "vibe", "catchup", "timemachine", "quotebook", "lore", "beef", "racist", "remind", "reminders", "snipe", "editsnipe", "reactionsnipe"],
         {
             "remind": "Get pinged later — `remind 2h feed the cat`, `remind in 3 days call mum`, `remind tomorrow "
                       "dentist`. Survives restarts; DMs you if the channel is gone. `remind list`, `remind cancel <id>`.",
             "reminders": "Your reminders, soonest first. Cancel one with `remind cancel <id>`.",
+            "editsnipe": "What a message said before someone edited it — `editsnipe` or `editsnipe 2`. Same rules "
+                         "as `snipe`: 15 minutes, never people who opted out.",
+            "reactionsnipe": "The last reaction someone took back here — `reactionsnipe`.",
             "snipe": "The last deleted message in this channel, with a remark from SYKE — `snipe`, or `snipe 2` "
                      "for older ones (15 minutes back, up to 5). Never people who used `optout`, never things "
                      "automod or moderators removed. Admins: `snipe off`.",
@@ -465,7 +491,7 @@ CATALOG: list[Category] = [
         },
         sections=[("Away", ["afk", "catchup"]), ("Celebrate", ["birthday", "wrapped"]),
                   ("Memories", ["timemachine", "quotebook", "lore"]),
-                  ("Read the room", ["vibe", "beef", "racist", "snipe"]),
+                  ("Read the room", ["vibe", "beef", "racist", "snipe", "editsnipe", "reactionsnipe"]),
                   ("Handy", ["remind", "reminders"])],
     ),
     Category(
@@ -569,11 +595,12 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
         ("Channels", ["purge", "slowmode", "lock", "unlock"]),
         ("Restrictions", ["restrict", "unrestrict", "restrictions", "modlog"]),
         ("Contamination", ["contaminate", "decontaminate", "contaminated"]),
-        ("Roles", ["temprole"])]),
+        ("Roles", ["temprole"]),
+        ("Logs", ["logs"])]),
     "automod": ("Automod", "Rules enforced on every message. Mods are never caught.", []),
     "security": ("Security", "Anti-nuke and anti-raid. Off until you turn it on.", []),
     "setup": ("Setup", "Verification, welcomes and what SYKE reads.", [
-        ("Members", ["verify", "welcome", "awards", "autorole", "boosts"]),
+        ("Members", ["verify", "welcome", "awards", "autorole", "boosts", "vanityrole"]),
         ("Reading", ["track", "trackall", "untrack", "channels", "rescan", "collect"]),
         ("Server", ["prefix", "timezone", "dashboard", "demo", "sample"])]),
     "meta": ("About", "SYKE itself, and your data.", [
@@ -632,7 +659,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",

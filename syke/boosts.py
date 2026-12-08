@@ -26,6 +26,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .moderation import BRAND, DANGER, OK, WARN, bot_lacks, embed, moderator
+from .embedscript import build_vars, is_script, render as render_script
 from .welcome import fill, parse_colour
 
 log = logging.getLogger("syke.boosts")
@@ -83,6 +84,15 @@ class Boosts(commands.Cog, name="Boosts"):
                            inline=False)
         return card
 
+    def thank_message(self, member, cfg: dict, channel=None):
+        """(content, embed, view): an embed script if the message is one, else SYKE's boost card."""
+        if is_script(cfg.get("message")):
+            g = member.guild
+            out = render_script(cfg["message"], build_vars(member, g, channel, extra={
+                "boosts": g.premium_subscription_count or 0, "level": g.premium_tier or 0}))
+            return out.content, out.embed, out.view
+        return member.mention, self.thank_card(member, cfg), None
+
     async def thank(self, member) -> bool:
         cfg = self._cfg(member.guild.id)
         channel = member.guild.get_channel(cfg.get("channel") or 0)
@@ -91,8 +101,9 @@ class Boosts(commands.Cog, name="Boosts"):
         perms = channel.permissions_for(member.guild.me)
         if not (perms.send_messages and perms.embed_links):
             return False
+        content, card, view = self.thank_message(member, cfg, channel)
         try:
-            await channel.send(content=member.mention, embed=self.thank_card(member, cfg),
+            await channel.send(content=content, embed=card, view=view,
                                allowed_mentions=discord.AllowedMentions(users=[member], everyone=False, roles=False))
         except discord.HTTPException:
             return False
@@ -293,8 +304,8 @@ class Boosts(commands.Cog, name="Boosts"):
 
     @boosts.command(name="test", aliases=["preview"], help="Preview the thank-you here")
     async def bs_test(self, ctx: commands.Context) -> None:
-        await ctx.send(embed=self.thank_card(ctx.author, self._cfg(ctx.guild.id)),
-                       allowed_mentions=discord.AllowedMentions.none())
+        content, card, view = self.thank_message(ctx.author, self._cfg(ctx.guild.id), ctx.channel)
+        await ctx.send(content=content, embed=card, view=view, allowed_mentions=discord.AllowedMentions.none())
 
     @boosts.command(name="off", aliases=["disable"], help="Stop thanking boosters")
     async def bs_off(self, ctx: commands.Context) -> None:

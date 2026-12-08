@@ -138,3 +138,12 @@ async def test_role_removed_when_booster_leaves():
     st.update_config(1, "boosts", custom={"7": 950})
     await cog.on_member_remove(_member(g))
     assert r.deleted
+
+
+async def test_embed_script_thank_you():
+    cog, st, g, replies, reply = _setup()
+    st.update_config(1, "boosts", channel=50,
+                     message="{embed}$v{title: 💎 {user.display_name} boosted!}$v{description: {boosts} boosts, level {level}}")
+    await cog.on_member_update(_member(g, boosting=False), _member(g))
+    content, card = g.chan.sent[-1]
+    assert content is None and card.title == "💎 Ada boosted!" and card.description == "7 boosts, level 2"

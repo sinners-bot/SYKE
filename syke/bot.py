@@ -35,6 +35,11 @@ from .autorole import AutoRole
 from .snipe import Snipe
 from .serverbackup import ServerBackup
 from .boosts import Boosts
+from .embedscript import EmbedTools
+from .autoresponse import AutoResponse
+from .messagelogs import MessageLogs
+from .lastfm import LastFM
+from .vanityrole import VanityRole
 from .lexicon import CHAT_FILLER, STOPWORDS
 from .lexicon import CHAT_SLANG as CHAT_SLANG_WORDS
 from .isolation import Isolation
@@ -396,7 +401,8 @@ class SykeContext(commands.Context):
 
 
 class Syke(commands.Bot):
-    def __init__(self, settings: Settings, *, track_members: bool = True) -> None:
+    def __init__(self, settings: Settings, *, track_members: bool = True,
+                 track_presences: bool | None = None) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
         # Join events, so !inviter can see who used an invite. Chunking every member
@@ -404,6 +410,9 @@ class Syke(commands.Bot):
         # Discord closes the whole connection if this is requested but not enabled
         # in the Developer Portal, so startup can turn it off and keep commands working.
         intents.members = track_members
+        # Presence (custom statuses) is only for vanity roles and is opt-in: SYKE_PRESENCES=1 after turning on
+        # Presence Intent in the Developer Portal. launch() falls back without it if Discord refuses.
+        intents.presences = settings.track_presences if track_presences is None else track_presences
         super().__init__(
             command_prefix=resolve_prefix,
             intents=intents,
@@ -509,7 +518,8 @@ class Syke(commands.Bot):
         await self.add_cog(BotProfile(self))
         await self.add_cog(MemberLog(self))
         await self.add_cog(AutoChannels(self))
-        for cog in (TempRoles, Reminders, AutoRole, Snipe, ServerBackup, Boosts):
+        for cog in (TempRoles, Reminders, AutoRole, Snipe, ServerBackup, Boosts, EmbedTools, AutoResponse,
+                    MessageLogs, LastFM, VanityRole):
             await self.add_cog(cog(self))        # persistent voice-control buttons survive restarts
         log.info("Owners pass the permission checks of %d commands", bypass_checks(self))
         if self.settings.web_enabled:
@@ -3524,15 +3534,23 @@ def launch(settings: Settings) -> None:
     but not enabled. That takes every command down with it. Message Content stays on,
     because prefix commands can't be read without it.
     """
-    try:
-        Syke(settings).run(settings.discord_token, log_handler=None)
-    except discord.PrivilegedIntentsRequired:
-        log.error(
-            "Discord rejected the Server Members intent. Starting without it so commands "
-            "still work. Enable Server Members Intent in the Developer Portal for !inviter "
-            "to record new joins."
-        )
-        Syke(settings, track_members=False).run(settings.discord_token, log_handler=None)
+    attempts: list[tuple[dict, str]] = [({}, "")]
+    if settings.track_presences:
+        attempts.append(({"track_presences": False},
+                         "Discord rejected the Presence intent. Starting without it so everything else works. "
+                         "Enable Presence Intent in the Developer Portal (Bot tab) for vanity roles, or unset "
+                         "SYKE_PRESENCES."))
+    attempts.append(({"track_presences": False, "track_members": False},
+                     "Discord rejected the Server Members intent. Starting without it so commands still work. "
+                     "Enable Server Members Intent in the Developer Portal for !inviter to record new joins."))
+    for i, (kwargs, _) in enumerate(attempts):
+        try:
+            Syke(settings, **kwargs).run(settings.discord_token, log_handler=None)
+            return
+        except discord.PrivilegedIntentsRequired:
+            if i + 1 >= len(attempts):
+                raise
+            log.error(attempts[i + 1][1])
 
 
 def main() -> None:

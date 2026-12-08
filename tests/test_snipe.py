@@ -101,3 +101,45 @@ async def test_server_toggle():
     assert cog.recent(10) == []
     await cog.snipe.callback(cog, ctx)
     assert "off here" in replies[-1].title
+
+
+# --- editsnipe / reactionsnipe ---
+
+def _edited(guild, before="teh", after="the", author_id=7, bot=False):
+    author = types.SimpleNamespace(id=author_id, bot=bot, name="ada", display_name="Ada",
+                                   display_avatar=types.SimpleNamespace(url="https://cdn/a.png"))
+    chan = types.SimpleNamespace(id=10)
+    b = types.SimpleNamespace(content=before)
+    a = types.SimpleNamespace(content=after, guild=guild, author=author, channel=chan, webhook_id=None,
+                              jump_url="https://discord.com/channels/1/10/5")
+    return b, a
+
+
+async def test_editsnipe():
+    cog, st, g, ctx, replies = _setup()
+    await cog.on_message_edit(*_edited(g, "same", "same"))          # no text change: ignored
+    await cog.on_message_edit(*_edited(g, "i hate mondays", "i love mondays"))
+    await cog.editsnipe.callback(cog, ctx)
+    card = replies[-1]
+    assert [f.value for f in card.fields[:2]] == ["i hate mondays", "i love mondays"]
+    st.set_optout(1, 8, True)
+    await cog.on_message_edit(*_edited(g, "x", "y", author_id=8))
+    await cog.on_message_edit(*_edited(g, "x", "y", bot=True))
+    assert len(cog.recent_edits(10)) == 1
+
+
+async def test_reactionsnipe():
+    cog, st, g, ctx, replies = _setup()
+    user = types.SimpleNamespace(id=7, bot=False, name="ada", display_name="Ada",
+                                 display_avatar=types.SimpleNamespace(url="https://cdn/a.png"))
+    g.get_member = lambda uid: user if uid == 7 else None
+    cog.bot.get_guild = lambda gid: g
+    cog.bot.get_user = lambda uid: None
+    await cog.on_raw_reaction_remove(types.SimpleNamespace(guild_id=1, channel_id=10, message_id=5, user_id=7,
+                                                           emoji="😂"))
+    await cog.on_raw_reaction_remove(types.SimpleNamespace(guild_id=1, channel_id=10, message_id=5, user_id=404,
+                                                           emoji="😂"))                    # unknown user: skipped
+    await cog.reactionsnipe.callback(cog, ctx)
+    assert "took back 😂" in replies[-1].description
+    await cog.sn_clear.callback(cog, ctx)
+    assert cog.recent_reactions(10) == []

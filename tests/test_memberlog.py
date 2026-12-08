@@ -35,8 +35,9 @@ class Channel:
     def permissions_for(self, who):
         return self._perms
 
-    async def send(self, embed=None, **kw):
+    async def send(self, embed=None, content=None, **kw):
         self.sent.append(embed)
+        self.contents = getattr(self, "contents", []) + [content]
 
 
 class Role:
@@ -180,3 +181,18 @@ async def test_setting_a_channel_checks_permissions():
     await cog._set_channel(ctx, ("join_channel", "leave_channel"), ok, "Join & leave")
     assert st.get_config(1, memberlog.KEY) == {"join_channel": 51, "leave_channel": 51}
     assert "View Audit Log" in replies[-1].description          # tip, since SYKE can't read it here
+
+
+async def test_embed_script_join_and_leave_lines():
+    cog, st = _cog()
+    ch = Channel()
+    g = Guild(ch)
+    st.update_config(1, memberlog.KEY, join_channel=50, leave_channel=50,
+                     join_text="{embed}$v{title: Welcome {user.display_name}}$v{description: invited by {inviter}, "
+                               "account {age} old}$v{content: hi {user.mention}}",
+                     leave_text="{embed}$v{description: {user.name} left after {stayed}}")
+    await cog.on_member_join(_member(g, created_days=10))
+    await cog.on_member_remove(_member(g, joined_days=3))
+    join, leave = ch.sent[-2], ch.sent[-1]
+    assert join.title == "Welcome Ada" and join.description == "invited by someone, account 1 week old"
+    assert leave.description == "ada left after 3 days"

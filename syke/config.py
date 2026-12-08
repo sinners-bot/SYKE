@@ -32,6 +32,8 @@ class Settings:
     anthropic_chat_model: str = ""   # same for Anthropic
     yap_cooldown: int = 75
     ai_daily_usd: float = 5.0        # estimated daily OpenAI/Anthropic spend cap; 0 = no cap
+    lastfm_api_key: str = ""         # free key from last.fm/api — turns on the fm commands
+    track_presences: bool = False    # Presence intent (vanity roles); needs it enabled in the Developer Portal
     deep_scan_limit: int = 20000
     manage_install: bool = True
     # Owner web dashboard (off unless a client id, secret and session secret are all set).
@@ -97,6 +99,8 @@ def load_settings() -> Settings:
         yap_chance=min(max(_float("SYKE_YAP_CHANCE", 0.2), 0.0), 1.0),
         yap_cooldown=_int("SYKE_YAP_COOLDOWN", 75),
         ai_daily_usd=max(_float("SYKE_AI_DAILY_USD", 5.0), 0.0),
+        lastfm_api_key=os.getenv("LASTFM_API_KEY", "").strip(),
+        track_presences=os.getenv("SYKE_PRESENCES", "").strip().lower() in ("1", "true", "yes", "on"),
         deep_scan_limit=_int("SYKE_DEEP_SCAN_LIMIT", 20000),
         manage_install=os.getenv("SYKE_MANAGE_INSTALL", "1").strip().lower() not in {"0", "false", "no", "off"},
         web_enabled=web_enabled,

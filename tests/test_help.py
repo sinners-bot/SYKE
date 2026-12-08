@@ -57,6 +57,11 @@ from syke.autorole import AutoRole
 from syke.snipe import Snipe
 from syke.serverbackup import ServerBackup
 from syke.boosts import Boosts
+from syke.embedscript import EmbedTools
+from syke.autoresponse import AutoResponse
+from syke.messagelogs import MessageLogs
+from syke.lastfm import LastFM
+from syke.vanityrole import VanityRole
 from test_commands import run
 
 
@@ -69,7 +74,7 @@ def bot(tmp_path):
     for cog in (SykeCommands(b), Moderation(b), AutoMod(b), Security(b), TextFun(b), Community(b),
                 Economy(b), StripWorld(b), StripSlash(b), StripFeed(b), Love(b), DashboardCog(b),
                 Tickets(b), Quotes(b), Starboard(b), Notices(b), RoleMenus(b), Music(b),
-                Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b)):
+                Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b), EmbedTools(b), AutoResponse(b), MessageLogs(b), LastFM(b), VanityRole(b)):
         run(b.add_cog(cog))
         names.append(cog.qualified_name)
     yield b

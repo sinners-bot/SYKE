@@ -448,6 +448,16 @@ CREATE TABLE IF NOT EXISTS server_backups (
     data       TEXT NOT NULL                    -- JSON snapshot
 );
 CREATE INDEX IF NOT EXISTS server_backups_guild ON server_backups (guild_id, created);
+CREATE TABLE IF NOT EXISTS lastfm_users (
+    user_id    INTEGER PRIMARY KEY,
+    username   TEXT NOT NULL,
+    linked     REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lastfm_guild_members (
+    guild_id   INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, user_id)
+);
 """
 
 
@@ -624,6 +634,27 @@ class Storage:
         self._write("DELETE FROM server_backups WHERE guild_id = ? AND kind = ? AND id NOT IN ("
                     "SELECT id FROM server_backups WHERE guild_id = ? AND kind = ? ORDER BY created DESC LIMIT ?)",
                     (guild_id, kind, guild_id, kind, keep))
+
+    # Last.fm
+
+    def set_lastfm(self, user_id: int, username: str | None, now: float = 0.0) -> None:
+        if username is None:
+            self._write("DELETE FROM lastfm_users WHERE user_id = ?", (user_id,))
+            self._write("DELETE FROM lastfm_guild_members WHERE user_id = ?", (user_id,))
+        else:
+            self._write("INSERT OR REPLACE INTO lastfm_users VALUES (?, ?, ?)", (user_id, username, now))
+
+    def lastfm_user(self, user_id: int) -> str | None:
+        rows = self._read("SELECT username FROM lastfm_users WHERE user_id = ?", (user_id,))
+        return rows[0][0] if rows else None
+
+    def note_lastfm_member(self, guild_id: int, user_id: int) -> None:
+        self._write("INSERT OR IGNORE INTO lastfm_guild_members VALUES (?, ?)", (guild_id, user_id))
+
+    def lastfm_members(self, guild_id: int) -> list[tuple[int, str]]:
+        """`(user_id, lastfm username)` for linked people who've used fm in this server."""
+        return self._read("SELECT g.user_id, u.username FROM lastfm_guild_members g JOIN lastfm_users u "
+                          "ON u.user_id = g.user_id WHERE g.guild_id = ?", (guild_id,))
 
     def optouts(self, guild_id: int) -> set[int]:
         rows = self._read("SELECT user_id FROM optouts WHERE guild_id = ?", (guild_id,))
