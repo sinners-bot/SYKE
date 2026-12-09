@@ -111,7 +111,7 @@ async def test_custom_role_lifecycle():
     assert g.positions == [[5]]                             # just above the Booster role (4)
     await cog.br_create.callback(cog, ctx, request="Second")
     assert "You have one" in replies[-1].title
-    await cog.br_color.callback(cog, ctx, "#00ff00")
+    await cog.br_color.callback(cog, ctx, colours="#00ff00")
     assert role.edits[-1]["colour"].value == 0x00FF00
     await cog.br_name.callback(cog, ctx, name="Moderator")
     assert "staff role" in replies[-1].description
@@ -202,3 +202,58 @@ async def test_admin_revoke_and_list():
     assert r.deleted and st.get_config(1, "boosts")["custom"] == {}
     cmd = cog.boostrole
     assert "br" in cmd.aliases and "boosterrole" in cmd.aliases
+
+
+async def test_gradient_holographic_and_level_gate():
+    import httpx
+    from syke.boosts import parse_style
+    assert parse_style("#ff0000 #0000ff").describe().startswith("a gradient")
+    assert parse_style("holo").tertiary is not None and parse_style("#zz") is None and parse_style("#a #b #c") is None
+    cog, st, g, replies, reply = _setup()
+    st.update_config(1, "boosts", roles=True)
+    ctx = types.SimpleNamespace(guild=g, author=_member(g), reply=reply)
+    g.features = []
+    await cog.br_create.callback(cog, ctx, request="Sunset #ff6600 #6600ff")
+    role = next(iter(g.roles.values()))
+    assert role.name == "Sunset" and role.colour.value == 0xFF6600 and role.edits == []   # no Level 2: first colour
+    await cog.br_color.callback(cog, ctx, colours="#ff6600 #6600ff")
+    assert "Level 2" in replies[-1].title
+    g.features = ["ENHANCED_ROLE_COLORS", "ROLE_ICONS"]
+    await cog.br_color.callback(cog, ctx, colours="#ff6600, #6600ff")
+    e = role.edits[-1]
+    assert e["colour"].value == 0xFF6600 and e["secondary_colour"].value == 0x6600FF and e["tertiary_colour"] is None
+    await cog.br_color.callback(cog, ctx, colours="holographic")
+    assert role.edits[-1]["tertiary_colour"] is not None and "holographic" in replies[-1].description
+
+
+async def test_icon_any_emoji():
+    import httpx
+    from syke.boosts import parse_icon
+    assert parse_icon("<a:party:123456789012345678>") == ("custom", 123456789012345678)
+    assert parse_icon("https://cdn.discordapp.com/emojis/123456789012345678.webp") == ("custom", 123456789012345678)
+    assert parse_icon("🔥") == ("unicode", "🔥") and parse_icon("👩‍💻") == ("unicode", "👩‍💻")
+    assert parse_icon("hello") == (None, None)
+    cog, st, g, replies, reply = _setup()
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(200, content=b"PNGDATA") if "123456789012345678" in str(request.url) else httpx.Response(404)
+    cog._transport = httpx.MockTransport(handler)
+    role = Role(970, "Mine")
+    g.roles[970] = role
+    st.update_config(1, "boosts", roles=True, custom={"7": 970})
+    msg = types.SimpleNamespace(attachments=[])
+    ctx = types.SimpleNamespace(guild=g, author=_member(g), reply=reply, message=msg)
+    g.features = []
+    await cog.br_icon.callback(cog, ctx, icon="🔥")
+    assert "Level 2" in replies[-1].title and role.edits == []
+    g.features = ["ROLE_ICONS"]
+    await cog.br_icon.callback(cog, ctx, icon="🔥")
+    assert role.edits[-1]["display_icon"] == "🔥"
+    await cog.br_icon.callback(cog, ctx, icon="<:pepe:123456789012345678>")     # emoji from another server
+    assert role.edits[-1]["display_icon"] == b"PNGDATA" and "emojis/123456789012345678.png" in seen[-1]
+    await cog.br_icon.callback(cog, ctx, icon="999999999999999999")
+    assert "not found" in replies[-1].title
+    await cog.br_icon.callback(cog, ctx, icon="remove")
+    assert role.edits[-1]["display_icon"] is None

@@ -10,7 +10,7 @@ Admins (Manage Server):
 
 Boosters (`boostrole`, `boosterrole` or `br`):
     br create <name> [#hex]     your own role (colour + name only, no permissions)
-    br name <name> · br color #hex · br delete
+    br name <name> · br color #hex [#hex2] | holographic · br icon <any emoji> | remove · br delete
 
 Admins (Manage Server):
     br setup [@role]            turn custom roles on; optionally say which role marks a booster
@@ -31,6 +31,7 @@ import logging
 import re
 
 import discord
+import httpx
 from discord.ext import commands, tasks
 
 from .moderation import BRAND, DANGER, OK, WARN, bot_lacks, embed, moderator
@@ -44,6 +45,10 @@ BOOST_COLOUR = discord.Colour.from_str("#F47FFF")
 DEFAULT_MESSAGE = "{mention} just boosted **{server}** 💎 Thank you! We're on **{boosts}** boosts (level {level})."
 MAX_NAME = 32
 MAX_TEXT = 1500
+MAX_ICON = 256 * 1024
+CUSTOM_EMOJI = re.compile(r"<a?:\w{2,32}:(\d{15,21})>")
+EMOJI_LINK = re.compile(r"(?:https?://)?(?:media\.discordapp\.net|cdn\.discordapp\.com)/emojis/(\d{15,21})")
+HOLOGRAPHIC = (0xA9C9FF, 0xFFBBEC, 0xFFC3A0)       # the only three-colour style Discord accepts
 RESERVED = re.compile(r"\b(admin|administrator|mod|moderator|owner|staff|support|helper|syke|discord|official|"
                       r"system|security|founder|developer|dev)s?\b", re.I)
 
@@ -59,10 +64,60 @@ def name_problem(name: str) -> str | None:
     return None
 
 
+class Style:
+    def __init__(self, primary: int, secondary: int | None = None, tertiary: int | None = None) -> None:
+        self.primary, self.secondary, self.tertiary = primary, secondary, tertiary
+
+    def describe(self) -> str:
+        if self.tertiary is not None:
+            return "**holographic**"
+        if self.secondary is not None:
+            return f"a gradient `#{self.primary:06x}` → `#{self.secondary:06x}`"
+        return f"`#{self.primary:06x}`"
+
+
+def parse_style(text: str) -> Style | None:
+    """`#ff66cc`, `#ff66cc #6633ff` (gradient) or `holographic`."""
+    words = (text or "").replace(",", " ").split()
+    if len(words) == 1 and words[0].lower() in ("holographic", "holo"):
+        return Style(*HOLOGRAPHIC)
+    if not 1 <= len(words) <= 2:
+        return None
+    values = [parse_colour(w) for w in words]
+    if None in values:
+        return None
+    return Style(values[0], values[1] if len(values) == 2 else None)
+
+
+def gradients_allowed(guild) -> bool:
+    return "ENHANCED_ROLE_COLORS" in (getattr(guild, "features", None) or [])
+
+
+async def apply_style(role, style: Style, reason: str) -> None:
+    await role.edit(colour=discord.Colour(style.primary),
+                    secondary_colour=None if style.secondary is None else discord.Colour(style.secondary),
+                    tertiary_colour=None if style.tertiary is None else discord.Colour(style.tertiary), reason=reason)
+
+
+def parse_icon(text: str):
+    """("custom", emoji id) for any custom emoji, its ID or link; ("unicode", "🔥") for a standard emoji."""
+    text = text.strip()
+    for pattern in (CUSTOM_EMOJI, EMOJI_LINK):
+        match = pattern.search(text)
+        if match:
+            return "custom", int(match.group(1))
+    if text.isdigit() and 15 <= len(text) <= 21:
+        return "custom", int(text)
+    if text and len(text) <= 16 and " " not in text and not any(c.isascii() for c in text if c not in "\u200d\ufe0f"):
+        return "unicode", text
+    return None, None
+
+
 class Boosts(commands.Cog, name="Boosts"):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.storage = bot.storage
+        self._transport = None                       # tests swap in an httpx.MockTransport
 
     async def cog_load(self) -> None:
         self._sweep.start()
@@ -203,7 +258,8 @@ class Boosts(commands.Cog, name="Boosts"):
     async def boostrole(self, ctx: commands.Context) -> None:
         p, role, cfg = self._p(ctx), self._own(ctx), self._cfg(ctx.guild.id)
         mine = f"Your role: {role.mention}\n\n" if role else ""
-        body = (f"{mine}`{p}br create <name> #hex` · `{p}br name <name>` · `{p}br color #hex` · `{p}br delete`")
+        body = (f"{mine}`{p}br create <name> #hex` · `{p}br name <name>` · `{p}br color #hex [#hex]` · `{p}br icon 🔥` · "
+                f"`{p}br delete`")
         perms = getattr(ctx.author, "guild_permissions", None)
         if perms is not None and (perms.administrator or perms.manage_guild):
             base = self.base_role(ctx.guild)
@@ -221,8 +277,14 @@ class Boosts(commands.Cog, name="Boosts"):
             await ctx.reply(embed=embed("You have one", f"Edit it with `{self._p(ctx)}br name` / `color`.", WARN))
             return
         words = request.split()
-        colour = parse_colour(words[-1]) if len(words) > 1 else None
-        name = " ".join(words[:-1] if colour is not None else words)
+        hexes = 0
+        while hexes < 2 and len(words) - hexes > 1 and parse_colour(words[-1 - hexes]) is not None:
+            hexes += 1
+        style = parse_style(" ".join(words[len(words) - hexes:])) if hexes else None
+        if style is not None and style.secondary is not None and not gradients_allowed(ctx.guild):
+            style = Style(style.primary)              # no Level 2: keep the first colour
+        colour = style.primary if style else None
+        name = " ".join(words[:len(words) - hexes])
         problem = name_problem(name)
         if problem:
             await ctx.reply(embed=embed("Pick another name", problem, WARN))
@@ -231,6 +293,9 @@ class Boosts(commands.Cog, name="Boosts"):
             role = await ctx.guild.create_role(name=name.strip(), colour=discord.Colour(colour or 0),
                                                permissions=discord.Permissions.none(), hoist=False, mentionable=False,
                                                reason=f"Booster role for {ctx.author}")
+            if style is not None and style.secondary is not None:
+                with contextlib.suppress(discord.HTTPException):
+                    await apply_style(role, style, "Booster role gradient")
             with contextlib.suppress(discord.HTTPException):
                 await ctx.guild.edit_role_positions({role: self._position(ctx.guild)}, reason="Booster role")
             await ctx.author.add_roles(role, reason="Booster role")
@@ -259,21 +324,93 @@ class Boosts(commands.Cog, name="Boosts"):
         await ctx.reply(embed=embed("✅ Renamed", f"Your role is now {role.mention}.", OK),
                         allowed_mentions=discord.AllowedMentions.none())
 
-    @boostrole.command(name="color", aliases=["colour"], help="Recolour your custom role: #hex")
-    async def br_color(self, ctx: commands.Context, colour: str) -> None:
+    @boostrole.command(name="color", aliases=["colour", "colors", "colours", "gradient"],
+                       help="Recolour your role: #hex, or two for a gradient, or holographic")
+    async def br_color(self, ctx: commands.Context, *, colours: str) -> None:
         role = self._own(ctx)
         if role is None or not await self._booster_guard(ctx):
             if role is None:
                 await ctx.reply(embed=embed("No role yet", f"Create one: `{self._p(ctx)}br create <name>`", WARN))
             return
-        value = parse_colour(colour)
-        if value is None:
-            await ctx.reply(embed=embed("Not a colour", "Use a hex code like `#ff66cc`.", WARN))
+        style = parse_style(colours)
+        if style is None:
+            await ctx.reply(embed=embed("Not a colour", "Use a hex code like `#ff66cc`, two for a gradient "
+                                        "(`#ff66cc #6633ff`), or `holographic`.", WARN))
             return
-        with contextlib.suppress(discord.HTTPException):
-            await role.edit(colour=discord.Colour(value), reason=f"Booster role recoloured by {ctx.author}")
-        await ctx.reply(embed=embed("✅ Recoloured", f"{role.mention} is now `#{value:06x}`.", OK),
+        if style.secondary is not None and not gradients_allowed(ctx.guild):
+            await ctx.reply(embed=embed("Gradients need Boost Level 2", "Discord only allows gradient and holographic "
+                                        "role colours in servers with Level 2 boosts. One colour works anywhere.",
+                                        WARN))
+            return
+        try:
+            await apply_style(role, style, f"Booster role recoloured by {ctx.author}")
+        except discord.HTTPException:
+            await ctx.reply(embed=embed("Discord said no", "SYKE couldn't change the colour.", DANGER))
+            return
+        await ctx.reply(embed=embed("✅ Recoloured", f"{role.mention} is now {style.describe()}.", OK),
                         allowed_mentions=discord.AllowedMentions.none())
+
+    @boostrole.command(name="icon", aliases=["emoji", "image"],
+                       help="Your role's icon: any emoji (from any server), an image, or `remove`")
+    async def br_icon(self, ctx: commands.Context, *, icon: str = "") -> None:
+        role = self._own(ctx)
+        if role is None or not await self._booster_guard(ctx):
+            if role is None:
+                await ctx.reply(embed=embed("No role yet", f"Create one: `{self._p(ctx)}br create <name>`", WARN))
+            return
+        if "ROLE_ICONS" not in (getattr(ctx.guild, "features", None) or []):
+            await ctx.reply(embed=embed("Role icons need Boost Level 2", "Discord only shows role icons in servers "
+                                        "with Level 2 boosts.", WARN))
+            return
+        attachments = getattr(getattr(ctx, "message", None), "attachments", None) or []
+        text = icon.strip()
+        if text.lower() in ("remove", "none", "off", "clear", "reset"):
+            value, label = None, "removed"
+        elif attachments:
+            file = attachments[0]
+            if not (file.content_type or "").startswith("image/") or file.size > MAX_ICON:
+                await ctx.reply(embed=embed("Can't use that file", "Send a PNG, JPG or GIF under 256 KB.", WARN))
+                return
+            value, label = await file.read(), "your image"
+        elif not text:
+            await ctx.reply(embed=embed("Pick an icon", f"`{self._p(ctx)}br icon 🔥`, any custom emoji (it doesn't "
+                                        "have to be from this server — paste it, or its ID or link), attach an "
+                                        f"image, or `{self._p(ctx)}br icon remove`.", WARN))
+            return
+        else:
+            kind, data = parse_icon(text)
+            if kind is None:
+                await ctx.reply(embed=embed("Not an emoji", "Use one emoji, a custom emoji, its ID or its link.", WARN))
+                return
+            if kind == "unicode":
+                value, label = data, data
+            else:
+                value = await self.fetch_emoji(data)
+                if value is None:
+                    await ctx.reply(embed=embed("Emoji not found", "Discord has no emoji with that ID.", WARN))
+                    return
+                label = "that emoji"
+        try:
+            await role.edit(display_icon=value, reason=f"Booster role icon by {ctx.author}")
+        except discord.HTTPException:
+            await ctx.reply(embed=embed("Discord said no", "That icon didn't work — try another emoji or a smaller "
+                                        "image.", DANGER))
+            return
+        await ctx.reply(embed=embed("✅ Icon " + ("removed" if value is None else "set"),
+                                    f"{role.mention} " + ("has no icon now." if value is None else f"now shows {label}."),
+                                    OK), allowed_mentions=discord.AllowedMentions.none())
+
+    async def fetch_emoji(self, emoji_id: int) -> bytes | None:
+        """Any custom emoji on Discord, by ID — the bot doesn't need to share a server with it."""
+        url = f"https://cdn.discordapp.com/emojis/{emoji_id}.png?size=128&quality=lossless"
+        try:
+            async with httpx.AsyncClient(timeout=10, transport=self._transport) as client:
+                response = await client.get(url)
+        except httpx.HTTPError:
+            return None
+        if response.status_code != 200 or len(response.content) > MAX_ICON:
+            return None
+        return response.content
 
     @boostrole.command(name="delete", aliases=["remove"], help="Delete your custom role")
     async def br_delete(self, ctx: commands.Context) -> None:
