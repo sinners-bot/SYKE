@@ -338,7 +338,7 @@ CATALOG: list[Category] = [
             "autoreact": "React to every message in a channel, bots included — `autoreact #suggestions 👍 👎`. "
                          "`autoreact off #ch`.",
             "boostrole": "Boosters: your own role (also `br` / `boosterrole`) — `br create <name> #hex`, then "
-                         "`br name`, `br color #hex` (two hex codes for a gradient, or `holographic`), `br icon <emoji>` (any "
+                         "`br name`, `br color` (hex with or without #, names like `hot pink`, `random`; two for a gradient, or `holographic`), `br icon <emoji>` (any "
                          "emoji, even from other servers, or an attached image), `br delete`. Admins: `br setup [@role]` turns it on, "
                          "`br baserole @role` picks which role counts as booster (default: Server Booster), "
                          "`br list`, `br revoke @member`, `br off`.",

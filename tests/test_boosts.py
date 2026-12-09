@@ -257,3 +257,14 @@ async def test_icon_any_emoji():
     assert "not found" in replies[-1].title
     await cog.br_icon.callback(cog, ctx, icon="remove")
     assert role.edits[-1]["display_icon"] is None
+
+
+def test_colour_words():
+    from syke.boosts import create_colour_word, parse_style
+    assert parse_style("ff66cc").primary == 0xFF66CC and parse_style("#f6c").primary == 0xFF66CC
+    assert parse_style("hot pink").primary == 0xFF69B4 and parse_style("Light Sea Green").primary == 0x20B2AA
+    s = parse_style("red to blue")
+    assert (s.primary, s.secondary) == (0xFF0000, 0x0000FF)
+    assert parse_style("random").secondary is None and parse_style("random random").secondary is not None
+    assert parse_style("banana") is None and parse_style("red blue green") is None
+    assert create_colour_word("ff66cc") and create_colour_word("#abc") and not create_colour_word("bad")

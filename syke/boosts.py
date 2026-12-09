@@ -36,7 +36,8 @@ from discord.ext import commands, tasks
 
 from .moderation import BRAND, DANGER, OK, WARN, bot_lacks, embed, moderator
 from .embedscript import build_vars, is_script, render as render_script
-from .welcome import fill, parse_colour
+from .colours import colour_list
+from .welcome import fill
 
 log = logging.getLogger("syke.boosts")
 
@@ -77,16 +78,18 @@ class Style:
 
 
 def parse_style(text: str) -> Style | None:
-    """`#ff66cc`, `#ff66cc #6633ff` (gradient) or `holographic`."""
-    words = (text or "").replace(",", " ").split()
-    if len(words) == 1 and words[0].lower() in ("holographic", "holo"):
+    """One colour or two (a gradient) — hex with or without #, colour names, `random` — or `holographic`."""
+    if (text or "").strip().lower() in ("holographic", "holo", "hologram"):
         return Style(*HOLOGRAPHIC)
-    if not 1 <= len(words) <= 2:
-        return None
-    values = [parse_colour(w) for w in words]
-    if None in values:
+    values = colour_list(text, limit=2)
+    if not values:
         return None
     return Style(values[0], values[1] if len(values) == 2 else None)
+
+
+def create_colour_word(word: str) -> bool:
+    """Trailing words of `br create` that are colours: hex codes or `random` (names stay part of the role name)."""
+    return bool(re.fullmatch(r"(?:#|0x)[0-9a-f]{3}(?:[0-9a-f]{3})?|[0-9a-f]{6}|random", word, re.I))
 
 
 def gradients_allowed(guild) -> bool:
@@ -278,7 +281,7 @@ class Boosts(commands.Cog, name="Boosts"):
             return
         words = request.split()
         hexes = 0
-        while hexes < 2 and len(words) - hexes > 1 and parse_colour(words[-1 - hexes]) is not None:
+        while hexes < 2 and len(words) - hexes > 1 and create_colour_word(words[-1 - hexes]):
             hexes += 1
         style = parse_style(" ".join(words[len(words) - hexes:])) if hexes else None
         if style is not None and style.secondary is not None and not gradients_allowed(ctx.guild):
@@ -334,8 +337,8 @@ class Boosts(commands.Cog, name="Boosts"):
             return
         style = parse_style(colours)
         if style is None:
-            await ctx.reply(embed=embed("Not a colour", "Use a hex code like `#ff66cc`, two for a gradient "
-                                        "(`#ff66cc #6633ff`), or `holographic`.", WARN))
+            await ctx.reply(embed=embed("Not a colour", "Try `#ff66cc`, `ff66cc`, a name like `hot pink`, `random`, "
+                                        "two of them for a gradient (`red to purple`), or `holographic`.", WARN))
             return
         if style.secondary is not None and not gradients_allowed(ctx.guild):
             await ctx.reply(embed=embed("Gradients need Boost Level 2", "Discord only allows gradient and holographic "
