@@ -268,3 +268,27 @@ def test_colour_words():
     assert parse_style("random").secondary is None and parse_style("random random").secondary is not None
     assert parse_style("banana") is None and parse_style("red blue green") is None
     assert create_colour_word("ff66cc") and create_colour_word("#abc") and not create_colour_word("bad")
+
+
+async def test_position_above_chosen_role():
+    cog, st, g, replies, reply = _setup()
+    a, b = Role(961, "A", 5), Role(962, "B", 6)
+    mods = Role(40, "Members", 12)
+    g.roles.update({961: a, 962: b, 40: mods})
+    st.update_config(1, "boosts", roles=True, custom={"7": 961, "8": 962})
+    ctx = types.SimpleNamespace(guild=g, author=_admin(g), reply=reply)
+
+    async def convert(self, ctx_, arg):
+        return mods
+    import discord.ext.commands as c
+    orig = c.RoleConverter.convert
+    c.RoleConverter.convert = convert
+    try:
+        await cog.br_position.callback(cog, ctx, target="@Members")
+    finally:
+        c.RoleConverter.convert = orig
+    assert st.get_config(1, "boosts")["above"] == 40 and g.positions[-1] == [13, 14]
+    assert "moved 2" in replies[-1].description
+    assert cog._position(g) == 13                       # new roles land there too
+    await cog.br_position.callback(cog, ctx, target="reset")
+    assert "above" not in st.get_config(1, "boosts") and cog._position(g) == 5

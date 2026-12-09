@@ -341,6 +341,7 @@ CATALOG: list[Category] = [
                          "`br name`, `br color` (hex with or without #, names like `hot pink`, `random`; two for a gradient, or `holographic`), `br icon <emoji>` (any "
                          "emoji, even from other servers, or an attached image), `br delete`. Admins: `br setup [@role]` turns it on, "
                          "`br baserole @role` picks which role counts as booster (default: Server Booster), "
+                         "`br position @role` places every booster role just above that role, "
                          "`br list`, `br revoke @member`, `br off`.",
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
                       "**Open a ticket** button. Members get a private thread with staff; **Claim** and **Close** "

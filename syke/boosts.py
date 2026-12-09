@@ -15,6 +15,7 @@ Boosters (`boostrole`, `boosterrole` or `br`):
 Admins (Manage Server):
     br setup [@role]            turn custom roles on; optionally say which role marks a booster
     br baserole @role|reset     which role counts as "booster" (default: Discord's Server Booster role)
+    br position @role|reset     place every booster role just above this role (default: the base role)
     br list · br revoke @member · br off
 
 Someone qualifies while they boost the server or hold the base role. Custom roles are placed just above the base
@@ -232,8 +233,13 @@ class Boosts(commands.Cog, name="Boosts"):
     async def _ready(self) -> None:
         await self.bot.wait_until_ready()
 
+    def anchor_role(self, guild):
+        """Custom roles sit just above this: the role admins picked with `br position`, else the base role."""
+        rid = self._cfg(guild.id).get("above")
+        return (guild.get_role(rid) if rid else None) or self.base_role(guild)
+
     def _position(self, guild) -> int:
-        anchor = self.base_role(guild)
+        anchor = self.anchor_role(guild)
         top = guild.me.top_role.position
         want = (anchor.position + 1) if anchor is not None else 1
         return max(1, min(want, top - 1))
@@ -266,9 +272,12 @@ class Boosts(commands.Cog, name="Boosts"):
         perms = getattr(ctx.author, "guild_permissions", None)
         if perms is not None and (perms.administrator or perms.manage_guild):
             base = self.base_role(ctx.guild)
+            anchor = self.anchor_role(ctx.guild)
             body += (f"\n\n**Admins**\nCustom roles: **{'on' if cfg.get('roles') else 'off'}** · "
-                     f"base role: {base.mention if base else 'none'} · {len(cfg.get('custom') or {})} made\n"
-                     f"`{p}br setup [@role]` · `{p}br baserole @role` · `{p}br list` · `{p}br revoke @member` · "
+                     f"base role: {base.mention if base else 'none'} · placed above: "
+                     f"{anchor.mention if anchor else 'bottom'} · {len(cfg.get('custom') or {})} made\n"
+                     f"`{p}br setup [@role]` · `{p}br baserole @role` · `{p}br position @role` · `{p}br list` · "
+                     f"`{p}br revoke @member` · "
                      f"`{p}br off`")
         await ctx.reply(embed=embed("💎 Booster role", body, BRAND), allowed_mentions=discord.AllowedMentions.none())
 
@@ -481,6 +490,47 @@ class Boosts(commands.Cog, name="Boosts"):
         await ctx.reply(embed=embed("✅ Base role set", f"Anyone boosting or holding {role.mention} can make a custom "
                                     f"role, placed just above it.{extra}", OK),
                         allowed_mentions=discord.AllowedMentions.none())
+
+    @boostrole.command(name="position", aliases=["above", "hoist", "place", "anchor"],
+                       help="Admins: put every booster role just above @role (or reset)")
+    @moderator("manage_guild")
+    async def br_position(self, ctx: commands.Context, *, target: str) -> None:
+        if target.strip().lower() in ("reset", "default", "clear", "none"):
+            self.storage.update_config(ctx.guild.id, KEY, above=None)
+            role = None
+        else:
+            try:
+                role = await commands.RoleConverter().convert(ctx, target.strip())
+            except commands.BadArgument:
+                await ctx.reply(embed=embed("Role not found", "Mention it, or use its exact name or ID.", WARN))
+                return
+            if role.position >= ctx.guild.me.top_role.position - 1:
+                await ctx.reply(embed=embed("Too high for SYKE", f"SYKE can only place roles below its own highest "
+                                            f"role. Move SYKE's role above {role.mention} first.", WARN),
+                                allowed_mentions=discord.AllowedMentions.none())
+                return
+            self.storage.update_config(ctx.guild.id, KEY, above=role.id)
+        moved = await self.restack(ctx.guild)
+        anchor = self.anchor_role(ctx.guild)
+        where = anchor.mention if anchor else "the bottom of the role list"
+        await ctx.reply(embed=embed("✅ Position set", f"Booster roles now sit just above {where}"
+                                    + (f" — moved {moved} existing role{'s' if moved != 1 else ''}." if moved else "."),
+                                    OK), allowed_mentions=discord.AllowedMentions.none())
+
+    async def restack(self, guild) -> int:
+        """Move every existing custom role to just above the anchor, keeping their order."""
+        roles = [r for r in (guild.get_role(rid) for rid in self._custom(guild.id).values()) if r is not None]
+        if not roles or bot_lacks(guild, "manage_roles"):
+            return 0
+        start = self._position(guild)
+        top = guild.me.top_role.position
+        roles.sort(key=lambda r: r.position)
+        positions = {r: min(start + i, top - 1) for i, r in enumerate(roles)}
+        try:
+            await guild.edit_role_positions(positions, reason="Booster roles moved above the chosen role")
+        except discord.HTTPException:
+            return 0
+        return len(roles)
 
     @boostrole.command(name="list", aliases=["all"], help="Admins: every custom booster role")
     @moderator("manage_guild")
