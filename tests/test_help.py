@@ -63,6 +63,11 @@ from syke.messagelogs import MessageLogs
 from syke.lastfm import LastFM
 from syke.vanityrole import VanityRole
 from syke.learn import Learn
+from syke.tools import Tools
+from syke.permcheck import PermCheck
+from syke.servertools import ServerTools
+from syke.setupwizard import SetupWizardCog
+from syke.botupdates import BotUpdates
 from test_commands import run
 
 
@@ -75,7 +80,7 @@ def bot(tmp_path):
     for cog in (SykeCommands(b), Moderation(b), AutoMod(b), Security(b), TextFun(b), Community(b),
                 Economy(b), StripWorld(b), StripSlash(b), StripFeed(b), Love(b), DashboardCog(b),
                 Tickets(b), Quotes(b), Starboard(b), Notices(b), RoleMenus(b), Music(b),
-                Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b), EmbedTools(b), AutoResponse(b), MessageLogs(b), LastFM(b), VanityRole(b), Learn(b)):
+                Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b), EmbedTools(b), AutoResponse(b), MessageLogs(b), LastFM(b), VanityRole(b), Learn(b), Tools(b), PermCheck(b), ServerTools(b), SetupWizardCog(b), BotUpdates(b)):
         run(b.add_cog(cog))
         names.append(cog.qualified_name)
     yield b

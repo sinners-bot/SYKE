@@ -5,6 +5,7 @@ seconds after people stop talking, SYKE deletes its old copy and posts it again 
 
 Announcements: `announce add #channel <when> | <message>` posts a message later, once or on
 repeat (hourly, daily, weekly, monthly). Times are in the server's timezone (`timezone`).
+The message can be an embed script (`{embed}$v{title: …}`) for a rich card.
 With the slash command a form pops up for the message, so it can span several lines.
 A background loop checks every 20 seconds, so they survive restarts.
 """
@@ -25,6 +26,7 @@ from discord.ext import commands, tasks
 
 from .owners import is_owner
 from .moderation import BRAND, OK, WARN, embed, moderator, problem
+from .embedscript import build_vars, is_script, render as render_script
 
 log = logging.getLogger("syke.notices")
 
@@ -321,8 +323,12 @@ class Notices(commands.Cog):
         if channel is None:
             return False
         mentions = discord.AllowedMentions(everyone=bool(item.get("everyone")), roles=True, users=True)
+        content, card, view = item["text"], None, None
+        if is_script(item["text"]):                         # embed scripts make it a rich card
+            out = render_script(item["text"], build_vars(guild=guild, channel=channel))
+            content, card, view = out.content, out.embed, out.view
         try:
-            await channel.send(item["text"], allowed_mentions=mentions)
+            await channel.send(content=content, embed=card, view=view, allowed_mentions=mentions)
         except discord.HTTPException:
             log.warning("Announcement failed in %s", guild.id, exc_info=True)
             return False

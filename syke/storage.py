@@ -457,7 +457,15 @@ CREATE TABLE IF NOT EXISTS lastfm_guild_members (
     guild_id   INTEGER NOT NULL,
     user_id    INTEGER NOT NULL,
     PRIMARY KEY (guild_id, user_id)
-);CREATE TABLE IF NOT EXISTS trivia_scores (
+);CREATE TABLE IF NOT EXISTS bot_updates (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created    REAL NOT NULL,
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    author_id  INTEGER NOT NULL DEFAULT 0,
+    sent_to    INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS trivia_scores (
     guild_id   INTEGER NOT NULL,
     user_id    INTEGER NOT NULL,
     points     INTEGER NOT NULL DEFAULT 0,
@@ -641,6 +649,20 @@ class Storage:
         self._write("DELETE FROM server_backups WHERE guild_id = ? AND kind = ? AND id NOT IN ("
                     "SELECT id FROM server_backups WHERE guild_id = ? AND kind = ? ORDER BY created DESC LIMIT ?)",
                     (guild_id, kind, guild_id, kind, keep))
+
+    # Bot update announcements
+
+    def add_bot_update(self, created: float, title: str, body: str, author_id: int) -> int:
+        return self._insert("INSERT INTO bot_updates (created, title, body, author_id) VALUES (?, ?, ?, ?)",
+                            (created, title, body, author_id))
+
+    def mark_bot_update_sent(self, update_id: int, count: int) -> None:
+        self._write("UPDATE bot_updates SET sent_to = ? WHERE id = ?", (count, update_id))
+
+    def bot_updates(self, limit: int = 10) -> list[tuple]:
+        """`(id, created, title, body, sent_to)` newest first."""
+        return self._read("SELECT id, created, title, body, sent_to FROM bot_updates ORDER BY created DESC, id DESC "
+                          "LIMIT ?", (limit,))
 
     # Trivia
 

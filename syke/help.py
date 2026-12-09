@@ -179,8 +179,11 @@ CATALOG: list[Category] = [
     Category(
         "security", "🚨", "Server Security", ADMIN,
         "Heavy-duty protection against nukes and raids. Off by default — turn on what you need.",
-        ["antinuke", "antiraid", "raidmode", "serverbackup"],
+        ["antinuke", "antiraid", "raidmode", "serverbackup", "permcheck"],
         {
+            "permcheck": "A read-only report card of risky permissions and settings — @everyone powers, bots "
+                         "with Administrator, crowded admin roles, risky channel overrides, 2FA, verification "
+                         "level, and what SYKE itself is missing. Graded A–F; changes nothing.",
             "serverbackup": "Snapshots of roles, channels and permissions — `serverbackup create`, or `auto on` "
                             "for a daily one (last 7 kept). If the server is nuked, the **server owner** runs "
                             "`serverbackup restore <id>`: after a preview it recreates missing roles, categories "
@@ -201,8 +204,15 @@ CATALOG: list[Category] = [
         "setup", "⚙️", "Setup & Settings", ADMIN,
         "Configure SYKE for your server: verification, welcomes, awards and what it reads.",
         ["verify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
-         "rescan", "collect", "dashboard", "demo", "sample", "autorole", "boosts", "vanityrole"],
+         "rescan", "collect", "dashboard", "demo", "sample", "autorole", "boosts", "vanityrole", "setupwizard", "bumpreminder", "counter"],
         {
+            "setupwizard": "Guided setup with buttons — staff logs, join/leave announcements, auto-role and "
+                           "protection (anti-nuke, anti-raid, anti-spam, invite blocking, daily backups). Nothing "
+                           "changes until you press Apply.",
+            "bumpreminder": "DISBOARD bump reminders — `bumpreminder on @Bumpers #bump`. SYKE thanks whoever bumps "
+                            "and pings the role two hours later. `bumpreminder top`, `bumpreminder off`.",
+            "counter": "Channel names with a live count — `counter add members`, `counter add boosts 💎 {count} "
+                       "boosts`. Also humans, bots, channels, roles. Updates every 10 minutes. `counter remove #ch`.",
             "vanityrole": "A role for members with the server's link in their custom status — `vanityrole set "
                           "/yourserver @Supporter`, optional thank-you with `vanityrole channel #ch`. Needs Presence "
                           "Intent on in the Developer Portal plus `SYKE_PRESENCES=1`.",
@@ -227,7 +237,7 @@ CATALOG: list[Category] = [
                        "that date, and `collect all` reads everything, with a live progress message. "
                        "`collect #channel since 1y` for one channel.",
         },
-        access_of={"autorole": MODERATOR},
+        access_of={"autorole": MODERATOR, "counter": MODERATOR},
     ),
     Category(
         "economy", "💸", "The Strip", EVERYONE,
@@ -449,7 +459,7 @@ CATALOG: list[Category] = [
     Category(
         "learn", "📚", "Learn", EVERYONE,
         "Facts, trivia, definitions, Wikipedia, history, word of the day, a calculator, and channels that post them.",
-        ["fact", "trivia", "define", "wiki", "todayinhistory", "wotd", "calc", "learn"],
+        ["fact", "trivia", "define", "wiki", "todayinhistory", "wotd", "calc", "learn", "convert", "weather", "translate"],
         {
             "fact": "A random fact — `fact`. Learning channels never repeat one in the same server for a long while.",
             "trivia": "Multiple choice with buttons — `trivia`, or pick a topic and difficulty: `trivia science hard`. "
@@ -460,12 +470,19 @@ CATALOG: list[Category] = [
             "todayinhistory": "Events from today's date in history, from Wikipedia — `todayinhistory`.",
             "wotd": "Today's word of the day, with its meaning — `wotd`.",
             "calc": "A safe calculator — `calc 2^10`, `calc 15% of 80`, `calc sqrt(2) * pi`, `calc sin(pi/2)`.",
+            "convert": "Unit converter — `convert 5 km to miles`, `convert 100 F to C`, `convert 3 cups to ml`, "
+                       "`convert 1 GB to MB`, `convert 90 km/h to mph`. Length, mass, volume, speed, area, data, "
+                       "time and temperature.",
+            "weather": "Weather now and for 3 days — `weather Vienna`. °C and °F, from Open-Meteo.",
+            "translate": "Translate — `translate es hello`, `translate japanese good morning`, `translate de>en "
+                         "Guten Morgen`, or reply to a message with `translate en`. Free service with a daily limit.",
             "learn": "Mods: channels that post on a schedule — `learn facts #ch 6h`, `learn trivia #ch 12h`, "
                      "`learn word #ch`, `learn history #ch`. `learn test <kind>` posts one now, `learn off <kind>` "
                      "stops it, `learn` shows the settings.",
         },
         sections=[("Ask SYKE", ["fact", "define", "wiki", "todayinhistory", "wotd", "calc"]),
                   ("Play", ["trivia"]),
+                  ("Tools", ["convert", "weather", "translate"]),
                   ("Learning channels", ["learn"])],
         access_of={"learn": MODERATOR},
     ),
@@ -579,9 +596,14 @@ CATALOG: list[Category] = [
     Category(
         "meta", "ℹ️", "About & Account", EVERYONE,
         "Info about SYKE, adding it elsewhere, and controlling your own data.",
-        ["help", "about", "invite", "inviter", "showcase", "diagnose", "scanme", "optout", "optin", "servers", "memory", "blacklist", "aicost"],
+        ["help", "about", "invite", "inviter", "showcase", "diagnose", "scanme", "optout", "optin", "servers", "memory", "blacklist", "aicost", "changelog", "updates", "botupdate"],
         {
             "help": "This menu. `help <command>` explains any single command in detail.",
+            "changelog": "What's new in SYKE — `changelog`, or `changelog 3` for the last three updates.",
+            "updates": "Admins: how this server hears about SYKE updates — `updates channel #ch`, `updates dm` "
+                       "(DM the owner, the default) or `updates off`.",
+            "botupdate": "SYKE owners only — `botupdate send <title> | <what changed>` previews it, shows who'll "
+                         "get it, and sends on confirm. Owners of several servers get one DM.",
             "showcase": "A guided tour of every feature, with examples.",
             "scanme": "Digs up your older messages so they count toward your profile.",
             "optout": "Stops SYKE reading or judging your messages here and deletes what it has. `optin` re-enables it.",
@@ -623,17 +645,18 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
     "automod": ("Automod", "Rules enforced on every message. Mods are never caught.", []),
     "security": ("Security", "Anti-nuke and anti-raid. Off until you turn it on.", []),
     "setup": ("Setup", "Verification, welcomes and what SYKE reads.", [
+        ("Quick start", ["setupwizard"]),
         ("Members", ["verify", "welcome", "awards", "autorole", "boosts", "vanityrole"]),
         ("Reading", ["track", "trackall", "untrack", "channels", "rescan", "collect"]),
-        ("Server", ["prefix", "timezone", "dashboard", "demo", "sample"])]),
+        ("Server", ["prefix", "timezone", "dashboard", "demo", "sample", "bumpreminder", "counter"])]),
     "meta": ("About", "SYKE itself, and your data.", [
-        ("SYKE", ["help", "about", "invite", "showcase", "diagnose", "inviter"]),
+        ("SYKE", ["help", "about", "invite", "showcase", "diagnose", "inviter", "changelog", "updates"]),
         ("Your data", ["scanme", "optout", "optin"]),
-        ("Owners", ["servers", "memory", "blacklist", "aicost"])]),
+        ("Owners", ["servers", "memory", "blacklist", "aicost", "botupdate"])]),
 }
 # Sections rendered as a single line of command names (they all work the same way).
 INLINE_SECTIONS = {"Text effects"}
-ACCESS_OF = {"afflict": MODERATOR, "puppet": MODERATOR, "cure": MODERATOR, "afflicted": MODERATOR, "yap": ADMIN, "servers": OWNER, "memory": OWNER, "blacklist": OWNER, "aicost": OWNER,
+ACCESS_OF = {"afflict": MODERATOR, "puppet": MODERATOR, "cure": MODERATOR, "afflicted": MODERATOR, "yap": ADMIN, "servers": OWNER, "memory": OWNER, "blacklist": OWNER, "aicost": OWNER, "botupdate": OWNER, "updates": ADMIN,
              "verify": EVERYONE}
 
 BRIEF = {
@@ -682,7 +705,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Guided setup", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",
