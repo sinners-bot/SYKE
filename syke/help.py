@@ -337,8 +337,10 @@ CATALOG: list[Category] = [
                                "`list`, `remove <trigger>`.",
             "autoreact": "React to every message in a channel, bots included — `autoreact #suggestions 👍 👎`. "
                          "`autoreact off #ch`.",
-            "boostrole": "Boosters: your own role — `boostrole create <name> #hex`, then `boostrole name` / "
-                         "`boostrole color` / `boostrole delete`. Needs the admins to run `boosts roles on`.",
+            "boostrole": "Boosters: your own role (also `br` / `boosterrole`) — `br create <name> #hex`, then "
+                         "`br name` / `br color` / `br delete`. Admins: `br setup [@role]` turns it on, "
+                         "`br baserole @role` picks which role counts as booster (default: Server Booster), "
+                         "`br list`, `br revoke @member`, `br off`.",
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
                       "**Open a ticket** button. Members get a private thread with staff; **Claim** and **Close** "
                       "buttons inside. Closing saves an HTML transcript to the log channel and DMs it to the member. "

@@ -147,3 +147,58 @@ async def test_embed_script_thank_you():
     await cog.on_member_update(_member(g, boosting=False), _member(g))
     content, card = g.chan.sent[-1]
     assert content is None and card.title == "💎 Ada boosted!" and card.description == "7 boosts, level 2"
+
+
+def _admin(g, uid=1, roles=()):
+    m = _member(g, uid, boosting=False)
+    m.roles = list(roles)
+    m.guild_permissions = types.SimpleNamespace(administrator=False, manage_guild=True)
+    return m
+
+
+async def test_admin_setup_with_custom_base_role():
+    cog, st, g, replies, reply = _setup()
+    vip = Role(30, "VIP", 8)
+    g.roles[30] = vip
+    ctx = types.SimpleNamespace(guild=g, author=_admin(g), reply=reply)
+    await cog.br_setup.callback(cog, ctx, vip)
+    cfg = st.get_config(1, "boosts")
+    assert cfg["roles"] is True and cfg["base"] == 30 and "VIP" not in replies[-1].title
+    # a non-booster holding the base role qualifies; their role goes above it
+    holder = _member(g, uid=8, boosting=False)
+    holder.roles = [vip]
+    await cog.br_create.callback(cog, types.SimpleNamespace(guild=g, author=holder, reply=reply), request="Gold #ffd700")
+    assert g.positions[-1] == [9] and st.get_config(1, "boosts")["custom"]
+    # losing the base role (and not boosting) deletes the custom role
+    after = _member(g, uid=8, boosting=False)
+    after.roles = []
+    await cog.on_member_update(holder, after)
+    assert st.get_config(1, "boosts")["custom"] == {}
+
+
+async def test_base_role_rules_and_reset():
+    cog, st, g, replies, reply = _setup()
+    ctx = types.SimpleNamespace(guild=g, author=_admin(g), reply=reply)
+    everyone, high = Role(1, "@everyone", 0), Role(31, "Top", 25)
+    await cog.br_setup.callback(cog, ctx, everyone)
+    assert "Pick another" in replies[-1].title and not st.get_config(1, "boosts")
+    await cog.br_setup.callback(cog, ctx, high)
+    assert "above SYKE" in replies[-1].description
+    st.update_config(1, "boosts", base=31)
+    await cog.br_base.callback(cog, ctx, target="reset")
+    assert "base" not in st.get_config(1, "boosts")
+    assert cog.base_role(g) is g.premium_subscriber_role
+
+
+async def test_admin_revoke_and_list():
+    cog, st, g, replies, reply = _setup()
+    r = Role(960, "Pink")
+    g.roles[960] = r
+    st.update_config(1, "boosts", custom={"7": 960})
+    ctx = types.SimpleNamespace(guild=g, author=_admin(g), reply=reply)
+    await cog.br_list.callback(cog, ctx)
+    assert "<@7>" in replies[-1].description
+    await cog.br_remove.callback(cog, ctx, _member(g))
+    assert r.deleted and st.get_config(1, "boosts")["custom"] == {}
+    cmd = cog.boostrole
+    assert "br" in cmd.aliases and "boosterrole" in cmd.aliases

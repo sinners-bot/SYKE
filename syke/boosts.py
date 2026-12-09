@@ -8,9 +8,17 @@ Admins (Manage Server):
     boosts test                 preview the thank-you here
     boosts off                  stop thanking
 
-Boosters:
-    boostrole create <name> [#hex]   your own role (colour + name only, no permissions)
-    boostrole name <name> · boostrole color #hex · boostrole delete
+Boosters (`boostrole`, `boosterrole` or `br`):
+    br create <name> [#hex]     your own role (colour + name only, no permissions)
+    br name <name> · br color #hex · br delete
+
+Admins (Manage Server):
+    br setup [@role]            turn custom roles on; optionally say which role marks a booster
+    br baserole @role|reset     which role counts as "booster" (default: Discord's Server Booster role)
+    br list · br revoke @member · br off
+
+Someone qualifies while they boost the server or hold the base role. Custom roles are placed just above the base
+role.
 
 Custom roles sit just above the server's Booster role so their colour shows, carry no permissions, refuse names that
 impersonate staff, and are deleted automatically when the boost ends or the person leaves.
@@ -114,8 +122,8 @@ class Boosts(commands.Cog, name="Boosts"):
         was, now = getattr(before, "premium_since", None), getattr(after, "premium_since", None)
         if was is None and now is not None:
             await self.thank(after)
-        elif was is not None and now is None:
-            await self.drop_role(after.guild, after.id, "Boost ended")
+        if str(after.id) in self._custom(after.guild.id) and not self.eligible(after):
+            await self.drop_role(after.guild, after.id, "No longer a booster")
 
     @commands.Cog.listener()
     async def on_member_remove(self, member) -> None:
@@ -123,6 +131,18 @@ class Boosts(commands.Cog, name="Boosts"):
             await self.drop_role(member.guild, member.id, "Booster left the server")
 
     # --- custom roles ---
+
+    def base_role(self, guild):
+        """The role that marks a booster: the one admins picked, else Discord's Server Booster role."""
+        rid = self._cfg(guild.id).get("base")
+        role = guild.get_role(rid) if rid else None
+        return role or getattr(guild, "premium_subscriber_role", None)
+
+    def eligible(self, member) -> bool:
+        if getattr(member, "premium_since", None) is not None:
+            return True
+        rid = self._cfg(member.guild.id).get("base")
+        return bool(rid) and any(r.id == rid for r in getattr(member, "roles", None) or [])
 
     def _custom(self, gid: int) -> dict:
         return dict(self._cfg(gid).get("custom") or {})
@@ -147,15 +167,15 @@ class Boosts(commands.Cog, name="Boosts"):
                 if member is None:
                     with contextlib.suppress(discord.HTTPException):
                         member = await guild.fetch_member(int(uid))
-                if member is None or member.premium_since is None:
-                    await self.drop_role(guild, int(uid), "Boost ended")
+                if member is None or not self.eligible(member):
+                    await self.drop_role(guild, int(uid), "No longer a booster")
 
     @_sweep.before_loop
     async def _ready(self) -> None:
         await self.bot.wait_until_ready()
 
     def _position(self, guild) -> int:
-        anchor = guild.premium_subscriber_role
+        anchor = self.base_role(guild)
         top = guild.me.top_role.position
         want = (anchor.position + 1) if anchor is not None else 1
         return max(1, min(want, top - 1))
@@ -165,7 +185,7 @@ class Boosts(commands.Cog, name="Boosts"):
             await ctx.reply(embed=embed("Custom roles are off here", "The admins haven't turned on booster roles.",
                                         WARN))
             return False
-        if getattr(ctx.author, "premium_since", None) is None:
+        if not self.eligible(ctx.author):
             await ctx.reply(embed=embed("Boosters only", "Boost the server to get your own custom role 💎", WARN))
             return False
         if bot_lacks(ctx.guild, "manage_roles"):
@@ -177,22 +197,28 @@ class Boosts(commands.Cog, name="Boosts"):
         rid = self._custom(ctx.guild.id).get(str(ctx.author.id))
         return ctx.guild.get_role(rid) if rid else None
 
-    @commands.group(name="boostrole", aliases=["boosterrole", "customrole"], invoke_without_command=True,
-                    case_insensitive=True, help="Boosters: make your own custom role")
+    @commands.group(name="boostrole", aliases=["boosterrole", "br", "customrole", "boosterroles"],
+                    invoke_without_command=True, case_insensitive=True, help="Boosters: make your own custom role")
     @commands.guild_only()
     async def boostrole(self, ctx: commands.Context) -> None:
-        p, role = self._p(ctx), self._own(ctx)
+        p, role, cfg = self._p(ctx), self._own(ctx), self._cfg(ctx.guild.id)
         mine = f"Your role: {role.mention}\n\n" if role else ""
-        await ctx.reply(embed=embed("💎 Booster role", f"{mine}`{p}boostrole create <name> #hex` · "
-                                    f"`{p}boostrole name <name>` · `{p}boostrole color #hex` · "
-                                    f"`{p}boostrole delete`", BRAND), allowed_mentions=discord.AllowedMentions.none())
+        body = (f"{mine}`{p}br create <name> #hex` · `{p}br name <name>` · `{p}br color #hex` · `{p}br delete`")
+        perms = getattr(ctx.author, "guild_permissions", None)
+        if perms is not None and (perms.administrator or perms.manage_guild):
+            base = self.base_role(ctx.guild)
+            body += (f"\n\n**Admins**\nCustom roles: **{'on' if cfg.get('roles') else 'off'}** · "
+                     f"base role: {base.mention if base else 'none'} · {len(cfg.get('custom') or {})} made\n"
+                     f"`{p}br setup [@role]` · `{p}br baserole @role` · `{p}br list` · `{p}br revoke @member` · "
+                     f"`{p}br off`")
+        await ctx.reply(embed=embed("💎 Booster role", body, BRAND), allowed_mentions=discord.AllowedMentions.none())
 
     @boostrole.command(name="create", aliases=["claim", "make"], help="Create your custom role: <name> [#hex]")
     async def br_create(self, ctx: commands.Context, *, request: str) -> None:
         if not await self._booster_guard(ctx):
             return
         if self._own(ctx) is not None:
-            await ctx.reply(embed=embed("You have one", f"Edit it with `{self._p(ctx)}boostrole name` / `color`.", WARN))
+            await ctx.reply(embed=embed("You have one", f"Edit it with `{self._p(ctx)}br name` / `color`.", WARN))
             return
         words = request.split()
         colour = parse_colour(words[-1]) if len(words) > 1 else None
@@ -222,7 +248,7 @@ class Boosts(commands.Cog, name="Boosts"):
         role = self._own(ctx)
         if role is None or not await self._booster_guard(ctx):
             if role is None:
-                await ctx.reply(embed=embed("No role yet", f"Create one: `{self._p(ctx)}boostrole create <name>`", WARN))
+                await ctx.reply(embed=embed("No role yet", f"Create one: `{self._p(ctx)}br create <name>`", WARN))
             return
         problem = name_problem(name)
         if problem:
@@ -238,7 +264,7 @@ class Boosts(commands.Cog, name="Boosts"):
         role = self._own(ctx)
         if role is None or not await self._booster_guard(ctx):
             if role is None:
-                await ctx.reply(embed=embed("No role yet", f"Create one: `{self._p(ctx)}boostrole create <name>`", WARN))
+                await ctx.reply(embed=embed("No role yet", f"Create one: `{self._p(ctx)}br create <name>`", WARN))
             return
         value = parse_colour(colour)
         if value is None:
@@ -256,6 +282,93 @@ class Boosts(commands.Cog, name="Boosts"):
             return
         await self.drop_role(ctx.guild, ctx.author.id, f"Deleted by {ctx.author}")
         await ctx.reply(embed=embed("✅ Deleted", "Your booster role is gone.", OK))
+
+    # --- admin: booster-role setup ---
+
+    def _base_problem(self, guild, role) -> str | None:
+        if role.id == guild.id:
+            return "@everyone can't be the booster role — everyone would get a custom role."
+        top = getattr(getattr(guild.me, "top_role", None), "position", 0)
+        if role.position >= top:
+            return (f"{role.mention} is above SYKE's highest role, so SYKE couldn't place custom roles over it. "
+                    "Move SYKE's role higher first.")
+        return None
+
+    @boostrole.command(name="setup", aliases=["enable", "on"], help="Admins: turn booster roles on [@base role]")
+    @moderator("manage_guild")
+    async def br_setup(self, ctx: commands.Context, role: discord.Role | None = None) -> None:
+        if role is not None:
+            problem = self._base_problem(ctx.guild, role)
+            if problem:
+                await ctx.reply(embed=embed("Pick another role", problem, WARN),
+                                allowed_mentions=discord.AllowedMentions.none())
+                return
+            self.storage.update_config(ctx.guild.id, KEY, roles=True, base=role.id)
+        else:
+            self.storage.update_config(ctx.guild.id, KEY, roles=True)
+        base, p = self.base_role(ctx.guild), self._p(ctx)
+        note = "" if not bot_lacks(ctx.guild, "manage_roles") else "\n\n⚠️ Give SYKE **Manage Roles** so it can make them."
+        who = (f"anyone boosting the server or holding {base.mention}" if self._cfg(ctx.guild.id).get("base")
+               else "anyone boosting the server")
+        await ctx.reply(embed=embed("💎 Booster roles on",
+                                    f"Who qualifies: {who}.\nNew roles go just above "
+                                    f"{base.mention if base else 'the bottom of the list'}, carry no permissions, and "
+                                    f"are deleted when the person stops qualifying.\n\nThey run "
+                                    f"`{p}br create <name> #hex`.{note}", OK),
+                        allowed_mentions=discord.AllowedMentions.none())
+
+    @boostrole.command(name="baserole", aliases=["base", "role", "set"],
+                       help="Admins: which role counts as booster (@role, or reset)")
+    @moderator("manage_guild")
+    async def br_base(self, ctx: commands.Context, *, target: str) -> None:
+        if target.strip().lower() in ("reset", "default", "clear", "none"):
+            self.storage.update_config(ctx.guild.id, KEY, base=None)
+            await ctx.reply(embed=embed("✅ Reset", "Only people boosting the server qualify; roles go above "
+                                        "Discord's Server Booster role.", OK))
+            return
+        try:
+            role = await commands.RoleConverter().convert(ctx, target.strip())
+        except commands.BadArgument:
+            await ctx.reply(embed=embed("Role not found", "Mention it, or use its exact name or ID.", WARN))
+            return
+        problem = self._base_problem(ctx.guild, role)
+        if problem:
+            await ctx.reply(embed=embed("Pick another role", problem, WARN),
+                            allowed_mentions=discord.AllowedMentions.none())
+            return
+        self.storage.update_config(ctx.guild.id, KEY, base=role.id)
+        extra = "" if self._cfg(ctx.guild.id).get("roles") else f"\nTurn custom roles on: `{self._p(ctx)}br setup`."
+        await ctx.reply(embed=embed("✅ Base role set", f"Anyone boosting or holding {role.mention} can make a custom "
+                                    f"role, placed just above it.{extra}", OK),
+                        allowed_mentions=discord.AllowedMentions.none())
+
+    @boostrole.command(name="list", aliases=["all"], help="Admins: every custom booster role")
+    @moderator("manage_guild")
+    async def br_list(self, ctx: commands.Context) -> None:
+        rows = []
+        for uid, rid in self._custom(ctx.guild.id).items():
+            role = ctx.guild.get_role(rid)
+            rows.append(f"<@{uid}> — {role.mention if role else '*(role missing)*'}")
+        await ctx.reply(embed=embed(f"💎 Booster roles ({len(rows)})", "\n".join(rows[:40]) or "None yet.", BRAND),
+                        allowed_mentions=discord.AllowedMentions.none())
+
+    @boostrole.command(name="revoke", aliases=["take", "strip"], help="Admins: delete a member's booster role")
+    @moderator("manage_guild")
+    async def br_remove(self, ctx: commands.Context, member: discord.Member) -> None:
+        if str(member.id) not in self._custom(ctx.guild.id):
+            await ctx.reply(embed=embed("No role", f"{member.mention} doesn't have a booster role.", WARN),
+                            allowed_mentions=discord.AllowedMentions.none())
+            return
+        await self.drop_role(ctx.guild, member.id, f"Removed by {ctx.author}")
+        await ctx.reply(embed=embed("✅ Removed", f"Deleted {member.mention}'s booster role.", OK),
+                        allowed_mentions=discord.AllowedMentions.none())
+
+    @boostrole.command(name="off", aliases=["disable"], help="Admins: stop new booster roles")
+    @moderator("manage_guild")
+    async def br_off(self, ctx: commands.Context) -> None:
+        self.storage.update_config(ctx.guild.id, KEY, roles=None)
+        await ctx.reply(embed=embed("Booster roles off", "No new custom roles. Existing ones stay until their owner "
+                                    "stops qualifying — remove one with `br revoke @member`.", WARN))
 
     # --- admin settings ---
 
