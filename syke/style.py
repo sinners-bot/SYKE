@@ -85,3 +85,69 @@ def header(title: str, body: str = "", thumbnail: str | None = None):
 def panel(*items, colour: discord.Colour = BRAND) -> discord.ui.Container:
     """One card holding a whole menu."""
     return discord.ui.Container(*[i for i in items if i is not None], accent_colour=colour)
+
+
+def _media_url(asset) -> str | None:
+    url = getattr(asset, "url", None)
+    return str(url) if url else None
+
+
+def embed_layout(e: discord.Embed, *, rows=(), status: str = "", thumbnail: str | None = None,
+                 colour: discord.Colour | None = None) -> discord.ui.Container:
+    """Turn an embed's content into a layout card, with the menu's controls inside it.
+
+    Title becomes a heading (linked when the embed has a URL), the author line sits above it in small text,
+    fields become labelled blocks, the footer becomes small text, and `rows` (action rows) go at the bottom.
+    """
+    head = []
+    author = getattr(e.author, "name", None)
+    if author:
+        head.append(f"-# {author}")
+    if e.title:
+        head.append(f"## [{e.title}]({e.url})" if e.url else f"## {e.title}")
+    if status:
+        head.append(f"> {status}")
+    if e.description:
+        head.append(e.description)
+    thumb = thumbnail or _media_url(e.thumbnail)
+    items: list = []
+    head_text = "\n".join(head)[:3000] or "\u200b"
+    if thumb:
+        items.append(discord.ui.Section(text(head_text), accessory=discord.ui.Thumbnail(thumb)))
+    else:
+        items.append(text(head_text))
+    if e.fields:
+        blocks = []
+        for f in e.fields:
+            name, value = (f.name or "").strip(), (f.value or "").strip()
+            if name in ("\u200b", "") and value in ("\u200b", ""):
+                continue
+            if not name or name == "\u200b":
+                blocks.append(value)
+            elif "\n" not in value and len(name) + len(value) <= 70:
+                blocks.append(f"**{name}** {DOT} {value}")            # short values sit on one line
+            else:
+                blocks.append(f"**{name}**\n{value}")
+        if blocks:
+            joined, prev_long = "", False
+            for block in blocks:                                       # one-liners stack; longer blocks get air
+                is_long = "\n" in block
+                joined += ("" if not joined else ("\n\n" if is_long or prev_long else "\n")) + block
+                prev_long = is_long
+            items += [line(), text(joined[:3000])]
+    image = _media_url(e.image)
+    if image:
+        items.append(discord.ui.MediaGallery(discord.MediaGalleryItem(image)))
+    footer = getattr(e.footer, "text", None)
+    rows = [r for r in rows if r is not None]
+    if footer:
+        items += [line(), text(subtext(footer))]
+    elif rows:
+        items.append(line())
+    items += rows
+    accent = colour or e.colour or BRAND
+    return panel(*items, colour=accent)
+
+
+def controls(*items) -> discord.ui.ActionRow:
+    return discord.ui.ActionRow(*[i for i in items if i is not None])

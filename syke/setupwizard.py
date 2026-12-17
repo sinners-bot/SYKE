@@ -18,6 +18,7 @@ from discord.ext import commands
 
 from .autorole import dangerous_perms
 from .moderation import BRAND, OK, WARN, embed, moderator
+from .style import DOT, controls, line, panel, subtext, text
 from .temproles import role_problem
 
 log = logging.getLogger("syke.setupwizard")
@@ -89,7 +90,23 @@ async def apply_setup(bot, guild, author, choices: dict) -> list[str]:
     return done or ["Nothing was chosen, so nothing changed."]
 
 
-class SetupWizard(discord.ui.View):
+STEP_INFO = {  # step: (icon, title, explanation)
+    "logs": ("📜", "Staff logs", "Pick a **private staff channel**. SYKE posts deleted and edited messages, role "
+                                "changes and moderation actions there."),
+    "joinleave": ("👋", "Join & leave", "Pick a channel to announce when people join and leave — account age, who "
+                                       "invited them, how long they stayed."),
+    "autorole": ("🎭", "Auto-role", "Pick a role every new member gets: a plain member role, not one with mod "
+                                   "powers. Skip it if you use verification instead."),
+    "protect": ("🛡️", "Protection", "Switch each one on or off. The recommended ones start on."),
+}
+TOGGLE_ICONS = {"antinuke": "💣", "antiraid": "🚨", "antispam": "🧹", "antiinvite": "🔗", "backups": "💾"}
+
+
+def progress(step: int, total: int) -> str:
+    return "".join("▰" if n < step else "▱" for n in range(total)) + f"  Step {step} of {total}"
+
+
+class SetupWizard(discord.ui.LayoutView):
     STEPS = ("intro", "logs", "joinleave", "autorole", "protect", "review")
 
     def __init__(self, cog, ctx) -> None:
@@ -111,95 +128,115 @@ class SetupWizard(discord.ui.View):
     # --- pages ---
 
     def page(self) -> discord.Embed:
+        """The step as a plain embed (title + text) — the layout card is built from the same words."""
         s, c, g = self.STEPS[self.step], self.choices, self.ctx.guild
-        total = len(self.STEPS) - 1
+        total = len(self.STEPS) - 2
         if s == "intro":
             return embed("🧙 SYKE setup", "A few quick steps to set SYKE up for this server:\n"
-                         "1. A private staff channel for logs\n2. Where to announce joins and leaves\n"
-                         "3. A role for new members\n4. Protection\n\n**Nothing changes until you press Apply.** "
+                         "📜 A private staff channel for logs\n👋 Where to announce joins and leaves\n"
+                         "🎭 A role for new members\n🛡️ Protection\n\n**Nothing changes until you press Apply.** "
                          "Skip anything you don't want.", BRAND)
-        if s == "logs":
-            return embed(f"Step 1/{total - 1} · Staff logs", "Pick a **private staff channel**. SYKE posts deleted/"
-                         "edited messages, role changes and moderation actions there.\n\n" +
-                         self._picked("log_channel"), BRAND)
-        if s == "joinleave":
-            return embed(f"Step 2/{total - 1} · Join & leave", "Pick a channel to announce when people join and leave "
-                         "(account age, who invited them, how long they stayed).\n\n" +
-                         self._picked("joinleave_channel"), BRAND)
-        if s == "autorole":
-            pick = f"**Picked:** <@&{c['autorole']}>" if c.get("autorole") else "*Nothing picked — skip if you use " \
-                                                                                 "verification instead.*"
-            return embed(f"Step 3/{total - 1} · Auto-role", "Pick a role every new member gets — a plain member role, "
-                         f"not one with mod powers.\n\n{pick}", BRAND)
-        if s == "protect":
-            lines = [f"{'🟢' if c['toggles'][k] else '⚪'} **{label}** — {why}" for k, (label, _, why) in TOGGLES.items()]
-            return embed(f"Step 4/{total - 1} · Protection", "Tap to switch each one on or off:\n\n" + "\n".join(lines),
-                         BRAND)
+        if s in STEP_INFO:
+            icon, title, why = STEP_INFO[s]
+            body = why
+            if s in ("logs", "joinleave"):
+                body += "\n\n" + self._picked("log_channel" if s == "logs" else "joinleave_channel")
+            elif s == "autorole":
+                body += "\n\n" + (f"**Picked:** <@&{c['autorole']}>" if c.get("autorole") else "*Nothing picked.*")
+            elif s == "protect":
+                body += "\n\n" + "\n".join(f"{'🟢' if c['toggles'][k] else '⚪'} **{label}** — {why}"
+                                             for k, (label, _, why) in TOGGLES.items())
+            return embed(f"Step {self.step}/{total} · {title}", body, BRAND)
         lines = []
-        for key, label in (("log_channel", "Staff logs"), ("joinleave_channel", "Join & leave")):
-            lines.append(f"**{label}:** {('<#' + str(c[key]) + '>') if c.get(key) else 'skip'}")
-        lines.append(f"**Auto-role:** {('<@&' + str(c['autorole']) + '>') if c.get('autorole') else 'skip'}")
+        for key, label, icon in (("log_channel", "Staff logs", "📜"), ("joinleave_channel", "Join & leave", "👋")):
+            lines.append(f"{icon} **{label}** {('<#' + str(c[key]) + '>') if c.get(key) else '*skip*'}")
+        lines.append(f"🎭 **Auto-role** {('<@&' + str(c['autorole']) + '>') if c.get('autorole') else '*skip*'}")
         on = [TOGGLES[k][0] for k, v in c["toggles"].items() if v]
-        lines.append(f"**Protection:** {', '.join(on) if on else 'none'}")
-        return embed("📋 Review", "\n".join(lines) + f"\n\nPress **Apply** to switch these on. Server: **{g.name}**", WARN)
+        lines.append(f"🛡️ **Protection** {', '.join(on) if on else '*none*'}")
+        return embed("📋 Review", "\n".join(lines) + f"\n\nPress **Apply** to switch these on in **{g.name}**.", BRAND)
 
     def _picked(self, key: str) -> str:
         cid = self.choices.get(key)
         return f"**Picked:** <#{cid}>" if cid else "*Nothing picked yet.*"
 
-    # --- components ---
+    # --- the card ---
 
     def render(self) -> None:
         self.clear_items()
         s = self.STEPS[self.step]
-        if s in ("logs", "joinleave"):
-            key = "log_channel" if s == "logs" else "joinleave_channel"
-            select = discord.ui.ChannelSelect(channel_types=[discord.ChannelType.text], min_values=0, max_values=1,
-                                              placeholder="Pick a channel", row=0)
-
-            async def picked(interaction, select=select, key=key):
-                self.choices[key] = select.values[0].id if select.values else None
-                await self.refresh(interaction)
-            select.callback = picked
-            self.add_item(select)
-        elif s == "autorole":
-            select = discord.ui.RoleSelect(min_values=0, max_values=1, placeholder="Pick a role", row=0)
-
-            async def picked_role(interaction, select=select):
-                self.choices["autorole"] = select.values[0].id if select.values else None
-                await self.refresh(interaction)
-            select.callback = picked_role
-            self.add_item(select)
+        page = self.page()
+        total = len(self.STEPS) - 2
+        if s == "intro":
+            head = f"-# SYKE setup wizard\n## {page.title}\n{page.description}"
+        elif s == "review":
+            head = f"-# {progress(total, total)} · ready\n## {page.title}\n{page.description}"
+        else:
+            icon, title, why = STEP_INFO[s]
+            head = f"-# {progress(self.step, total)}\n## {icon} {title}\n{why}"
+        items = [text(head)]
+        if s in ("logs", "joinleave", "autorole"):
+            key = {"logs": "log_channel", "joinleave": "joinleave_channel", "autorole": "autorole"}[s]
+            picked = self.choices.get(key)
+            mention = (f"<@&{picked}>" if s == "autorole" else f"<#{picked}>") if picked else None
+            items += [line(), text(f"**Picked** {DOT} {mention}" if mention else "*Nothing picked yet — "
+                                                                                  "skip if you don't want this.*")]
+            items.append(controls(self._picker(s, key)))
         elif s == "protect":
-            for i, (key, (label, _, _)) in enumerate(TOGGLES.items()):
+            items.append(line())
+            for key, (label, _, why) in TOGGLES.items():
                 on = self.choices["toggles"][key]
-                b = discord.ui.Button(label=label, row=i // 3,
-                                      style=discord.ButtonStyle.success if on else discord.ButtonStyle.secondary)
+                switch = discord.ui.Button(label="On" if on else "Off", emoji="🟢" if on else "⚪",
+                                           style=discord.ButtonStyle.success if on else discord.ButtonStyle.secondary)
 
                 async def toggle(interaction, key=key):
                     self.choices["toggles"][key] = not self.choices["toggles"][key]
                     await self.refresh(interaction)
-                b.callback = toggle
-                self.add_item(b)
-        nav_row = 4
-        if 0 < self.step:
-            self._button("Back", discord.ButtonStyle.secondary, nav_row, self.back)
-        if s == "review":
-            self._button("Apply", discord.ButtonStyle.success, nav_row, self.apply)
-        elif s == "intro":
-            self._button("Start", discord.ButtonStyle.primary, nav_row, self.next)
-        else:
-            self._button("Next", discord.ButtonStyle.primary, nav_row, self.next)
-        self._button("Cancel", discord.ButtonStyle.danger, nav_row, self.cancel)
+                switch.callback = toggle
+                switch.toggle_key, switch.toggle_label = key, label
+                items.append(discord.ui.Section(text(f"{TOGGLE_ICONS[key]} **{label}**\n-# {why}"), accessory=switch))
+        items += [line(), controls(*self._nav(s))]
+        self.add_item(panel(*items, colour=BRAND))
 
-    def _button(self, label, style, row, handler) -> None:
-        b = discord.ui.Button(label=label, style=style, row=row)
+    def _picker(self, step: str, key: str):
+        if step == "autorole":
+            select = discord.ui.RoleSelect(min_values=0, max_values=1, placeholder="🎭 Pick a role…")
+        else:
+            select = discord.ui.ChannelSelect(channel_types=[discord.ChannelType.text], min_values=0, max_values=1,
+                                              placeholder="# Pick a channel…")
+
+        async def picked(interaction, select=select, key=key):
+            self.choices[key] = select.values[0].id if select.values else None
+            await self.refresh(interaction)
+        select.callback = picked
+        return select
+
+    def _nav(self, s: str) -> list:
+        buttons = []
+        if 0 < self.step:
+            buttons.append(self._button("Back", discord.ButtonStyle.secondary, self.back, "◀️"))
+        if s == "review":
+            buttons.append(self._button("Apply", discord.ButtonStyle.success, self.apply, "✅"))
+        elif s == "intro":
+            buttons.append(self._button("Start", discord.ButtonStyle.primary, self.next, "🚀"))
+        else:
+            picked = s == "protect" or self.choices.get(
+                {"logs": "log_channel", "joinleave": "joinleave_channel", "autorole": "autorole"}[s])
+            buttons.append(self._button("Next" if picked else "Skip", discord.ButtonStyle.primary, self.next, "▶️"))
+        buttons.append(self._button("Cancel", discord.ButtonStyle.danger, self.cancel, None))
+        return buttons
+
+    def _button(self, label, style, handler, emoji) -> discord.ui.Button:
+        b = discord.ui.Button(label=label, style=style, emoji=emoji)
         b.callback = handler
-        self.add_item(b)
+        return b
+
+    def _final(self, title: str, body: str, colour) -> None:
+        self.clear_items()
+        self.add_item(panel(text(f"## {title}\n{body}"), colour=colour))
 
     async def refresh(self, interaction) -> None:
         self.render()
-        await interaction.response.edit_message(embed=self.page(), view=self)
+        await interaction.response.edit_message(view=self)
 
     async def next(self, interaction) -> None:
         self.step = min(self.step + 1, len(self.STEPS) - 1)
@@ -211,26 +248,29 @@ class SetupWizard(discord.ui.View):
 
     async def cancel(self, interaction) -> None:
         self.stop()
-        await interaction.response.edit_message(embed=embed("Setup cancelled", "Nothing was changed.", WARN), view=None)
+        self._final("Setup cancelled", "Nothing was changed.", WARN)
+        await interaction.response.edit_message(view=self)
 
     async def apply(self, interaction) -> None:
         if self.applied:
             return
         self.applied = True
         self.stop()
-        await interaction.response.edit_message(embed=embed("⏳ Applying…", "Setting things up.", BRAND), view=None)
+        self._final("⏳ Applying…", "Setting things up.", BRAND)
+        await interaction.response.edit_message(view=self)
         lines = await apply_setup(self.cog.bot, self.ctx.guild, self.ctx.author, self.choices)
         p = self.cog._p(self.ctx)
-        tips = (f"\n\n**Next ideas:** `{p}permcheck` for a security report · `{p}welcome` for welcome cards · "
-                f"`{p}learn facts #ch` for a facts channel · `{p}help` for everything")
+        tips = subtext(f"Next: `{p}permcheck` security report {DOT} `{p}welcome` welcome cards {DOT} "
+                       f"`{p}learn facts #ch` a facts channel {DOT} `{p}help` everything")
+        self._final("✅ SYKE is set up", "\n".join(lines) + "\n" + tips, OK)
         with contextlib.suppress(discord.HTTPException):
-            await interaction.edit_original_response(embed=embed("✅ SYKE is set up", "\n".join(lines) + tips, OK))
+            await interaction.edit_original_response(view=self)
 
     async def on_timeout(self) -> None:
         if self.message is not None and not self.applied:
+            self._final("Setup timed out", "Nothing was changed — run it again any time.", WARN)
             with contextlib.suppress(discord.HTTPException):
-                await self.message.edit(embed=embed("Setup timed out", "Nothing was changed — run it again any time.",
-                                                    WARN), view=None)
+                await self.message.edit(view=self)
 
 
 class SetupWizardCog(commands.Cog, name="Setup Wizard"):
@@ -246,5 +286,5 @@ class SetupWizardCog(commands.Cog, name="Setup Wizard"):
     @moderator("manage_guild")
     async def setupwizard(self, ctx: commands.Context) -> None:
         view = SetupWizard(self, ctx)
-        view.message = await ctx.reply(embed=view.page(), view=view)
+        view.message = await ctx.reply(view=view)
 

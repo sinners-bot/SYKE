@@ -214,9 +214,12 @@ def test_dashboard_renders_every_section(cog):
             view = Dashboard(cog.bot, guild, owner_id=2, section=key)
             page = view.page()
             assert page.title and len(page.description or "") <= 4096
-            assert len(view.children) >= 1
-            rows = {item.row for item in view.children}
-            assert max(rows) <= 4
+            rows = [i for i in view.walk_children() if isinstance(i, discord.ui.ActionRow)]
+            assert 1 <= len(rows) <= 5                                   # Discord allows five rows of controls
+            assert all(len(r.children) <= 5 for r in rows)
+            words = sum(len(i.content) for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay))
+            assert words <= 4000 and page.title in str([i.content for i in view.walk_children()
+                                                        if isinstance(i, discord.ui.TextDisplay)])
             view.stop()
 
     run(flow())

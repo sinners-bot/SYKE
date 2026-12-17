@@ -385,7 +385,10 @@ def test_cards_link_and_colour_by_source(rig):
     assert "(https://open.spotify.com/track/abc)" in fields["Source"]
     assert fields["Up next"].startswith("[Next (Remix)](https://soundcloud.com/a/b)")
     view = music.Controls(rig.cog, p.guild.id)
-    assert any(getattr(b, "url", None) == "https://open.spotify.com/track/abc" for b in view.children)
+    assert any(getattr(b, "url", None) == "https://open.spotify.com/track/abc" for b in view.walk_children())
+    words = "\n".join(i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert "Now playing on Spotify" in words and "[Next (Remix)](https://soundcloud.com/a/b)" in words
+    assert {getattr(b, "label", None) for b in view.walk_children()} >= {"Pause", "Skip", "Stop", "Queue"}
     queue = rig.cog.queue_card(p, 0)
     assert "[Next (Remix)](https://soundcloud.com/a/b)" in queue.description
     assert music.style(Track(title="x", source="Youtube"))[0] == "YouTube"

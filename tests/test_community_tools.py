@@ -185,7 +185,11 @@ async def test_ticket_open_limit_and_close(tmp_path):
     assert ok and "<#5000>" in text
     thread = panel.threads[0]
     assert thread.kwargs["type"] == discord.ChannelType.private_thread and thread.users == [member]
-    assert "<@&77>" in thread.sent[0].kwargs["content"]
+    card = thread.sent[0].kwargs["view"]
+    words = "".join(i.content for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert "<@&77>" in words and "<@5>" in words and "my bet didn't pay" in words       # mentions ping from the card
+    ids = {getattr(i, "custom_id", None) for i in card.walk_children()}
+    assert {tickets.CLAIM_ID, tickets.CLOSE_ID} <= ids                                   # same IDs as before restarts
     assert (await cog.open_ticket(guild, member, "again"))[0] is False  # one open ticket each
 
     thread.history_messages = [NS(author=member, content="hello", mentions=[], role_mentions=[], channel_mentions=[],

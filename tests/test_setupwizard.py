@@ -3,6 +3,8 @@
 import tempfile
 import types
 
+import discord
+
 from syke.setupwizard import SetupWizard, SetupWizardCog, apply_setup
 from syke.storage import Storage
 from tests.test_temproles import EVERYONE, MODROLE, SYKEROLE, Member, Role
@@ -89,16 +91,23 @@ async def test_wizard_pages_and_toggles():
 
     def interaction():
         async def edit_message(embed=None, view=None):
-            edits.append(embed)
+            edits.append(view)
         return types.SimpleNamespace(user=types.SimpleNamespace(id=2),
                                      response=types.SimpleNamespace(edit_message=edit_message))
-    assert view.page().title == "🧙 SYKE setup" and [i.label for i in view.children] == ["Start", "Cancel"]
+
+    def words(v):
+        return "\n".join(i.content for i in v.walk_children() if isinstance(i, discord.ui.TextDisplay))
+
+    def buttons(v):
+        return [i for i in v.walk_children() if isinstance(i, discord.ui.Button)]
+    assert view.page().title == "🧙 SYKE setup" and [b.label for b in buttons(view)] == ["Start", "Cancel"]
     for _ in range(4):
         await view.next(interaction())
-    assert edits[-1].title == "Step 4/4 · Protection"
-    toggles = [i for i in view.children if getattr(i, "label", None) == "Block invite links"]
-    await toggles[0].callback(interaction())
+    assert view.page().title == "Step 4/4 · Protection" and "▰▰▰▰  Step 4 of 4" in words(edits[-1])
+    switch = next(b for b in buttons(view) if getattr(b, "toggle_key", None) == "antiinvite")
+    assert switch.label == "Off"
+    await switch.callback(interaction())
     assert view.choices["toggles"]["antiinvite"] is True
     await view.next(interaction())
-    assert edits[-1].title == "📋 Review" and "Block invite links" in edits[-1].description
-    assert "Apply" in [getattr(i, "label", None) for i in view.children]
+    assert view.page().title == "📋 Review" and "Block invite links" in words(view)
+    assert "Apply" in [b.label for b in buttons(view)]

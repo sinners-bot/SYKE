@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .style import BRAND, WARN
+from .style import BRAND, WARN, controls, embed_layout
 from . import verify, welcome as welcome_mod
 from .awards import DAYS, DEFAULT_DAY, DEFAULT_HOUR, parse_day, parse_hour, schedule_text
 from .moderation import moderator
@@ -42,7 +42,7 @@ def _channels(guild, ids) -> list:
     return [c for c in (guild.get_channel(i) for i in ids) if c is not None]
 
 
-class Dashboard(discord.ui.View):
+class Dashboard(discord.ui.LayoutView):
     def __init__(self, bot, guild: discord.Guild, owner_id: int, section: str = "overview") -> None:
         super().__init__(timeout=TIMEOUT)
         self.bot = bot
@@ -51,6 +51,7 @@ class Dashboard(discord.ui.View):
         self.section = section
         self.status = ""
         self.message: discord.Message | None = None
+        self._rows: dict[int, list] = {}
         self.build()
 
     # Access
@@ -64,8 +65,9 @@ class Dashboard(discord.ui.View):
         return False
 
     async def on_timeout(self) -> None:
-        for item in self.children:
-            item.disabled = True
+        for item in self.walk_children():
+            if hasattr(item, "disabled"):
+                item.disabled = True
         if self.message is not None:
             with contextlib.suppress(discord.HTTPException):
                 await self.message.edit(view=self)
@@ -78,8 +80,9 @@ class Dashboard(discord.ui.View):
 
     def build(self) -> None:
         self.clear_items()
+        self._rows = {}
         menu = discord.ui.Select(
-            placeholder="Choose a section…", row=0,
+            placeholder="📂 Choose a section…",
             options=[discord.SelectOption(label=label, value=key, emoji=emoji, description=desc,
                                           default=key == self.section)
                      for key, emoji, label, desc in SECTIONS],
@@ -91,14 +94,17 @@ class Dashboard(discord.ui.View):
             await self.refresh(interaction)
 
         menu.callback = pick
-        self.add_item(menu)
+        self._rows[0] = [menu]
         getattr(self, f"_controls_{self.section}")()
+        rows = [controls(*self._rows[n]) for n in sorted(self._rows)]
+        self.add_item(embed_layout(self.page(), rows=rows))
 
     def page(self) -> discord.Embed:
         embed = getattr(self, f"_page_{self.section}")()
         if self.status:
-            embed.description = f"{self.status}\n\n{embed.description or ''}".strip()
-        embed.set_footer(text=f"SYKE dashboard · only {self._owner_name()} can use these controls · closes after 10 min")
+            embed.description = f"> {self.status}\n\n{embed.description or ''}".strip()
+        embed.set_footer(text=f"🎛️ SYKE dashboard · only {self._owner_name()} can use these controls · "
+                              f"closes after 10 min")
         return embed
 
     def _owner_name(self) -> str:
@@ -111,26 +117,26 @@ class Dashboard(discord.ui.View):
         self.build()
         try:
             if interaction.response.is_done():
-                await interaction.edit_original_response(embed=self.page(), view=self)
+                await interaction.edit_original_response(view=self)
             else:
-                await interaction.response.edit_message(embed=self.page(), view=self)
+                await interaction.response.edit_message(view=self)
         except discord.NotFound:
             # Discord gave up on this click (it has 3 seconds). Redraw the message directly instead.
             if self.message is not None:
                 with contextlib.suppress(discord.HTTPException):
-                    await self.message.edit(embed=self.page(), view=self)
+                    await self.message.edit(view=self)
         except discord.HTTPException:
             log.warning("Dashboard refresh failed in %s", self.guild.id, exc_info=True)
 
     def _button(self, label: str, callback, *, emoji: str | None = None, row: int = 4,
                 style: discord.ButtonStyle = discord.ButtonStyle.secondary) -> None:
-        button = discord.ui.Button(label=label, emoji=emoji, style=style, row=row)
+        button = discord.ui.Button(label=label, emoji=emoji, style=style)
         button.callback = callback
-        self.add_item(button)
+        self._rows.setdefault(row, []).append(button)
 
     def _channel_select(self, placeholder: str, current: list, callback, *, row: int, many: bool = False) -> None:
         select = discord.ui.ChannelSelect(
-            placeholder=placeholder, channel_types=TEXT_TYPES, row=row,
+            placeholder=placeholder, channel_types=TEXT_TYPES,
             min_values=0, max_values=25 if many else 1,
             default_values=current[:25],
         )
@@ -139,17 +145,17 @@ class Dashboard(discord.ui.View):
             await callback(interaction, select.values)
 
         select.callback = chosen
-        self.add_item(select)
+        self._rows.setdefault(row, []).append(select)
 
     def _role_select(self, placeholder: str, current, callback, *, row: int) -> None:
-        select = discord.ui.RoleSelect(placeholder=placeholder, row=row, min_values=0, max_values=1,
+        select = discord.ui.RoleSelect(placeholder=placeholder, min_values=0, max_values=1,
                                        default_values=[current] if current is not None else [])
 
         async def chosen(interaction: discord.Interaction) -> None:
             await callback(interaction, select.values[0] if select.values else None)
 
         select.callback = chosen
-        self.add_item(select)
+        self._rows.setdefault(row, []).append(select)
 
     # Overview
 
@@ -162,25 +168,26 @@ class Dashboard(discord.ui.View):
         awards = s.get_config(g.id, AWARDS_KEY)
         modlog = s.modlog_channel(g.id)
         restricted = len({row[0] for row in s.restrictions(g.id) if row[2] is None or row[2] > time.time()})
-        embed = discord.Embed(title=f"🎛️ SYKE dashboard — {g.name}", colour=BRAND,
-                              description="Pick a section below to change it.")
+        def on(value, text) -> str:
+            return f"🟢 {text}" if value else "⚪ off"
+
+        embed = discord.Embed(title=f"🎛️ {g.name}", colour=BRAND,
+                              description="Every SYKE setting for this server. Pick a section to change it.")
+        embed.set_author(name="SYKE dashboard")
         embed.add_field(name="⚙️ General", value=(
-            f"Prefix `{self.prefix}` · Timezone {self.bot.tz_for(g.id)}\n"
-            f"Demo mode {'on' if s.demo_mode(g.id) else 'off'}"), inline=False)
-        embed.add_field(name="👁️ Channels", value=(
-            f"Reading: {', '.join(c.mention for c in tracked) or 'nothing yet'}\n"
-            f"Yapping in: {', '.join(c.mention for c in yaps) or 'nowhere'}")[:1024], inline=False)
-        embed.add_field(name="🚪 Verification", value=(
-            f"Role {_mention(g, 'role', role_id)} · takes {_mention(g, 'role', remove_id) if remove_id else 'nothing'}"
-            f" · in {_mention(g, 'channel', gate_id) if gate_id else 'any channel'}"), inline=False)
-        embed.add_field(name="👋 Welcome", value=(
-            f"{_mention(g, 'channel', welcome.get('channel')) if welcome.get('channel') else 'off'}"), inline=True)
-        embed.add_field(name="🏆 Weekly awards", value=(
-            f"{_mention(g, 'channel', awards.get('channel')) if awards.get('channel') else 'off'}"
-            + (f"\n{schedule_text(awards)}" if awards.get("channel") else "")), inline=True)
-        embed.add_field(name="🛡️ Moderation", value=(
-            f"Mod log {_mention(g, 'channel', modlog) if modlog else 'off'}\n{restricted} member(s) restricted"),
-            inline=True)
+            f"Prefix `{self.prefix}` · {self.bot.tz_for(g.id)} · demo {'🟢 on' if s.demo_mode(g.id) else '⚪ off'}"))
+        embed.add_field(name="👁️ Reading", value=", ".join(c.mention for c in tracked)[:300] or "⚪ nothing yet")
+        embed.add_field(name="💬 Yapping in", value=", ".join(c.mention for c in yaps)[:300] or "⚪ nowhere")
+        embed.add_field(name="🚪 Verification", value=on(role_id, (
+            f"{_mention(g, 'role', role_id)}" + (f", takes {_mention(g, 'role', remove_id)}" if remove_id else "")
+            + (f" · in {_mention(g, 'channel', gate_id)}" if gate_id else ""))))
+        embed.add_field(name="👋 Welcome", value=on(welcome.get("channel"),
+                                                   _mention(g, "channel", welcome.get("channel"))))
+        embed.add_field(name="🏆 Weekly awards", value=on(awards.get("channel"), (
+            f"{_mention(g, 'channel', awards.get('channel'))} · {schedule_text(awards)}" if awards.get("channel")
+            else "")))
+        embed.add_field(name="🛡️ Mod log", value=on(modlog, _mention(g, "channel", modlog)))
+        embed.add_field(name="🔇 Restricted", value=f"{restricted} member{'s' if restricted != 1 else ''}")
         return embed
 
     def _controls_overview(self) -> None:
@@ -589,4 +596,4 @@ class DashboardCog(commands.Cog, name="Dashboard"):
     @moderator("manage_guild")
     async def dashboard(self, ctx: commands.Context) -> None:
         view = Dashboard(self.bot, ctx.guild, ctx.author.id)
-        view.message = await ctx.reply(embed=view.page(), view=view, ephemeral=True)
+        view.message = await ctx.reply(view=view, ephemeral=True)

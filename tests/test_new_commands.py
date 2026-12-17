@@ -454,8 +454,9 @@ def test_wrapped_view_pages_with_buttons():
     from syke import social
     pages = [{"bytes": b"a", "filename": "wrapped.png", "embed": discord.Embed(description="overview")},
              {"bytes": b"b", "filename": "vibe.png", "embed": discord.Embed(description="vibe")}]
+    pages[0]["embed"].set_author(name="Ada's 2026 Wrapped · Overview")
     view = social.WrappedView(pages)
-    assert view.counter.label == "1/2" and view.prev.disabled and not view.next.disabled
+    assert view.counter.label == "Overview · 1/2" and view.prev.disabled and not view.next.disabled
     assert view.file().filename == "wrapped.png"
     view.index = 1
     view._sync()

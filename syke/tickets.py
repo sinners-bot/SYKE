@@ -28,6 +28,7 @@ from discord.ext import commands
 
 from .owners import is_owner
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator, problem
+from .style import DOT, controls, line, panel, subtext, text
 
 log = logging.getLogger("syke.tickets")
 
@@ -199,15 +200,19 @@ class PanelView(discord.ui.View):
 
     @discord.ui.button(label="Open a ticket", emoji="🎫", style=discord.ButtonStyle.primary, custom_id=OPEN_ID)
     async def open_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        config = self.cog.config(interaction.guild.id)
-        if not config.get("channel"):
-            await interaction.response.send_message("Tickets are switched off here.", ephemeral=True)
-            return
-        existing = open_for(config, interaction.user.id)
-        if len(existing) >= int(config.get("limit") or DEFAULT_LIMIT):
-            await interaction.response.send_message(f"You already have a ticket open: <#{existing[0]}>", ephemeral=True)
-            return
-        await interaction.response.send_modal(TopicModal(self.cog))
+        await open_clicked(self.cog, interaction)
+
+
+async def open_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+    config = cog.config(interaction.guild.id)
+    if not config.get("channel"):
+        await interaction.response.send_message("Tickets are switched off here.", ephemeral=True)
+        return
+    existing = open_for(config, interaction.user.id)
+    if len(existing) >= int(config.get("limit") or DEFAULT_LIMIT):
+        await interaction.response.send_message(f"You already have a ticket open: <#{existing[0]}>", ephemeral=True)
+        return
+    await interaction.response.send_modal(TopicModal(cog))
 
 
 class ConfirmClose(discord.ui.View):
@@ -232,16 +237,63 @@ class ControlView(discord.ui.View):
 
     @discord.ui.button(label="Claim", emoji="🙋", style=discord.ButtonStyle.success, custom_id=CLAIM_ID)
     async def claim_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        text = await self.cog.claim(interaction.channel, interaction.user)
-        await interaction.response.send_message(text, ephemeral=not text.startswith("🙋"))
+        await claim_clicked(self.cog, interaction)
 
     @discord.ui.button(label="Close", emoji="🔒", style=discord.ButtonStyle.danger, custom_id=CLOSE_ID)
     async def close_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        reason = self.cog.can_close(interaction.channel, interaction.user)
-        if reason:
-            await interaction.response.send_message(reason, ephemeral=True)
-            return
-        await interaction.response.send_message("Close this ticket?", view=ConfirmClose(self.cog), ephemeral=True)
+        await close_clicked(self.cog, interaction)
+
+
+async def claim_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+    text = await cog.claim(interaction.channel, interaction.user)
+    await interaction.response.send_message(text, ephemeral=not text.startswith("🙋"))
+
+
+async def close_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+    reason = cog.can_close(interaction.channel, interaction.user)
+    if reason:
+        await interaction.response.send_message(reason, ephemeral=True)
+        return
+    await interaction.response.send_message("Close this ticket?", view=ConfirmClose(cog), ephemeral=True)
+
+
+def _button(label: str, emoji: str, style: discord.ButtonStyle, custom_id: str, handler, cog) -> discord.ui.Button:
+    """A button with a fixed ID: the registered views answer it after restarts, this callback until then."""
+    button = discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=custom_id)
+
+    async def clicked(interaction: discord.Interaction) -> None:
+        await handler(cog, interaction)
+    button.callback = clicked
+    return button
+
+
+def panel_card(cog: "Tickets", config: dict) -> discord.ui.LayoutView:
+    """The public "Open a ticket" panel."""
+    view = discord.ui.LayoutView(timeout=None)
+    title = config.get("title") or DEFAULT_TITLE
+    body = config.get("text") or DEFAULT_TEXT
+    view.add_item(panel(
+        text(f"## 🎫 {title}\n{body}"),
+        line(),
+        controls(_button("Open a ticket", "🎫", discord.ButtonStyle.primary, OPEN_ID, open_clicked, cog)),
+        text(subtext("🔒 Private: only you and staff can see your ticket")),
+        colour=BRAND))
+    return view
+
+
+def ticket_card(cog: "Tickets", number: int, member, topic: str, staff) -> discord.ui.LayoutView:
+    """The first message inside a ticket: who, what, and the staff controls. Mentions in it ping."""
+    view = discord.ui.LayoutView(timeout=None)
+    who = f"{member.mention}" + (f" {DOT} {staff.mention}" if staff else "")
+    view.add_item(panel(
+        text(f"-# {who}\n## 🎫 Ticket #{number:04d}\n"
+             f"**{getattr(member, 'display_name', member.name)}** needs help with:\n>>> {topic[:TOPIC_MAX]}"),
+        line(),
+        controls(_button("Claim", "🙋", discord.ButtonStyle.success, CLAIM_ID, claim_clicked, cog),
+                 _button("Close", "🔒", discord.ButtonStyle.danger, CLOSE_ID, close_clicked, cog)),
+        text(subtext("Staff: press Claim to take it · anyone here can press Close when it's sorted")),
+        colour=BRAND))
+    return view
 
 
 # The cog
@@ -268,11 +320,6 @@ class Tickets(commands.Cog):
         config = self.config(guild.id)
         return config, (config.get("open") or {}).get(str(getattr(channel, "id", 0)))
 
-    def panel_embed(self, config: dict) -> discord.Embed:
-        card = embed(f"🎫 {config.get('title') or DEFAULT_TITLE}", config.get("text") or DEFAULT_TEXT)
-        card.set_footer(text="Private · only you and staff can see your ticket")
-        return card
-
     async def open_ticket(self, guild, member, topic: str) -> tuple[bool, str]:
         config = self.config(guild.id)
         channel = guild.get_channel(config.get("channel") or 0)
@@ -296,12 +343,8 @@ class Tickets(commands.Cog):
                                    "claimed": None}
         self.bot.storage.update_config(guild.id, CONFIG, counter=number, open=tickets)
         staff = guild.get_role(config.get("staff") or 0)
-        card = embed(f"Ticket #{number:04d}", f"**{getattr(member, 'display_name', member.name)}** needs help with:\n"
-                                               f">>> {topic[:TOPIC_MAX]}")
-        card.set_footer(text="Staff: press Claim to take it · anyone here can press Close when it's sorted")
-        ping = f"{member.mention}" + (f" {staff.mention}" if staff else "")
         with contextlib.suppress(discord.HTTPException):
-            await thread.send(ping, embed=card, view=ControlView(self),
+            await thread.send(view=ticket_card(self, number, member, topic, staff),
                               allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False))
         return True, f"Your ticket is open: {thread.mention}"
 
@@ -427,7 +470,7 @@ class Tickets(commands.Cog):
         config = self.bot.storage.update_config(ctx.guild.id, CONFIG, channel=channel.id,
                                                 staff=staff.id if staff else None, log=logs.id if logs else None)
         try:
-            panel = await channel.send(embed=self.panel_embed(config), view=PanelView(self))
+            panel = await channel.send(view=panel_card(self, config))
         except discord.HTTPException:
             await ctx.reply(embed=problem("Couldn't post the panel", f"Check SYKE can post in {channel.mention}."),
                             ephemeral=True)
@@ -453,7 +496,7 @@ class Tickets(commands.Cog):
         if old:
             with contextlib.suppress(discord.HTTPException):
                 await channel.get_partial_message(old).delete()
-        panel = await channel.send(embed=self.panel_embed(config), view=PanelView(self))
+        panel = await channel.send(view=panel_card(self, config))
         self.bot.storage.update_config(ctx.guild.id, CONFIG, panel=panel.id)
         await ctx.reply(embed=embed("Panel reposted", f"In {channel.mention}.", OK), ephemeral=True)
 

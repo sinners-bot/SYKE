@@ -41,6 +41,7 @@ from . import ai
 from . import music_match as match
 from . import music_sources as src
 from .moderation import BRAND, OK, WARN, embed, moderator, problem
+from .style import DOT, controls, embed_layout, line, panel, subtext, text as tdisplay
 from .music_sources import FILTERS, Track, duration_text
 
 log = logging.getLogger("syke.music")
@@ -610,43 +611,108 @@ class Player:
             with contextlib.suppress(discord.HTTPException):
                 await old.delete()
         with contextlib.suppress(discord.HTTPException):
-            self.np = await channel.send(embed=self.now_card(), view=Controls(self.cog, self.guild.id),
+            self.np = await channel.send(view=Controls(self.cog, self.guild.id),
                                          allowed_mentions=discord.AllowedMentions.none())
 
     async def refresh_card(self) -> None:
         if self.np is not None and self.current is not None:
             with contextlib.suppress(discord.HTTPException):
-                await self.np.edit(embed=self.now_card(), view=Controls(self.cog, self.guild.id))
+                await self.np.edit(view=Controls(self.cog, self.guild.id))
 
     async def _finished_card(self) -> None:
         if self.np is not None:
-            card = embed("Queue finished", "Add more with `play`." + ("" if self.stay else
-                                                                      f" Leaving in {IDLE_SECONDS // 60} minutes if "
-                                                                      f"nothing's queued."))
+            done = "🏁 **Queue finished.** Add more with `play`." + ("" if self.stay else
+                                                                   f" Leaving in {IDLE_SECONDS // 60} minutes if "
+                                                                   f"nothing's queued.")
             with contextlib.suppress(discord.HTTPException):
-                await self.np.edit(embed=card, view=None)
+                await self.np.edit(view=ended_card(done))
             self.np = None
 
 
-class Controls(discord.ui.View):
+def now_layout(player: "Player | None", *, live: bool = True, status: str = "") -> discord.ui.Container:
+    """The now-playing card: artwork, title, progress, who asked, what's next — controls inside."""
+    track = player.current if player is not None else None
+    if track is None:
+        return panel(tdisplay(status or "Nothing's playing. Queue something with `play`."), colour=BRAND)
+    service, colour, icon = style(track)
+    paused = player.paused_at is not None
+    position = player.position()
+    total = None if track.is_live else track.duration
+    head = [f"-# {icon} {'Paused' if paused else 'Now playing'} on {service}", f"## {link(track, 90)}"]
+    if track.uploader:
+        head.append(f"by **{discord.utils.escape_markdown(track.uploader[:80])}**")
+    head.append(f"\n`{duration_text(position)}` {progress_bar(position, total)} `{duration_text(total)}`")
+    if status:
+        head.append(f"> {status}")
+    body = "\n".join(head)
+    top = (discord.ui.Section(tdisplay(body), accessory=discord.ui.Thumbnail(track.thumbnail))
+           if track.thumbnail else tdisplay(body))
+    bits = [f"🙋 <@{track.requester}>" if track.requester else "♾️ Autoplay pick", f"🔊 {player.volume}%",
+            f"{LOOP_ICON[player.loop]} loop {player.loop}"]
+    if player.filter != "off":
+        bits.append(f"✨ {player.filter}")
+    if player.autoplay:
+        bits.append("♾️ autoplay")
+    if player.radio:
+        bits.append(f"📻 {player.radio}")
+    info = f"  {DOT}  ".join(bits)
+    if player.queue:
+        nxt = player.queue[0]
+        info += (f"\n**Up next** {DOT} {link(nxt, 60)} `{duration_text(nxt.duration)}`\n"
+                 + subtext(f"{len(player.queue)} in queue {DOT} {duration_text(player.queue_seconds())}"))
+    items = [top, line(), tdisplay(info)]
+    if live:
+        items += [line(), *Controls.rows(player)]
+    return panel(*items, colour=colour)
+
+
+def ended_card(message: str) -> discord.ui.LayoutView:
+    """What the now-playing message turns into when the music stops."""
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(panel(tdisplay(message), colour=BRAND))
+    return view
+
+
+class Controls(discord.ui.LayoutView):
+    """The now-playing message: one card with the song and every control."""
+
     def __init__(self, cog: "Music", guild_id: int) -> None:
         super().__init__(timeout=None)
         self.cog, self.guild_id = cog, guild_id
         player = cog.players.get(guild_id)
-        if player is not None:
-            paused = player.vc is not None and player.vc.is_paused()
-            self.pause_button.label = "Resume" if paused else "Pause"
-            self.pause_button.emoji = "▶️" if paused else "⏸️"
-            self.loop_button.emoji = LOOP_ICON[player.loop]
-            self.loop_button.style = discord.ButtonStyle.secondary if player.loop == "off" else discord.ButtonStyle.primary
-            track = player.current
-            if track is not None:
-                from .music_liked import LikeButton
-                self.add_item(LikeButton(guild_id, row=2))
-                service, _, _ = style(track)
-                target = track.origin if track.origin and service in ("Spotify", "Apple Music", "Deezer") else track.url
-                if target.startswith("http"):
-                    self.add_item(discord.ui.Button(label=f"Open on {service}"[:80], url=target, row=2))
+        self.add_item(now_layout(player, live=player is not None and player.current is not None) if player
+                      else panel(tdisplay("Nothing's playing. Queue something with `play`."), colour=BRAND))
+        for item in self.walk_children():
+            handler = getattr(item, "handler", None)
+            if handler is not None:
+                item.callback = getattr(self, handler)
+
+    @staticmethod
+    def rows(player: "Player") -> list[discord.ui.ActionRow]:
+        paused = player.vc is not None and player.vc.is_paused()
+
+        def b(label, emoji, handler, style_=discord.ButtonStyle.secondary):
+            button = discord.ui.Button(label=label, emoji=emoji, style=style_)
+            button.handler = handler
+            return button
+        loop_style = discord.ButtonStyle.secondary if player.loop == "off" else discord.ButtonStyle.primary
+        first = [b("Resume" if paused else "Pause", "▶️" if paused else "⏸️", "pause_button",
+                   discord.ButtonStyle.primary),
+                 b("Skip", "⏭️", "skip_button"), b("Stop", "⏹️", "stop_button", discord.ButtonStyle.danger),
+                 b(None, LOOP_ICON[player.loop], "loop_button", loop_style), b(None, "🔀", "shuffle_button")]
+        second = [b("Queue", "📜", "queue_button"), b(None, "🔉", "quieter_button"), b(None, "🔊", "louder_button"),
+                  b("Autoplay", "♾️", "autoplay_button",
+                    discord.ButtonStyle.success if player.autoplay else discord.ButtonStyle.secondary)]
+        third = []
+        track = player.current
+        if track is not None:
+            from .music_liked import LikeButton
+            third.append(LikeButton(player.guild.id))
+            service, _, _ = style(track)
+            target = track.origin if track.origin and service in ("Spotify", "Apple Music", "Deezer") else track.url
+            if target.startswith("http"):
+                third.append(discord.ui.Button(label=f"Open on {service}"[:80], url=target))
+        return [controls(*first), controls(*second)] + ([controls(*third)] if third else [])
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if str((interaction.data or {}).get("custom_id", "")).startswith("syke:like:"):
@@ -660,18 +726,19 @@ class Controls(discord.ui.View):
     def player(self) -> Player | None:
         return self.cog.players.get(self.guild_id)
 
-    @discord.ui.button(label="Pause", emoji="⏸️", style=discord.ButtonStyle.secondary, row=0)
-    async def pause_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _redraw(self, interaction: discord.Interaction) -> None:
+        await interaction.response.edit_message(view=Controls(self.cog, self.guild_id))
+
+    async def pause_button(self, interaction: discord.Interaction) -> None:
         player = self.player()
         if player is None:
             await interaction.response.send_message("Nothing's playing.", ephemeral=True)
             return
         if not player.pause():
             player.resume()
-        await interaction.response.edit_message(embed=player.now_card(), view=Controls(self.cog, self.guild_id))
+        await self._redraw(interaction)
 
-    @discord.ui.button(label="Skip", emoji="⏭️", style=discord.ButtonStyle.secondary, row=0)
-    async def skip_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def skip_button(self, interaction: discord.Interaction) -> None:
         player = self.player()
         if player is None or player.current is None:
             await interaction.response.send_message("Nothing's playing.", ephemeral=True)
@@ -682,49 +749,43 @@ class Controls(discord.ui.View):
         await interaction.response.send_message(embed=note(f"⏭️ {interaction.user.mention} skipped {title}"),
                                                 allowed_mentions=discord.AllowedMentions.none())
 
-    @discord.ui.button(label="Stop", emoji="⏹️", style=discord.ButtonStyle.danger, row=0)
-    async def stop_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def stop_button(self, interaction: discord.Interaction) -> None:
         player = self.player()
         if player is None:
             await interaction.response.send_message("Nothing's playing.", ephemeral=True)
             return
         await self.cog.end_party(player)
         player.stop()
-        await interaction.response.edit_message(embed=note(f"⏹️ {interaction.user.mention} stopped the music "
-                                                                f"and cleared the queue.", WARN), view=None)
+        await interaction.response.edit_message(
+            view=ended_card(f"⏹️ {interaction.user.mention} stopped the music and cleared the queue."))
         player.np = None
         player._arm_idle()
 
-    @discord.ui.button(label="Loop", emoji="➡️", style=discord.ButtonStyle.secondary, row=0)
-    async def loop_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def loop_button(self, interaction: discord.Interaction) -> None:
         player = self.player()
         if player is None:
             await interaction.response.send_message("Nothing's playing.", ephemeral=True)
             return
         player.loop = LOOPS[(LOOPS.index(player.loop) + 1) % len(LOOPS)]
-        await interaction.response.edit_message(embed=player.now_card(), view=Controls(self.cog, self.guild_id))
+        await self._redraw(interaction)
 
-    @discord.ui.button(label="Shuffle", emoji="🔀", style=discord.ButtonStyle.secondary, row=0)
-    async def shuffle_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def shuffle_button(self, interaction: discord.Interaction) -> None:
         player = self.player()
         if player is None or len(player.queue) < 2:
             await interaction.response.send_message("Need at least two songs queued to shuffle.", ephemeral=True)
             return
         random.shuffle(player.queue)
-        await interaction.response.edit_message(embed=player.now_card(), view=Controls(self.cog, self.guild_id))
+        await self._redraw(interaction)
 
-    @discord.ui.button(label="Queue", emoji="📜", style=discord.ButtonStyle.secondary, row=1)
-    async def queue_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def queue_button(self, interaction: discord.Interaction) -> None:
         player = self.player()
-        view = QueueView(self.cog, self.guild_id, interaction.user.id)
-        await interaction.response.send_message(embed=self.cog.queue_card(player, 0), view=view, ephemeral=True)
+        await interaction.response.send_message(view=QueueView(self.cog, self.guild_id, interaction.user.id),
+                                                ephemeral=True)
 
-    @discord.ui.button(emoji="🔉", style=discord.ButtonStyle.secondary, row=1)
-    async def quieter_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def quieter_button(self, interaction: discord.Interaction) -> None:
         await self._volume(interaction, -10)
 
-    @discord.ui.button(emoji="🔊", style=discord.ButtonStyle.secondary, row=1)
-    async def louder_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def louder_button(self, interaction: discord.Interaction) -> None:
         await self._volume(interaction, +10)
 
     async def _volume(self, interaction: discord.Interaction, change: int) -> None:
@@ -734,22 +795,41 @@ class Controls(discord.ui.View):
             return
         player.volume = max(0, min(200, player.volume + change))
         player.restart()
-        await interaction.response.edit_message(embed=player.now_card(), view=Controls(self.cog, self.guild_id))
+        await self._redraw(interaction)
 
-    @discord.ui.button(label="Autoplay", emoji="♾️", style=discord.ButtonStyle.secondary, row=1)
-    async def autoplay_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def autoplay_button(self, interaction: discord.Interaction) -> None:
         player = self.player()
         if player is None:
             await interaction.response.send_message("Nothing's playing.", ephemeral=True)
             return
         player.autoplay = not player.autoplay
-        await interaction.response.edit_message(embed=player.now_card(), view=Controls(self.cog, self.guild_id))
+        await self._redraw(interaction)
 
 
-class QueueView(discord.ui.View):
+class QueueView(discord.ui.LayoutView):
+    """The queue as one card, with ◀ ▶ when it runs over a page."""
+
     def __init__(self, cog: "Music", guild_id: int, owner: int, page: int = 0) -> None:
         super().__init__(timeout=180)
         self.cog, self.guild_id, self.owner, self.page = cog, guild_id, owner, page
+        self.render()
+
+    def render(self) -> None:
+        self.clear_items()
+        player = self.cog.players.get(self.guild_id)
+        pages = max(1, math.ceil(len(player.queue) / PAGE)) if player else 1
+        rows = []
+        if pages > 1:
+            back = discord.ui.Button(emoji="◀️", style=discord.ButtonStyle.secondary)
+            forward = discord.ui.Button(emoji="▶️", style=discord.ButtonStyle.secondary)
+            async def go_back(interaction: discord.Interaction) -> None:
+                await self._turn(interaction, -1)
+
+            async def go_forward(interaction: discord.Interaction) -> None:
+                await self._turn(interaction, 1)
+            back.callback, forward.callback = go_back, go_forward
+            rows.append(controls(back, forward))
+        self.add_item(embed_layout(self.cog.queue_card(player, self.page), rows=rows))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return interaction.user.id == self.owner
@@ -758,15 +838,8 @@ class QueueView(discord.ui.View):
         player = self.cog.players.get(self.guild_id)
         pages = max(1, math.ceil(len(player.queue) / PAGE)) if player else 1
         self.page = (self.page + step) % pages
-        await interaction.response.edit_message(embed=self.cog.queue_card(player, self.page), view=self)
-
-    @discord.ui.button(emoji="◀️", style=discord.ButtonStyle.secondary)
-    async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await self._turn(interaction, -1)
-
-    @discord.ui.button(emoji="▶️", style=discord.ButtonStyle.secondary)
-    async def forward(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await self._turn(interaction, 1)
+        self.render()
+        await interaction.response.edit_message(view=self)
 
 
 class SearchPick(discord.ui.View):
@@ -1199,7 +1272,7 @@ class Music(commands.Cog):
             player._cancel_idle()
             if player.np is not None:
                 with contextlib.suppress(discord.HTTPException):
-                    await player.np.edit(view=None)
+                    await player.np.edit(view=ended_card("👋 **Left the voice channel.**"))
             if reason == "idle":
                 await player.say(embed("👋 Left the voice channel", "Nothing was playing. `play` brings me back."))
         vc = guild.voice_client
@@ -1330,6 +1403,8 @@ class Music(commands.Cog):
     async def say(self, ctx, text: str | None = None, *, embed: discord.Embed | None = None, view=None,
                   ephemeral: bool = False, mention_author: bool = False, colour: discord.Colour | None = None):
         """Every music reply as a tidy embed: warnings in amber, the rest in SYKE purple."""
+        if isinstance(view, discord.ui.LayoutView):            # layout cards carry their own text
+            return await ctx.reply(view=view, mention_author=False, ephemeral=ephemeral)
         if embed is None:
             embed = note(text or "", colour or (WARN if ephemeral else BRAND))
         kwargs = {"embed": embed, "mention_author": False, "ephemeral": ephemeral}
@@ -1374,7 +1449,7 @@ class Music(commands.Cog):
         player.stop()
         if player.np is not None:
             with contextlib.suppress(discord.HTTPException):
-                await player.np.edit(view=None)
+                await player.np.edit(view=ended_card("⏹️ **Stopped** — the queue was cleared."))
             player.np = None
         player._arm_idle()
         await self.say(ctx, "⏹️ Stopped and cleared the queue.", mention_author=False)
@@ -1411,8 +1486,7 @@ class Music(commands.Cog):
         player = self.players.get(ctx.guild.id)
         pages = max(1, math.ceil(len(player.queue) / PAGE)) if player else 1
         page = max(1, min(page, pages)) - 1
-        view = QueueView(self, ctx.guild.id, ctx.author.id, page) if pages > 1 else None
-        await self.say(ctx, embed=self.queue_card(player, page), view=view, mention_author=False)
+        await self.say(ctx, view=QueueView(self, ctx.guild.id, ctx.author.id, page), mention_author=False)
 
     async def do_volume(self, ctx, level: int | None) -> None:
         player = self.players.get(ctx.guild.id)

@@ -534,7 +534,9 @@ class WrappedView(discord.ui.View):
     def _sync(self) -> None:
         self.prev.disabled = self.index == 0
         self.next.disabled = self.index >= len(self.pages) - 1
-        self.counter.label = f"{self.index + 1}/{len(self.pages)}"
+        author = getattr(self.pages[self.index]["embed"].author, "name", None) or ""
+        name = author.rsplit(" · ", 1)[-1] if " · " in author else ""
+        self.counter.label = (f"{name} · " if name else "") + f"{self.index + 1}/{len(self.pages)}"
 
     async def _show(self, interaction: discord.Interaction) -> None:
         self._sync()
