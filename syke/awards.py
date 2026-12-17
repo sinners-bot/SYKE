@@ -9,10 +9,10 @@ from datetime import datetime, timedelta, tzinfo
 
 import discord
 
+from .style import BRAND
 from .models import Msg
 from .traits import score_user
 
-BRAND = discord.Colour.from_str("#8B5CF6")
 GOLD = discord.Colour.from_str("#F5B301")
 WEEK = timedelta(days=7)
 MIN_WEEK_MESSAGES = 8   # to be judged on traits

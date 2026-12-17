@@ -242,7 +242,7 @@ async def test_unplayable_songs_are_skipped_with_a_note(rig):
     await p.start_or_queue()
     assert p.current.title == "c"
     notes = [m.kwargs["embed"].description for m in rig.text.sent if m.kwargs.get("embed") and
-             m.kwargs["embed"].title == "Skipped a song"]
+             m.kwargs["embed"].title == "⏭️ Skipped a song"]
     assert len(notes) == 2 and "gone" in notes[0]
 
 

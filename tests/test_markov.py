@@ -164,12 +164,12 @@ def test_mimic_respects_optout_and_needs_setup(lab, tmp_path):
     ctx = ctx_in(guild)
     run(cog.optout.callback(cog, ctx))
     run(cog.mimic.callback(cog, ctx, None))
-    assert ctx.replies[-1].title == "Off limits"
+    assert ctx.replies[-1].title == "⚠️ Off limits"
 
     cog.bot.storage.untrack(42, 1)
     stranger = ctx_in(guild, author_id=555)
     run(cog.mimic.callback(cog, stranger, None))
-    assert stranger.replies[-1].title == "No channels are being watched"
+    assert stranger.replies[-1].title == "⚠️ No channels are being watched"
 
 
 def test_collect_reads_history_into_corpus(lab):
@@ -647,7 +647,7 @@ def test_collect_since_reads_back_to_a_date(lab, monkeypatch):
     assert done.title == "Collection complete 🧫" and "**6** messages read" in done.description
     assert cog.bot.storage.corpus_size(42)[0] >= 6
     run(cog.collect.callback(cog, ctx, channel, amount="since whenever"))
-    assert ctx.replies[-1].title == "How far back?"
+    assert ctx.replies[-1].title == "⚠️ How far back?"
 
 
 async def test_unusable_ai_reply_is_retried_not_swapped_for_a_random_line(monkeypatch):

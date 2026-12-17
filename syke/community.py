@@ -14,6 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from .style import BRAND, OK, WARN, card
 from . import welcome as welcome_mod
 from .ai import write_welcome_roast
 from .awards import (
@@ -35,9 +36,6 @@ from .embedscript import build_vars, is_script, render as render_script
 
 log = logging.getLogger("syke.community")
 
-BRAND = discord.Colour.from_str("#8B5CF6")
-WARN = discord.Colour.from_str("#F59E0B")
-OK = discord.Colour.from_str("#22C55E")
 AWARDS_KEY = "awards"
 AWARDS_CHECK_MINUTES = 5
 AWARDS_GRACE = timedelta(hours=12)  # a missed slot (bot offline) still posts if it's this recent
@@ -50,7 +48,7 @@ ON_WORDS = {"on", "yes", "true", "enable", "1"}
 
 
 def embed(title: str, body: str = "", colour: discord.Colour = BRAND) -> discord.Embed:
-    return discord.Embed(title=title, description=body, colour=colour)
+    return card(title, body, colour)
 
 
 def problem(title: str, body: str) -> discord.Embed:

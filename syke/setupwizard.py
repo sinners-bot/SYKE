@@ -141,7 +141,7 @@ class SetupWizard(discord.ui.View):
         lines.append(f"**Auto-role:** {('<@&' + str(c['autorole']) + '>') if c.get('autorole') else 'skip'}")
         on = [TOGGLES[k][0] for k, v in c["toggles"].items() if v]
         lines.append(f"**Protection:** {', '.join(on) if on else 'none'}")
-        return embed("Review", "\n".join(lines) + f"\n\nPress **Apply** to switch these on. Server: **{g.name}**", WARN)
+        return embed("📋 Review", "\n".join(lines) + f"\n\nPress **Apply** to switch these on. Server: **{g.name}**", WARN)
 
     def _picked(self, key: str) -> str:
         cid = self.choices.get(key)

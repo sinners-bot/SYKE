@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 import discord
 from discord.ext import commands
 
+from .style import WARN as PARTY_COLOUR
 from . import ai
 from .music_liked import BRAND, InteractionCtx, row_to_track, song_key
 from .music_sources import Track
@@ -30,7 +31,6 @@ from .music_sources import Track
 log = logging.getLogger("syke.music.social")
 
 BLEND_MAX = 50
-PARTY_COLOUR = discord.Colour.from_str("#f59e0b")
 
 BLEND_PROMPT = """Two people's music libraries, as their top artists. Judge how close their tastes are (genres, \
 eras, moods), even when they don't share exact artists, and describe the overlap in ONE short casual line \

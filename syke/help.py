@@ -5,20 +5,22 @@ aliases and descriptions never drift from the real thing. Commands are sorted
 into categories by the CATALOG below; a test asserts every registered command
 appears in exactly one category, so nothing can silently go undocumented.
 
-The menu itself is a dropdown (discord.ui.Select): pick a category, read a tidy
-embed of its commands. `help <command>` shows a detailed card for one command
-or group (description, usage, aliases, sub-commands, who can use it).
+The menu is one card (Discord's layout components): a grouped home page, a page per
+category (split when long), and a page per command or group (usage, aliases,
+sub-commands, who can use it). A category picker plus Home / ◀ / ▶ / Search drive it.
 """
 
 from __future__ import annotations
 
 import contextlib
+import difflib
 from dataclasses import dataclass, field
 
 import discord
 from discord.ext import commands
 
-from .moderation import BRAND, OK, embed
+from .moderation import embed
+from .style import BRAND, DOT, header, line, panel, subtext, text
 
 # Access levels, shown on each category and command so people know what they
 # can actually run.
@@ -244,7 +246,7 @@ CATALOG: list[Category] = [
         "A neon Vegas economy: earn, shop, scheme and own a storefront.",
         ["daily", "weekly", "work", "jobs", "job", "hustle", "stocks", "pay", "balance", "deposit", "withdraw", "rich",
          "shop", "buy", "use", "inventory", "pawn", "rob", "crime", "heist", "jail", "bail",
-         "property", "cashup", "thestrip", "stripfeed", "economy", "house"],
+         "property", "cashup", "thestrip", "stripfeed", "striplive", "stripphotos", "economy", "house"],
         {
             "balance": "Your Players Club card — cash, chips, bank, net worth and tier (Bronze up to Black). "
                        "@mention someone to see theirs.",
@@ -289,6 +291,9 @@ CATALOG: list[Category] = [
                          "casino wins, weddings, cup champions, promotions, new arrivals) with a Play button. "
                          "`stripfeed off` stops it. Also `/strip feed`. When someone starts playing in one of your voice "
                          "channels, a \"come join\" post links it (at most every 3 hours; `striplive off` stops just those).",
+            "striplive": "Admins: `striplive on`/`off` — the \"come join\" posts when someone plays THE STRIP in a "
+                         "voice channel (at most one every 3 hours).",
+            "stripphotos": "Admins: `stripphotos on`/`off` — outfit photos from THE STRIP in the feed channel.",
             "economy": "SYKE's owners only: `economy on`/`off` opens or closes the Strip, plus `give`/`take`/`reset` "
                        "wallets.",
             "house": "SYKE owners: run the economy in any server — `give`/`take`/`set`/`peek`/`reset` wallets, "
@@ -301,9 +306,9 @@ CATALOG: list[Category] = [
                   ("Shops", ["shop", "buy", "use", "inventory", "pawn"]),
                   ("Crime", ["rob", "crime", "heist", "jail", "bail"]),
                   ("Property", ["property", "cashup"]),
-                  ("The game", ["thestrip", "stripfeed"]),
+                  ("The game", ["thestrip", "stripfeed", "striplive", "stripphotos"]),
                   ("SYKE owners", ["economy", "house"])],
-        access_of={"economy": OWNER, "house": OWNER, "stripfeed": ADMIN},
+        access_of={"economy": OWNER, "house": OWNER, "stripfeed": ADMIN, "striplive": ADMIN, "stripphotos": ADMIN},
     ),
     Category(
         "love", "💞", "Love", EVERYONE,
@@ -709,7 +714,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Guided setup", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Guided setup", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "striplive": "\"Come join\" posts", "stripphotos": "Outfit photos in the feed", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",
@@ -737,6 +742,30 @@ CATEGORY_BY_KEY = {c.key: c for c in CATALOG}
 CATEGORY_OF: dict[str, Category] = {name: c for c in CATALOG for name in c.commands}
 
 
+# How the home page groups the categories (and the order ◀ ▶ walks through them).
+GROUPS: list[tuple[str, list[str]]] = [
+    ("✨ Fun & social", ["profile", "ai", "games", "social", "love", "syke", "music", "learn"]),
+    ("💸 Money", ["economy", "casino"]),
+    ("🛠️ Server tools", ["setup", "community", "emoji"]),
+    ("🛡️ Safety", ["mod", "automod", "security"]),
+    ("📎 Everything else", ["meta"]),
+]
+ORDER = [key for _, keys in GROUPS for key in keys]
+# One short line per category for the home page.
+TAGLINE = {
+    "profile": "SYKE's read on people", "ai": "Talk to SYKE, or let it join in", "games": "Games, text toys, curses",
+    "social": "AFK, birthdays, Wrapped, memories", "love": "Marry, divorce, send gifts",
+    "syke": "His moods, grudges and diary", "music": "Play anything in voice", "learn": "Facts, trivia, tools",
+    "economy": "Earn, shop, scheme, own a store", "casino": "Blackjack, roulette, slots",
+    "setup": "Welcomes, verification, quick setup", "community": "Tickets, polls, roles, embeds",
+    "emoji": "Grow your emoji collection", "mod": "Warn, timeout, ban — all logged",
+    "automod": "Rules on every message", "security": "Anti-nuke, anti-raid, backups",
+    "meta": "About SYKE and your data",
+}
+WHO_ICON = {EVERYONE: "👥", EMOJIS: "😀", MODERATOR: "🛡️", ADMIN: "⚙️", OWNER: "👑"}
+TEXT_BUDGET = 3300          # Discord allows 4000 characters of text per menu; leave room for the frame
+
+
 def _sig(cmd: commands.Command) -> str:
     """A compact usage signature, preferring the command's declared `usage`."""
     usage = getattr(cmd, "usage", None)
@@ -755,7 +784,7 @@ def _short(cmd: commands.Command, cat: Category) -> str:
 
 def _line(cmd: commands.Command, cat: Category, prefix: str) -> str:
     lock = " 🔒" if cmd.name in cat.access_of else ""
-    return f"`{cmd.qualified_name}` {_short(cmd, cat)}{lock}"
+    return f"`{cmd.qualified_name}` {DOT} {_short(cmd, cat)}{lock}"
 
 
 def _live(bot, names: list[str]) -> list[commands.Command]:
@@ -767,105 +796,251 @@ def _live(bot, names: list[str]) -> list[commands.Command]:
     return out
 
 
-def category_embed(bot, cat: Category, prefix: str) -> discord.Embed:
-    e = embed(f"{cat.emoji} {cat.title}", cat.blurb)
-    sections = cat.sections or [("", cat.commands)]
-    for heading, names in sections:
-        cmds = _live(bot, names)
-        if not cmds:
-            continue
+def _who(level: str) -> str:
+    return f"{WHO_ICON.get(level, '👥')} {level}"
+
+
+def _avatar(bot) -> str | None:
+    avatar = getattr(getattr(bot, "user", None), "display_avatar", None)
+    return str(avatar.url) if avatar is not None else None
+
+
+def total_commands(bot) -> int:
+    return sum(len(_live(bot, c.commands)) for c in CATALOG)
+
+
+# --- page text --------------------------------------------------------------------------------------------------
+
+def home_text(bot, prefix: str, version: str) -> tuple[str, str, str]:
+    """(header, body, footer) of the home page."""
+    head = ("Your server's all-seeing, slightly unhinged friend — profiles, music, games, an economy, "
+            "and the tools to run the place.\n"
+            + subtext(f"Prefix `{prefix}`  {DOT}  slash commands work too  {DOT}  {total_commands(bot)} commands"))
+    blocks = []
+    for heading, keys in GROUPS:
+        rows = []
+        for key in keys:
+            cat = CATEGORY_BY_KEY[key]
+            rows.append(f"{cat.emoji} **{cat.title}** {DOT} {TAGLINE.get(key, cat.blurb)}")
+        blocks.append(f"### {heading}\n" + "\n".join(rows))
+    foot = subtext(f"Pick a category below, or `{prefix}help <command>` for any command  {DOT}  SYKE {version}")
+    return head, "\n".join(blocks), foot
+
+
+def category_pages(bot, cat: Category) -> list[list[tuple[str, list[commands.Command]]]]:
+    """The category's sections, split over pages when they don't fit one menu."""
+    sections = [(h, _live(bot, names)) for h, names in (cat.sections or [("", cat.commands)])]
+    sections = [(h, cmds) for h, cmds in sections if cmds]
+    pages, page, size = [], [], 0
+    for heading, cmds in sections:
+        cost = len(heading) + 8 + sum(len(c.qualified_name) + len(_short(c, cat)) + 10 for c in cmds)
+        if page and size + cost > TEXT_BUDGET - 600:
+            pages.append(page)
+            page, size = [], 0
+        page.append((heading, cmds))
+        size += cost
+    if page:
+        pages.append(page)
+    return pages or [[]]
+
+
+def category_text(bot, cat: Category, prefix: str, part: int = 0) -> tuple[str, str, str]:
+    pages = category_pages(bot, cat)
+    part = max(0, min(part, len(pages) - 1))
+    count = len(_live(bot, cat.commands))
+    head = f"{cat.blurb}\n" + subtext(f"{_who(cat.access)}  {DOT}  {count} commands"
+                                       + (f"  {DOT}  part {part + 1} of {len(pages)}" if len(pages) > 1 else ""))
+    blocks = []
+    for heading, cmds in pages[part]:
         if heading in INLINE_SECTIONS:
             value = " ".join(f"`{c.name}`" for c in cmds)
         else:
             value = "\n".join(_line(c, cat, prefix) for c in cmds)
-        if heading:
-            e.add_field(name=heading, value=value[:1024], inline=False)
-        else:
-            e.description = f"{cat.blurb}\n\n{value}"
-    note = "  •  🔒 = " + " / ".join(sorted(set(cat.access_of.values()))) if cat.access_of else ""
-    e.set_footer(text=f"{cat.access}{note}  •  {prefix}help <command> for usage")
-    return e
+        blocks.append((f"### {heading}\n" if heading else "") + value)
+    note = ("🔒 " + " / ".join(sorted(set(cat.access_of.values()))) + f"  {DOT}  ") if cat.access_of else ""
+    foot = subtext(f"{note}`{prefix}help <command>` for usage and examples")
+    return head, "\n".join(blocks), foot
 
 
-def overview_embed(bot, prefix: str, version: str) -> discord.Embed:
-    """A compact grid: each category with a few of its commands. The dropdown drills in."""
-    e = embed("🧠 SYKE", f"Prefix `{prefix}` · slash works too · `{prefix}help <command>` for details\n"
-                        "Pick a category below.")
-    for cat in CATALOG:
-        cmds = _live(bot, cat.commands)
-        shown = " ".join(f"`{c.name}`" for c in cmds[:4]) + (" …" if len(cmds) > 4 else "")
-        e.add_field(name=f"{cat.emoji} {cat.title} · {len(cmds)}", value=shown or "—", inline=True)
-    while len(e.fields) % 3:  # keep the grid even
-        e.add_field(name="\u200b", value="\u200b", inline=True)
-    total = sum(len(_live(bot, c.commands)) for c in CATALOG)
-    e.set_footer(text=f"SYKE {version}  •  {total} commands")
-    return e
-
-
-def command_embed(bot, cmd: commands.Command, prefix: str) -> discord.Embed:
+def command_text(bot, cmd: commands.Command, prefix: str) -> tuple[str, str, str]:
     cat = CATEGORY_OF.get(cmd.qualified_name.split()[0])
     detail = (cat.details.get(cmd.name) if cat else None) or cmd.description or cmd.short_doc or "No description yet."
-    e = embed(f"{(cat.emoji + ' ') if cat else ''}{prefix}{cmd.qualified_name}", detail)
-    sig = _sig(cmd)
-    e.add_field(name="Usage", value=f"`{prefix}{cmd.qualified_name}{(' ' + sig) if sig else ''}`", inline=False)
+    sig = _sig(cmd) or ("<sub-command>" if isinstance(cmd, commands.Group) else "")
+    parts = [f"**Usage**\n```\n{prefix}{cmd.qualified_name}{(' ' + sig) if sig else ''}\n```"]
     if getattr(cmd, "aliases", None):
-        e.add_field(name="Aliases", value=", ".join(f"`{a}`" for a in cmd.aliases), inline=False)
+        parts[0] += "**Also works as** " + " ".join(f"`{a}`" for a in cmd.aliases)
     if isinstance(cmd, commands.Group):
-        subs = [c for c in cmd.commands if not getattr(c, "hidden", False)]
+        subs = sorted((c for c in cmd.commands if not getattr(c, "hidden", False)), key=lambda c: c.name)
         if subs:
-            lines = []
-            for sub in sorted(subs, key=lambda c: c.name):
+            short = min([cmd.name, *cmd.aliases], key=len)
+            lines, used = [], 0
+            for sub in subs:
                 desc = (sub.description or sub.short_doc or "").strip()
-                lines.append(f"`{prefix}{cmd.qualified_name} {sub.name}` — {desc}" if desc
-                             else f"`{prefix}{cmd.qualified_name} {sub.name}`")
-            e.add_field(name="Sub-commands", value="\n".join(lines)[:1024], inline=False)
-    if cat:
-        who = cat.access_of.get(cmd.qualified_name.split()[0], cat.access)
-        e.set_footer(text=f"Who can use it: {who}  •  {cat.emoji} {cat.title}")
-    return e
+                row = f"`{short} {sub.name}`" + (f" {DOT} {desc[:90]}" if desc else "")
+                if used + len(row) > TEXT_BUDGET - 900 - len(detail):
+                    lines.append(subtext(f"…and {len(subs) - len(lines)} more"))
+                    break
+                lines.append(row)
+                used += len(row)
+            parts.append("**Sub-commands**\n" + "\n".join(lines))
+    who = cat.access_of.get(cmd.qualified_name.split()[0], cat.access) if cat else EVERYONE
+    where = f"  {DOT}  {cat.emoji} {cat.title}" if cat else ""
+    foot = subtext(f"{_who(who)}{where}  {DOT}  `<required>`  `[optional]`")
+    return detail[:1500], "\n\n".join(parts), foot
 
 
-class HelpView(discord.ui.View):
-    """A dropdown that swaps between the overview and each category."""
+# --- the menu ---------------------------------------------------------------------------------------------------
 
-    def __init__(self, bot, prefix: str, version: str, author_id: int, *, timeout: float = 150):
+class SearchForm(discord.ui.Modal):
+    def __init__(self, menu: "HelpMenu") -> None:
+        super().__init__(title="Find a command", timeout=300)
+        self.menu = menu
+        self.query = discord.ui.TextInput(label="Command", placeholder="e.g. play, ban, br color", max_length=60)
+        self.add_item(self.query)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.menu.search(interaction, self.query.value)
+
+
+class HelpMenu(discord.ui.LayoutView):
+    """The help menu: one card with the page, a category picker and Home / ◀ / ▶ / Search."""
+
+    def __init__(self, bot, prefix: str, version: str, author_id: int, *, page: str = "home",
+                 timeout: float = 300) -> None:
         super().__init__(timeout=timeout)
-        self.bot = bot
-        self.prefix = prefix
-        self.version = version
-        self.author_id = author_id
+        self.bot, self.prefix, self.version, self.author_id = bot, prefix, version, author_id
+        self.page, self.part, self.note = page, 0, ""
         self.message: discord.Message | None = None
+        self.render()
 
-        options = [discord.SelectOption(label="Menu overview", value="__home__",
-                                        description="All categories at a glance", emoji="🏠")]
-        for cat in CATALOG:
-            options.append(discord.SelectOption(
-                label=cat.title, value=cat.key, emoji=cat.emoji,
-                description=cat.blurb[:100]))
-        self.select = discord.ui.Select(placeholder="Browse a category…", options=options)
-        self.select.callback = self._on_select
-        self.add_item(self.select)
+    # pages
+    def _cat_key(self) -> str | None:
+        if self.page in CATEGORY_BY_KEY:
+            return self.page
+        if self.page.startswith("cmd:"):
+            cat = CATEGORY_OF.get(self.page[4:].split()[0])
+            return cat.key if cat else None
+        return None
+
+    def render(self, *, live: bool = True) -> None:
+        self.clear_items()
+        thumb = _avatar(self.bot)
+        if self.page == "home":
+            head, body, foot = home_text(self.bot, self.prefix, self.version)
+            title, colour = "SYKE · Help", BRAND
+        elif self.page.startswith("cmd:"):
+            cmd = self.bot.get_command(self.page[4:])
+            head, body, foot = command_text(self.bot, cmd, self.prefix)
+            title, colour, thumb = f"`{self.prefix}{cmd.qualified_name}`", BRAND, None
+        else:
+            cat = CATEGORY_BY_KEY[self.page]
+            head, body, foot = category_text(self.bot, cat, self.prefix, self.part)
+            title, colour, thumb = f"{cat.emoji} {cat.title}", BRAND, None
+        if self.note:
+            head = f"{head}\n> {self.note}"
+        items = [header(title, head, thumb), line(), text(body), line(), text(foot)]
+        if live:
+            items += [self._picker(), self._buttons()]
+        self.add_item(panel(*items, colour=colour))
+
+    def _picker(self) -> discord.ui.ActionRow:
+        current = self._cat_key()
+        options = [discord.SelectOption(label="Home", value="__home__", emoji="🏠",
+                                        description="Every category at a glance", default=self.page == "home")]
+        for key in ORDER:
+            cat = CATEGORY_BY_KEY[key]
+            options.append(discord.SelectOption(label=cat.title, value=key, emoji=cat.emoji,
+                                                description=cat.blurb[:100], default=key == current
+                                                and not self.page.startswith("cmd:")))
+        select = discord.ui.Select(placeholder="📂 Jump to a category…", options=options)
+
+        async def chosen(interaction: discord.Interaction) -> None:
+            value = select.values[0]
+            await self.go(interaction, "home" if value == "__home__" else value)
+        select.callback = chosen
+        return discord.ui.ActionRow(select)
+
+    def _buttons(self) -> discord.ui.ActionRow:
+        home = discord.ui.Button(emoji="🏠", style=discord.ButtonStyle.secondary, disabled=self.page == "home")
+        prev = discord.ui.Button(emoji="◀️", style=discord.ButtonStyle.secondary)
+        nxt = discord.ui.Button(emoji="▶️", style=discord.ButtonStyle.secondary)
+        find = discord.ui.Button(label="Search", emoji="🔎", style=discord.ButtonStyle.primary)
+        if self.page.startswith("cmd:") and self._cat_key():
+            back = CATEGORY_BY_KEY[self._cat_key()]
+            prev = discord.ui.Button(label=f"Back to {back.title}", emoji="↩️", style=discord.ButtonStyle.secondary)
+
+            async def go_back(interaction: discord.Interaction) -> None:
+                await self.go(interaction, back.key)
+            prev.callback = go_back
+            row = [home, prev, find]
+        else:
+            async def go_prev(interaction: discord.Interaction) -> None:
+                await self.step(interaction, -1)
+
+            async def go_next(interaction: discord.Interaction) -> None:
+                await self.step(interaction, 1)
+            prev.callback, nxt.callback = go_prev, go_next
+            row = [home, prev, nxt, find]
+
+        async def go_home(interaction: discord.Interaction) -> None:
+            await self.go(interaction, "home")
+
+        async def open_search(interaction: discord.Interaction) -> None:
+            await interaction.response.send_modal(SearchForm(self))
+        home.callback = go_home
+        find.callback = open_search
+        return discord.ui.ActionRow(*row)
+
+    # navigation
+    def _sequence(self) -> list[tuple[str, int]]:
+        seq = [("home", 0)]
+        for key in ORDER:
+            seq += [(key, n) for n in range(len(category_pages(self.bot, CATEGORY_BY_KEY[key])))]
+        return seq
+
+    async def _show(self, interaction: discord.Interaction) -> None:
+        self.render()
+        await interaction.response.edit_message(view=self)
+
+    async def go(self, interaction: discord.Interaction, page: str, part: int = 0) -> None:
+        self.page, self.part, self.note = page, part, ""
+        await self._show(interaction)
+
+    async def step(self, interaction: discord.Interaction, delta: int) -> None:
+        seq = self._sequence()
+        here = (self.page, self.part) if self.page in CATEGORY_BY_KEY or self.page == "home" else ("home", 0)
+        index = seq.index(here) if here in seq else 0
+        self.page, self.part = seq[(index + delta) % len(seq)]
+        self.note = ""
+        await self._show(interaction)
+
+    async def search(self, interaction: discord.Interaction, query: str) -> None:
+        cmd = resolve_command(self.bot, query)
+        if cmd is not None:
+            self.page, self.note = f"cmd:{cmd.qualified_name}", ""
+        else:
+            close = suggestions(self.bot, query)
+            self.note = (f"No command called `{query.strip()[:40]}`"
+                         + (" — did you mean " + ", ".join(f"`{c}`" for c in close) + "?" if close else "."))
+        await self._show(interaction)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
             await interaction.response.send_message(
-                "This menu isn't yours — run the help command yourself to drive it.", ephemeral=True)
+                f"This menu isn't yours — run `{self.prefix}help` to get your own.", ephemeral=True)
             return False
         return True
 
-    async def _on_select(self, interaction: discord.Interaction) -> None:
-        choice = self.select.values[0]
-        if choice == "__home__":
-            e = overview_embed(self.bot, self.prefix, self.version)
-        else:
-            e = category_embed(self.bot, CATEGORY_BY_KEY[choice], self.prefix)
-        await interaction.response.edit_message(embed=e, view=self)
-
     async def on_timeout(self) -> None:
-        self.select.disabled = True
+        self.render(live=False)
         if self.message is not None:
             with contextlib.suppress(discord.HTTPException):
                 await self.message.edit(view=self)
+
+
+def suggestions(bot, query: str, limit: int = 3) -> list[str]:
+    names = {n for c in bot.walk_commands() for n in (c.qualified_name, *getattr(c, "aliases", ()))}
+    return difflib.get_close_matches(query.strip().lower(), sorted(names), n=limit, cutoff=0.6)
 
 
 def resolve_command(bot, query: str) -> commands.Command | None:

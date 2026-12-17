@@ -17,11 +17,17 @@ from syke.strip_feed import StripFeed
 from syke.strip_slash import StripSlash
 from syke.help import (
     CATALOG,
+    CATEGORY_BY_KEY,
     CATEGORY_OF,
-    category_embed,
-    command_embed,
-    overview_embed,
+    ORDER,
+    TAGLINE,
+    HelpMenu,
+    category_pages,
+    category_text,
+    command_text,
+    home_text,
     resolve_command,
+    suggestions,
 )
 from syke.moderation import Moderation
 from syke.security import Security
@@ -113,18 +119,64 @@ def test_each_command_lives_in_exactly_one_category():
             seen[name] = cat.key
 
 
-def test_embeds_build_for_every_category(bot):
-    ov = overview_embed(bot, "!", "v1")
-    names = " ".join(f.name for f in ov.fields)
-    assert all(c.title in names for c in CATALOG)          # the overview is a grid of every category
-    assert len(ov) < 1200                                  # …and stays compact
+def _menu_text(view) -> str:
+    """Every bit of text in a layout menu."""
+    import discord
+    out = []
+
+    def walk(item):
+        if isinstance(item, discord.ui.TextDisplay):
+            out.append(item.content)
+        for child in getattr(item, "children", []) or []:
+            walk(child)
+    for item in view.children:
+        walk(item)
+    return "\n".join(out)
+
+
+def test_pages_build_for_every_category(bot):
+    head, body, foot = home_text(bot, "!", "v1")
+    assert all(CATEGORY_BY_KEY[k].title in body for k in ORDER)           # the home page lists every category
+    assert sorted(ORDER) == sorted(c.key for c in CATALOG) and set(TAGLINE) == set(ORDER)
+    assert len(head + body + foot) < 2000                                  # …and stays compact
     for cat in CATALOG:
-        e = category_embed(bot, cat, "!")
-        assert e.description and cat.title in e.title
-        body = e.description + "".join(f.value for f in e.fields)
-        for name in cat.commands:                          # every command is on its page
-            assert f"`{name}`" in body
-        assert len(e) < 1500                               # compact pages
+        text = ""
+        for part in range(len(category_pages(bot, cat))):
+            head, body, foot = category_text(bot, cat, "!", part)
+            assert len(head + body + foot) < 3800                          # fits one menu (4000 max)
+            text += body
+        for name in cat.commands:                                          # every command is on a page
+            assert f"`{name}`" in text, (cat.key, name)
+
+
+def test_menu_navigation(bot):
+    import asyncio
+
+    class Response:
+        def __init__(self):
+            self.edited = None
+
+        async def edit_message(self, **kw):
+            self.edited = kw
+
+    async def run():
+        menu = HelpMenu(bot, "!", "v1", author_id=5)
+        assert "SYKE · Help" in _menu_text(menu)
+        inter = types.SimpleNamespace(response=Response(), user=types.SimpleNamespace(id=5))
+        await menu.step(inter, 1)                                          # ▶ from home → first category
+        assert menu.page == ORDER[0] and inter.response.edited["view"] is menu
+        await menu.step(inter, -1)
+        assert menu.page == "home"
+        await menu.go(inter, "mod")
+        assert "Moderation" in _menu_text(menu) and "`warn`" in _menu_text(menu)
+        await menu.search(inter, "br")                                     # an alias finds the command page
+        assert menu.page == "cmd:boostrole" and "Back to Community" in str(
+            [getattr(c, "label", "") for row in menu.children[0].children for c in getattr(row, "children", [])])
+        await menu.search(inter, "plya")
+        assert "did you mean `play`" in _menu_text(menu)
+        assert len(_menu_text(menu)) < 4000
+    asyncio.run(run())
+    assert "play" in suggestions(bot, "plya")
 
 
 def test_sections_cover_exactly_the_categorys_commands():
@@ -137,17 +189,16 @@ def test_sections_cover_exactly_the_categorys_commands():
 
 def test_restricted_commands_show_their_own_access(bot):
     house = resolve_command(bot, "house")
-    assert "SYKE owners" in command_embed(bot, house, "!").footer.text
-    economy_page = category_embed(bot, next(c for c in CATALOG if c.key == "economy"), "!")
-    assert "🔒" in "".join(f.value for f in economy_page.fields)
+    assert "SYKE owners" in command_text(bot, house, "!")[2]
+    economy = next(c for c in CATALOG if c.key == "economy")
+    assert "🔒" in "".join(category_text(bot, economy, "!", n)[1] for n in range(len(category_pages(bot, economy))))
 
 
 def test_command_detail_includes_subcommands(bot):
     automod = resolve_command(bot, "automod")
-    e = command_embed(bot, automod, "!")
-    names = " ".join(f.value for f in e.fields)
-    assert "ignore" in names and "toxic" in names   # sub-commands are listed
-    assert any("Usage" == f.name for f in e.fields)
+    detail, body, foot = command_text(bot, automod, "!")
+    assert "ignore" in body and "toxic" in body   # sub-commands are listed
+    assert "**Usage**" in body
 
 
 def test_resolve_by_alias_and_subcommand(bot):

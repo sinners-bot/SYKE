@@ -9,6 +9,7 @@ from typing import Callable
 
 import discord
 
+from .style import BRAND
 from .cards import aura_page, build_pages, iq_page, leaderboard_page
 from .demo import build_demo_server
 from .markov import build_chain
@@ -16,7 +17,6 @@ from .profile import ServerAnalysis, analyze_server, build_profile
 from .roast import fallback_summary
 from .ship import read_ship, ship_embed
 
-BRAND = discord.Colour.from_str("#8B5CF6")
 TOUR_ID = "syke:tour"
 EXAMPLE_NOTE = "Example built from SYKE's fake demo members"
 

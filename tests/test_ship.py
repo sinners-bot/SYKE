@@ -57,11 +57,11 @@ def test_ship_command_uses_demo_chats(cog):
 
     ctx.author.bot = False
     run(cog.ship.callback(cog, ctx, ctx.author, None))
-    assert ctx.replies[-1].title == "That's just a mirror"
+    assert ctx.replies[-1].title == "⚠️ That's just a mirror"
 
     bot = types.SimpleNamespace(id=9, bot=True, display_name="Robo")
     run(cog.ship.callback(cog, ctx, bot, None))
-    assert ctx.replies[-1].title == "Nice try"
+    assert ctx.replies[-1].title == "⚠️ Nice try"
 
     run(cog.demo.callback(cog, ctx, True))
     zyro = types.SimpleNamespace(
@@ -82,7 +82,7 @@ def test_ship_command_uses_demo_chats(cog):
     opted = types.SimpleNamespace(id=5, bot=False, display_name="Vex", display_avatar=types.SimpleNamespace(url="http://v"))
     cog.bot.storage.set_optout(42, 5, True)
     run(cog.ship.callback(cog, ctx, opted, None))
-    assert ctx.replies[-1].title == "Off limits"
+    assert ctx.replies[-1].title == "⚠️ Off limits"
 
 
 def _history(items):
@@ -121,7 +121,7 @@ def test_tldr_summarises_a_long_channel_and_backfills(cog):
     ctx.channel = types.SimpleNamespace(id=7, name="general", history=_history([]))
     ctx.message = types.SimpleNamespace(id=1)
     run(cog.tldr.callback(cog, ctx))
-    assert ctx.replies[-1].title == "Nothing to summarise"
+    assert ctx.replies[-1].title == "⚠️ Nothing to summarise"
 
     lines = []
     for i in range(320):

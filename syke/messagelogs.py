@@ -23,15 +23,13 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord.ext import commands
 
+from .style import DANGER as DELETE_COLOUR, INFO as MEMBER_COLOUR, WARN as EDIT_COLOUR
 from . import removed
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator
 
 log = logging.getLogger("syke.messagelogs")
 
 KEY = "logs"
-DELETE_COLOUR = discord.Colour.from_str("#EF4444")
-EDIT_COLOUR = discord.Colour.from_str("#F59E0B")
-MEMBER_COLOUR = discord.Colour.from_str("#3B82F6")
 AUDIT_WINDOW = 15
 
 

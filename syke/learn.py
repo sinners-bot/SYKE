@@ -37,12 +37,12 @@ import discord
 import httpx
 from discord.ext import commands, tasks
 
+from .style import SKY as LEARN_COLOUR
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator, parse_duration
 
 log = logging.getLogger("syke.learn")
 
 KEY = "learn"
-LEARN_COLOUR = discord.Colour.from_str("#0EA5E9")
 UA = {"User-Agent": "SYKE-discord-bot/1.0 (Discord bot; educational commands)"}
 FACTS_API = "https://uselessfacts.jsph.pl/api/v2/facts/random"
 TRIVIA_API = "https://opentdb.com/api.php"

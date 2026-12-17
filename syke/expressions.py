@@ -17,6 +17,7 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, field
 
+from .style import BRAND, WARN, card
 import discord
 import httpx
 from PIL import Image, ImageSequence, UnidentifiedImageError
@@ -24,8 +25,6 @@ from PIL.Image import DecompressionBombError
 
 log = logging.getLogger("syke.expressions")
 
-BRAND = discord.Colour.from_str("#8B5CF6")
-WARN = discord.Colour.from_str("#F59E0B")
 
 EMOJI_MAX_BYTES = 256 * 1024
 STICKER_MAX_BYTES = 512 * 1024
@@ -52,7 +51,7 @@ class ImageProblem(Exception):
 
 
 def notice(title: str, body: str, colour: discord.Colour = WARN) -> discord.Embed:
-    return discord.Embed(title=title, description=body[:4096], colour=colour)
+    return card(title, body, colour)
 
 
 def guild_lock(guild_id: int) -> asyncio.Lock:

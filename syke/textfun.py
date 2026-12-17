@@ -20,6 +20,7 @@ from discord.ext import commands, tasks
 
 from . import ai
 from .expressions import notice
+from .style import BRAND, DOT, WARN, header, line, panel, subtext, text as text_block
 from .moderation import moderator
 from . import removed
 
@@ -287,6 +288,48 @@ EFFECT_BLURBS = {
 }
 
 
+# How the afflict menu shows each effect.
+TEXT_EFFECTS = ("drunk", "high", "uwu", "mock", "scramble", "keysmash", "stutter", "leet", "zalgo", "clap",
+                "reverse", "censor", "woke")
+SPECIAL_EFFECTS = ("translator", "narrator", "truthserum", "delay", "puppet", "hex")
+EFFECT_ICONS = {"drunk": "🍺", "high": "🌿", "uwu": "🥺", "mock": "🧽", "scramble": "🔀", "keysmash": "⌨️",
+                "stutter": "😰", "leet": "💻", "zalgo": "👹", "clap": "👏", "reverse": "🔁", "censor": "🕵️",
+                "woke": "🌈", "translator": "🌐", "narrator": "📖", "truthserum": "💉", "delay": "🐌",
+                "puppet": "🎭", "hex": "🕸️"}
+EFFECT_SHORT = {
+    "drunk": "Slurred, typo'd, random caps", "high": "Stretched vowels, trailing off…", "uwu": "Evewything uwu",
+    "mock": "SpOnGeBoB cAsE", "scramble": "Letters shuffled inside words", "keysmash": "Fingers slip on the keys",
+    "stutter": "N-nervous r-repeats", "leet": "H4ck3r sp34k", "zalgo": "C̷u̸r̵s̶e̷d̸ text",
+    "clap": "Claps 👏 between 👏 words", "reverse": "Backwards, sdrawkcab", "censor": "Words ████'d or ||hidden||",
+    "woke": "Kind and inclusive, whatever they meant", "translator": "A random language every time",
+    "narrator": "Narrated like a novel", "truthserum": "What they *really* meant, underneath",
+    "delay": "Everything lands 30–60 seconds late", "puppet": "Says the lines you queue with `puppet`",
+    "hex": "A cursed colour and a 💀 on every message",
+}
+PREVIEW_TEXT = "hey guys what is everyone doing tonight"
+SPECIAL_PREVIEW = {
+    "translator": "hola chicos, ¿qué hace todo el mundo esta noche?",
+    "narrator": "*Ada leaned back, eyes on the chat.* \"Hey guys,\" she ventured, \"what's everyone doing tonight?\"",
+    "truthserum": "hey guys what is everyone doing tonight\n💉 *(translation: please invite me to something)*",
+    "delay": "*(arrives 45 seconds later)* hey guys what is everyone doing tonight",
+    "puppet": "I once lost an argument to a vending machine.",
+    "hex": "hey guys what is everyone doing tonight  💀",
+}
+
+
+def preview(effect: str, text: str = PREVIEW_TEXT) -> str:
+    """What `text` looks like with the effect on — the same every time, for the menu."""
+    if effect in SPECIAL_PREVIEW:
+        return SPECIAL_PREVIEW[effect]
+    fn = EFFECTS[effect]
+    if fn is zalgo:
+        return zalgo(text, 1, random.Random(4))
+    try:
+        return fn(text, rng=random.Random(4))
+    except TypeError:
+        return fn(text)
+
+
 def parse_duration(text: str) -> int | None:
     """"5m" / "1h30m" / "45s" / "2d" → seconds. None if it isn't a duration."""
     text = (text or "").strip().lower()
@@ -348,6 +391,116 @@ async def vanish(message: discord.Message) -> bool:
         return True
     except discord.HTTPException:
         return False
+
+
+def _clip(text: str, size: int) -> str:
+    return text if len(text) <= size else text[:size - 1].rstrip() + "…"
+
+
+class AfflictMenu(discord.ui.LayoutView):
+    """Browse every effect with a live preview; with a target, picking one afflicts them."""
+
+    def __init__(self, cog: "TextFun", author_id: int, prefix: str, target=None, *, note: str = "",
+                 timeout: float = 300) -> None:
+        super().__init__(timeout=timeout)
+        self.cog, self.author_id, self.prefix, self.target = cog, author_id, prefix, target
+        self.effect: str | None = None
+        self.note = note
+        self.message: discord.Message | None = None
+        self.render()
+
+    def _gallery(self) -> list:
+        who = f"{self.target.mention}" if self.target is not None else "someone"
+        intro = (f"Stick an effect on {who}: everything they type comes out changed, reposted as them."
+                 + (f"\n> {self.note}" if self.note else "") + "\n"
+                 + subtext(f"🛡️ Manage Messages  {DOT}  `{self.prefix}afflict @user <effect> [10m]`  {DOT}  "
+                           f"`{self.prefix}cure @user` undoes it"))
+        rows = [f"{EFFECT_ICONS[e]} **{e}** {DOT} {_clip(preview(e), 52)}" for e in TEXT_EFFECTS]
+        special = [f"{EFFECT_ICONS[e]} **{e}** {DOT} {EFFECT_SHORT[e]}" + (" ✨" if e in AI_EFFECTS else "")
+                   for e in SPECIAL_EFFECTS]
+        body = (f"### ✍️ Text effects\n" + subtext(f"“{PREVIEW_TEXT}” becomes…") + "\n" + "\n".join(rows)
+                + "\n### 🪄 Special\n" + "\n".join(special))
+        foot = subtext("✨ written by SYKE's AI  " + DOT + "  add a time like `30m` and it wears off on its own")
+        title = f"😈 Afflict {self.target.display_name}" if self.target is not None else "😈 Afflictions"
+        return [header(title, intro), line(), text_block(body), line(), text_block(foot)]
+
+    def _detail(self, effect: str) -> list:
+        aliases = sorted(a for a, e in EFFECT_ALIASES.items() if e == effect)
+        sample = preview(effect)
+        lines = [EFFECT_SHORT[effect] + (" — written by SYKE's AI." if effect in AI_EFFECTS else "."),
+                 "",
+                 "**Before**\n> " + PREVIEW_TEXT if effect not in ("puppet",) else "**Before**\n> lol same",
+                 "**After**\n> " + sample.replace("\n", "\n> ")]
+        if aliases:
+            lines.append(subtext("Also: " + " ".join(f"`{a}`" for a in aliases[:8])))
+        who = self.target.mention if self.target is not None else "@user"
+        use = f"**Use it**\n```\n{self.prefix}afflict {getattr(self.target, 'display_name', '@user')} {effect} 30m\n```"
+        if effect == "puppet":
+            use += subtext(f"Then queue lines: `{self.prefix}puppet {who} <line>`")
+        return [header(f"{EFFECT_ICONS[effect]} {effect}", "\n".join(lines)), line(), text_block(use)]
+
+    def render(self, *, live: bool = True, result: tuple[str, str] | None = None) -> None:
+        self.clear_items()
+        if result is not None:
+            title, body = result
+            items = [header(title, body)]
+        elif self.effect is None:
+            items = self._gallery()
+        else:
+            items = self._detail(self.effect)
+        if live and result is None:
+            items += [self._picker()]
+            if self.effect is not None:
+                items.append(self._buttons())
+        self.add_item(panel(*items))
+
+    def _picker(self) -> discord.ui.ActionRow:
+        options = [discord.SelectOption(label=e, value=e, emoji=EFFECT_ICONS[e],
+                                        description=(EFFECT_SHORT[e].replace("*", "").replace("`", ""))[:100],
+                                        default=e == self.effect)
+                   for e in TEXT_EFFECTS + SPECIAL_EFFECTS]
+        placeholder = (f"😈 Afflict {self.target.display_name} with…" if self.target is not None
+                       else "🔎 Preview an effect…")
+        select = discord.ui.Select(placeholder=placeholder[:150], options=options)
+
+        async def chosen(interaction: discord.Interaction) -> None:
+            await self.choose(interaction, select.values[0])
+        select.callback = chosen
+        return discord.ui.ActionRow(select)
+
+    def _buttons(self) -> discord.ui.ActionRow:
+        back = discord.ui.Button(label="All effects", emoji="↩️", style=discord.ButtonStyle.secondary)
+
+        async def go_back(interaction: discord.Interaction) -> None:
+            self.effect = None
+            self.render()
+            await interaction.response.edit_message(view=self)
+        back.callback = go_back
+        return discord.ui.ActionRow(back)
+
+    async def choose(self, interaction: discord.Interaction, effect: str) -> None:
+        if self.target is None:
+            self.effect = effect
+            self.render()
+            await interaction.response.edit_message(view=self)
+            return
+        title, body, _ = await self.cog.afflict(interaction.guild, interaction.channel, self.target, effect, "",
+                                                self.prefix, by=interaction.user.id)
+        self.render(result=(title, body))
+        self.stop()
+        await interaction.response.edit_message(view=self)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message("This menu isn't yours.", ephemeral=True)
+            return False
+        return True
+
+    async def on_timeout(self) -> None:
+        self.render(live=False)
+        if self.message is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await self.message.edit(view=self)
 
 
 class TextFun(commands.Cog, name="TextFun"):
@@ -515,60 +668,69 @@ class TextFun(commands.Cog, name="TextFun"):
 
     @commands.hybrid_command(name="afflict", aliases=["curse"],
                              description="Make every message a user sends come out with a chat effect")
-    @app_commands.describe(member="Who to afflict",
+    @app_commands.describe(member="Who to afflict (leave empty to browse the effects)",
                            effect="drunk, uwu, censor, translator, narrator, truthserum, delay, puppet, hex…",
                            duration="How long, e.g. 10m or 2h (default: until cured; puppet: 5m)")
     @moderator("manage_messages")
-    async def afflict_cmd(self, ctx: commands.Context, member: discord.Member, effect: str,
+    async def afflict_cmd(self, ctx: commands.Context, member: discord.Member | None = None, effect: str = "",
                           duration: str = "") -> None:
-        eff = resolve_effect(effect)
-        if eff is None:
-            await ctx.reply(embed=notice("Unknown effect", f"Pick one: {EFFECT_LIST}."), ephemeral=True)
+        p = self.bot.display_prefix(ctx.guild.id) if hasattr(self.bot, "display_prefix") else "!"
+        eff = resolve_effect(effect) if effect else None
+        if member is None or eff is None:
+            note = ""
+            if effect and eff is None and effect.lower() not in ("list", "effects", "menu", "help", "all"):
+                note = f"There's no effect called `{effect[:30]}` — here's what there is."
+            menu = AfflictMenu(self, ctx.author.id, p, member, note=note)
+            msg = await ctx.reply(view=menu, ephemeral=member is None)
+            menu.message = msg if isinstance(msg, discord.Message) else None
             return
+        title, body, colour = await self.afflict(ctx.guild, ctx.channel, member, eff, duration, p,
+                                                 by=ctx.author.id)
+        await ctx.reply(embed=notice(title, body, colour), ephemeral=colour == WARN)
+
+    async def afflict(self, guild, channel, member, eff: str, duration: str, p: str,
+                      by: int) -> tuple[str, str, discord.Colour]:
+        """Stick an effect on someone. Returns the (title, body, colour) to show — the command and the menu share it."""
         if member.bot:
-            await ctx.reply(embed=notice("Can't do that", "Bots can't be afflicted."), ephemeral=True)
-            return
+            return "Can't do that", "Bots can't be afflicted.", WARN
         if eff in AI_EFFECTS and self.bot.settings.ai_provider == "none":
-            await ctx.reply(embed=notice("Needs the AI", f"**{eff}** is written by SYKE's AI, which is off here."),
-                            ephemeral=True)
-            return
+            return "Needs the AI", f"**{eff}** is written by SYKE's AI, which is off here.", WARN
         seconds = parse_duration(duration) if duration else (PUPPET_DEFAULT if eff == "puppet" else None)
         if duration and seconds is None:
-            await ctx.reply(embed=notice("How long?", "Try `10m`, `2h` or `1d`."), ephemeral=True)
-            return
-        previous = self.bot.storage.get_effect(ctx.guild.id, member.id)
+            return "How long?", "Try `10m`, `2h` or `1d`.", WARN
+        previous = self.bot.storage.get_effect(guild.id, member.id)
         if previous == "hex" and eff != "hex":
-            hex_role = self._hex_role(ctx.guild)
+            hex_role = self._hex_role(guild)
             if hex_role is not None and hex_role in member.roles:
                 with contextlib.suppress(discord.HTTPException):
                     await member.remove_roles(hex_role, reason="SYKE: new affliction")
-        self.bot.storage.set_effect(ctx.guild.id, member.id, eff, ctx.author.id)
-        self._set_expiry(ctx.guild.id, member.id, time.time() + seconds if seconds else None)
+        self.bot.storage.set_effect(guild.id, member.id, eff, by)
+        self._set_expiry(guild.id, member.id, time.time() + seconds if seconds else None)
         if eff != "puppet":
-            self._save_puppet(ctx.guild.id, member.id, None)
-        p = self.bot.display_prefix(ctx.guild.id)
+            self._save_puppet(guild.id, member.id, None)
         warnings = []
         if eff == "hex":
             marked = await self._hex(member)
             if not marked:
                 warnings.append("Give me **Manage Roles** so I can paint them with the hex colour.")
-            if not ctx.channel.permissions_for(ctx.guild.me).add_reactions:
+            if not channel.permissions_for(guild.me).add_reactions:
                 warnings.append("I need **Add Reactions** to 💀 their messages.")
             locked = False
         else:
             locked = await self._lock_to_text(member)
-            if ctx.guild.me is not None and not ctx.channel.permissions_for(ctx.guild.me).manage_webhooks:
+            if guild.me is not None and not channel.permissions_for(guild.me).manage_webhooks:
                 warnings.append("I need **Manage Webhooks** (and Manage Messages) to rewrite their messages.")
             if not locked:
                 warnings.append("Give me **Manage Roles** so I can lock them to plain text.")
         extra = "".join(f"\n⚠️ {w}" for w in warnings)
-        rules = ("\nThey can only type plain text now: no files, links, embeds, apps, reactions, stickers, "
+        rules = ("\n-# They can only type plain text now: no files, links, embeds, apps, reactions, stickers, "
                  "polls or voice messages." if locked else "")
-        timing = f"\nWears off in **{duration_words(seconds)}**." if seconds else ""
-        what = EFFECT_BLURBS.get(eff, f"Every message {{who}} sends will now come out **{eff}**'d.")
+        timing = f"\n⏳ Wears off in **{duration_words(seconds)}**." if seconds else ""
+        what = EFFECT_BLURBS.get(eff, f"Every message {{who}} sends will now come out **{eff}**.")
         what = what.format(who=member.mention, p=p, name=member.display_name)
-        await ctx.reply(embed=notice(EFFECT_TITLES.get(eff, "Afflicted 😈"),
-                                     f"{what}{rules}{timing}\nUndo with `{p}cure {member.display_name}`.{extra}"))
+        sample = "" if eff in ("puppet", "delay", "hex") else f"\n> {preview(eff)[:300]}"
+        title = EFFECT_TITLES.get(eff, f"{EFFECT_ICONS.get(eff, '😈')} {eff.capitalize()}")
+        return title, (f"{what}{sample}{timing}\nUndo with `{p}cure {member.display_name}`.{rules}{extra}"), BRAND
 
     @commands.hybrid_command(name="puppet", aliases=["ventriloquist"],
                              description="Queue lines for a puppeted user to 'say' (afflict them with puppet first)")

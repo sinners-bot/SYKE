@@ -10,14 +10,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from .style import BRAND, WARN
 from . import verify, welcome as welcome_mod
 from .awards import DAYS, DEFAULT_DAY, DEFAULT_HOUR, parse_day, parse_hour, schedule_text
 from .moderation import moderator
 
 log = logging.getLogger("syke.dashboard")
 
-BRAND = discord.Colour.from_str("#8B5CF6")
-WARN = discord.Colour.from_str("#F59E0B")
 TIMEOUT = 600
 TEXT_TYPES = [discord.ChannelType.text, discord.ChannelType.news]
 SECTIONS = (

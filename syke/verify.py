@@ -5,12 +5,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from .style import BRAND, WARN
 import discord
 
 log = logging.getLogger("syke.verify")
 
-BRAND = discord.Colour.from_str("#8B5CF6")
-WARN = discord.Colour.from_str("#F59E0B")
 VERIFY_BUTTON = "syke:verify"
 MAX_VERIFY_TEXT = 1000
 RESET_WORDS = {"reset", "off", "clear", "default", "none"}

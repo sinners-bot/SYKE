@@ -285,7 +285,7 @@ def test_restrict_refuses_higher_members_and_bots(mod):
     guild, boss, target = _setup(mod)
     ctx = Ctx(guild, target)
     run(mod.restrict.callback(mod, ctx, boss, details=""))
-    assert ctx.replies[-1].title == "Can't restrict them"
+    assert ctx.replies[-1].title == "⚠️ Can't restrict them"
     bot_member = Member(5)
     bot_member.bot = True
     run(mod.restrict.callback(mod, Ctx(guild, boss), bot_member, details=""))
@@ -343,9 +343,9 @@ def test_timeout_caps_and_applies(mod):
     guild, boss, target = _setup(mod)
     ctx = Ctx(guild, boss)
     run(mod.timeout.callback(mod, ctx, target, "30d", reason=""))
-    assert ctx.replies[-1].title == "Too long"
+    assert ctx.replies[-1].title == "⚠️ Too long"
     run(mod.timeout.callback(mod, ctx, target, "nope", reason=""))
-    assert ctx.replies[-1].title == "How long?"
+    assert ctx.replies[-1].title == "⚠️ How long?"
     run(mod.timeout.callback(mod, ctx, target, "10m", reason="cool off"))
     assert target.timed_out.total_seconds() == 600
     run(mod.untimeout.callback(mod, ctx, target, reason=""))
@@ -361,11 +361,11 @@ def test_lock_and_unlock_restore_previous_overwrites(mod):
     assert channel.overwrites_for(guild.default_role).send_messages is False
     assert channel.overwrites_for(guild.me).send_messages is True
     run(mod.lock.callback(mod, ctx, channel, reason=""))
-    assert ctx.replies[-1].title == "Already locked"
+    assert ctx.replies[-1].title == "⚠️ Already locked"
     run(mod.unlock.callback(mod, ctx, channel))
     assert channel.overwrites_for(guild.default_role).send_messages is True
     run(mod.unlock.callback(mod, ctx, channel))
-    assert ctx.replies[-1].title == "Not locked"
+    assert ctx.replies[-1].title == "⚠️ Not locked"
 
 
 def test_modlog_receives_actions(mod):
@@ -398,14 +398,14 @@ def test_moderation_cog_loads_alongside_syke(cog):
 
 
 def test_help_lists_moderation(cog):
-    from test_commands import FakeCtx
+    from test_commands import FakeCtx, menu_text
 
     ctx = FakeCtx()
     run(cog.help.callback(cog, ctx))
-    grid = " ".join(f.name for f in ctx.replies[-1].fields)
-    # The compact overview surfaces each category; the full command lists live one dropdown-click away.
-    assert "Moderation" in grid and "Automod" in grid and "Security" in grid
-    assert len(ctx.replies[-1]) <= 1500
+    home = menu_text(ctx.views[-1])
+    # The home page surfaces each category; the full command lists live one click away.
+    assert "Moderation" in home and "Automod" in home and "Security" in home
+    assert len(home) <= 2000
     assert len(help_lines("!")) <= 1024
 
 

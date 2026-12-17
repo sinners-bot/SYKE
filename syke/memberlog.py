@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 
+from .style import DANGER as LEAVE_COLOUR, OK as JOIN_COLOUR
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator
 from .embedscript import build_vars, is_script, render as render_script
 from .welcome import fill
@@ -32,8 +33,6 @@ from .welcome import fill
 log = logging.getLogger("syke.memberlog")
 
 KEY = "memberlog"
-JOIN_COLOUR = discord.Colour.from_str("#22C55E")
-LEAVE_COLOUR = discord.Colour.from_str("#EF4444")
 DEFAULT_JOIN = "{mention} joined **{server}** — member **#{count}**."
 DEFAULT_LEAVE = "**{name}** left **{server}**. Down to **{count}** members."
 TEXT_LIMIT = 1500

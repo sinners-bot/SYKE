@@ -279,7 +279,7 @@ class Player:
         try:
             await src.resolve_stream(track)
         except LookupError as error:
-            await self.say(problem("Skipped a song", f"**{track.label[:150]}**: {error}"))
+            await self.say(problem("⏭️ Skipped a song", f"**{track.label[:150]}**: {error}"))
             return False
         before, options, codec = src.ffmpeg_args(track, position=position, volume=self.volume,
                                                  filters=FILTERS.get(self.filter, ""))
@@ -318,7 +318,7 @@ class Player:
             if track.radio:   # a radio pick with no clean upload: just move on to the next one
                 log.info("Radio skipped %s: %s", track.label, error)
             else:
-                await self.say(problem("Skipped a song", f"**{track.label[:150]}**: {error}"))
+                await self.say(problem("⏭️ Skipped a song", f"**{track.label[:150]}**: {error}"))
             return False
         except Exception as error:
             log.warning("Lavalink couldn't play in %s: %s", self.guild.id, error)
@@ -439,7 +439,7 @@ class Player:
                         if await self._play(self.position()):
                             return
                     else:
-                        await self.say(problem("Skipped a song", f"**{track.label[:150]}**: {reason[:200]}"))
+                        await self.say(problem("⏭️ Skipped a song", f"**{track.label[:150]}**: {reason[:200]}"))
                 user_skip, self.skipping = self.skipping, False
                 await self._advance(user_skip=user_skip)
                 return

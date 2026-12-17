@@ -224,7 +224,7 @@ async def test_isolate_command_checks_rank_and_admins(iso):
     ctx = types.SimpleNamespace(guild=guild, author=mod, reply=reply, typing=lambda: _T())
     boss = Member(guild, 3, [guild.boss])
     await Isolation.isolate.callback(iso, ctx, boss, details="")
-    assert said[-1] == "Can't contaminate them"                                  # above the mod and above SYKE
+    assert said[-1] == "⚠️ Can't contaminate them"                                  # above the mod and above SYKE
     target = Member(guild, 4, [guild.vip])
     await Isolation.isolate.callback(iso, ctx, target, details="30m spamming")
     assert said[-1] == "☣️ user4 is contaminated" and iso.storage.isolation(GID, 4)["reason"] == "spamming"
@@ -232,7 +232,7 @@ async def test_isolate_command_checks_rank_and_admins(iso):
     await Isolation.unisolate.callback(iso, ctx, target, reason="")
     assert said[-1] == "🧼 user4 is decontaminated" and guild.vip in target.roles
     await Isolation.unisolate.callback(iso, ctx, target, reason="")
-    assert said[-1] == "Not contaminated"
+    assert said[-1] == "⚠️ Not contaminated"
 
 
 async def test_old_isolation_names_are_renamed(iso):

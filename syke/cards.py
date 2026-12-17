@@ -8,6 +8,7 @@ from typing import Callable
 
 import discord
 
+from .style import BRAND as NEUTRAL
 from .aura import AuraResult
 from .aura import bell_curve as aura_bell
 from .iq import IQResult, bell_curve
@@ -29,7 +30,6 @@ TRAIT_COLOURS: dict[str, discord.Colour] = {
     "serious": discord.Colour.from_str("#3B82F6"),
     "chaotic": discord.Colour.from_str("#F97316"),
 }
-NEUTRAL = discord.Colour.from_str("#8B5CF6")
 
 HIGHLIGHTS = [
     ("funniest", "😂 Funniest message", "None found. Tragic."),

@@ -74,7 +74,7 @@ def test_iq_and_top_iq_commands(cog):
     ctx = FakeCtx()
     ctx.author.display_avatar = type("A", (), {"url": "http://a"})()
     run(cog.iq.callback(cog, ctx, None))
-    assert ctx.replies[-1].title == "No channels are being watched"
+    assert ctx.replies[-1].title == "⚠️ No channels are being watched"
 
     run(cog.demo.callback(cog, ctx, True))
     run(cog.top.callback(cog, ctx, "iq"))

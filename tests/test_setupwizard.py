@@ -100,5 +100,5 @@ async def test_wizard_pages_and_toggles():
     await toggles[0].callback(interaction())
     assert view.choices["toggles"]["antiinvite"] is True
     await view.next(interaction())
-    assert edits[-1].title == "Review" and "Block invite links" in edits[-1].description
+    assert edits[-1].title == "📋 Review" and "Block invite links" in edits[-1].description
     assert "Apply" in [getattr(i, "label", None) for i in view.children]

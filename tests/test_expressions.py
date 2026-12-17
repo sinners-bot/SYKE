@@ -203,7 +203,7 @@ def test_private_links_are_refused_before_download(cog, monkeypatch):
     blocked = run(expressions.handle(
         cog.bot, Guild(), author(), kind="emoji", action="add", text="http://127.0.0.1/a.png", prefix="!",
     ))
-    assert blocked.title == "Couldn't add those"
+    assert blocked.title == "⚠️ Couldn't add those"
     assert "public image" in blocked.description
 
 
@@ -272,7 +272,7 @@ def test_steal_emoji_sticker_and_reaction(cog, monkeypatch):
     again = run(expressions.handle(
         cog.bot, guild, author(), kind="both", action="add", reply=reply, text="renamed", prefix="!",
     ))
-    assert again.title == "Already on this server"
+    assert again.title == "⚠️ Already on this server"
     assert len(guild.created) == 5
 
 
@@ -312,7 +312,7 @@ def test_add_from_file_link_and_reply(cog, monkeypatch):
 
     picture = message(attachments=[Attachment(png, "only.png", "image/png")])
     hinted = run(expressions.handle(cog.bot, guild, author(), kind="both", action="add", reply=picture, prefix="!"))
-    assert hinted.title == "That's a picture, not an emoji yet"
+    assert hinted.title == "⚠️ That's a picture, not an emoji yet"
     added = run(expressions.handle(
         cog.bot, guild, author(), kind="emoji", action="add", text="only", reply=picture, prefix="!",
     ))
@@ -325,7 +325,7 @@ def test_permissions_slots_and_management(cog):
         cog.bot, guild, author(), kind="emoji", action="add",
         attachments=[Attachment(_png(), "a.png", "image/png")], text="nope", prefix="!",
     ))
-    assert embed.title == "I need Manage Expressions"
+    assert embed.title == "⚠️ I need Manage Expressions"
     assert not guild.created
 
     guild.me.guild_permissions = discord.Permissions(create_expressions=True)
@@ -336,12 +336,12 @@ def test_permissions_slots_and_management(cog):
     assert added.title == "Added ✅"
     made = guild.emojis[0]
     blocked = run(expressions.handle(cog.bot, guild, author(), kind="emoji", action="remove", text="allowed", prefix="!"))
-    assert blocked.title == "I need Manage Expressions"
+    assert blocked.title == "⚠️ I need Manage Expressions"
     assert made.deleted is False
 
     guild.me.guild_permissions = discord.Permissions(manage_emojis=True)
     stranger = run(expressions.handle(cog.bot, guild, author(99), kind="emoji", action="remove", text="allowed", prefix="!"))
-    assert stranger.title == "Not yours"
+    assert stranger.title == "⚠️ Not yours"
     own = run(expressions.handle(cog.bot, guild, author(), kind="emoji", action="remove", text="allowed", prefix="!"))
     assert own.title == "Removed" and made.deleted
     assert cog.bot.storage.expression_added_by(42, "emoji", made.id) is None
@@ -386,7 +386,7 @@ def test_partial_failure_stops_when_slots_run_out(cog, monkeypatch):
     guild.create_custom_emoji = create_custom_emoji
     reply = message(content=f"<:one:{PNG_ID}> <:two:{GIF_ID}> <:three:123456789012345670>")
     embed = run(expressions.handle(cog.bot, guild, author(), kind="emoji", action="add", reply=reply, prefix="!"))
-    assert embed.title == "Added some"
+    assert embed.title == "⚠️ Added some"
     assert "out of static emoji slots" in embed.description
     assert calls["n"] == 2
 
@@ -460,7 +460,7 @@ def test_static_and_animated_slots_are_counted_separately(cog):
         ],
         prefix="!",
     ))
-    assert mixed.title == "Added some"
+    assert mixed.title == "⚠️ Added some"
     assert "out of animated emoji slots" in mixed.description
     assert "plain" in mixed.description
     assert [row[1] for row in guild.created[before:]] == ["plain"]
@@ -488,7 +488,7 @@ def test_message_link_and_command_wiring(cog, monkeypatch):
         cog.bot, guild, author(), kind="both", action="add",
         text="https://discord.com/channels/99/1/2", prefix="!",
     ))
-    assert wrong.title == "Can't open that message"
+    assert wrong.title == "⚠️ Can't open that message"
 
     target = message(content=f"<:linked:{PNG_ID}>")
 
@@ -519,14 +519,14 @@ def test_message_link_and_command_wiring(cog, monkeypatch):
     ctx.message.reference = types.SimpleNamespace(message_id=5, resolved=target, cached_message=None)
     ctx.channel = channel
     run(cog.steal.callback(cog, ctx, text=""))
-    assert ctx.replies[-1].title == "Already on this server"
+    assert ctx.replies[-1].title == "⚠️ Already on this server"
 
     bare = FakeCtx()
     bare.typing = ctx.typing
     bare.guild = guild
     bare.message = message(content="!steal")
     run(cog.steal.callback(cog, bare, text=""))
-    assert bare.replies[-1].title == "Nothing to grab"
+    assert bare.replies[-1].title == "⚠️ Nothing to grab"
 
     by_name = {command.name: command for command in cog.get_commands()}
     for name in ("steal", "emoji", "sticker"):

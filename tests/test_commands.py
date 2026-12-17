@@ -5,6 +5,20 @@ import types
 import discord
 import pytest
 
+def menu_text(view) -> str:
+    """Every bit of text in a layout menu (help, afflict…)."""
+    out = []
+
+    def walk(item):
+        if isinstance(item, discord.ui.TextDisplay):
+            out.append(item.content)
+        for child in getattr(item, "children", []) or []:
+            walk(child)
+    for item in view.children:
+        walk(item)
+    return "\n".join(out)
+
+
 class FakeCtx:
     def __init__(self, guild_id: int = 42):
         self.guild = types.SimpleNamespace(id=guild_id, me=None, get_channel=lambda cid: None)
@@ -33,7 +47,7 @@ def test_prefix_set_reset_and_validate(cog):
     assert "`?profile`" in ctx.replies[-1].description
 
     run(cog.prefix.callback(cog, ctx, "way too long"))
-    assert ctx.replies[-1].title == "Invalid prefix"
+    assert ctx.replies[-1].title == "⚠️ Invalid prefix"
     assert cog.bot.prefix_for(42) == "?"
 
     run(cog.prefix.callback(cog, ctx, "reset"))
@@ -55,9 +69,9 @@ def test_mention_only_prefix(cog):
     assert "only answers when mentioned" in ctx.replies[-1].description
 
     run(cog.help.callback(cog, ctx))
-    help_text = ctx.replies[-1].description
+    help_text = menu_text(ctx.views[-1])
     assert "@SYKE help <command>" in help_text        # mention prefix flows into the menu
-    assert any("AI" in f.name for f in ctx.replies[-1].fields)   # categories sit in the overview grid
+    assert "**AI**" in help_text                        # categories sit on the home page
 
     run(cog.prefix.callback(cog, ctx, None))
     assert "mentions only" in ctx.replies[-1].description
@@ -65,7 +79,7 @@ def test_mention_only_prefix(cog):
     run(cog.prefix.callback(cog, ctx, "<@999>"))
     assert cog.bot.prefix_for(42) == MENTION_ONLY
     run(cog.prefix.callback(cog, ctx, "<x>"))
-    assert ctx.replies[-1].title == "Invalid prefix"
+    assert ctx.replies[-1].title == "⚠️ Invalid prefix"
 
     run(cog.prefix.callback(cog, ctx, "!"))
     assert run(resolve_prefix(cog.bot, msg)) == ["<@999> ", "<@!999> ", "!"]
@@ -154,12 +168,13 @@ def test_help_uses_server_prefix(cog):
     cog.bot.set_prefix(42, "s.")
     ctx = FakeCtx()
     run(cog.help.callback(cog, ctx))
-    reply = ctx.replies[-1]
-    assert "s.help <command>" in reply.description        # custom prefix flows through
-    grid = " ".join(f.name for f in reply.fields)
+    text = menu_text(ctx.views[-1])
+    assert "s.help <command>" in text                      # custom prefix flows through
     for title in ("Profile", "Moderation", "Security", "The Strip", "Casino"):
-        assert title in grid                              # compact overview lists categories
-    assert len(reply) <= 1500
+        assert f"**{title}**" in text                      # the home page lists categories
+    assert len(text) <= 2000
+    run(cog.help.callback(cog, ctx, query="nonsense-xyz"))
+    assert "No command called `nonsense-xyz`" in menu_text(ctx.views[-1])
 
 
 def test_demo_toggle_and_sample(cog):
@@ -269,11 +284,11 @@ def test_diagnose_lists_missing_channel_permissions(cog, monkeypatch):
 def test_unknown_inputs_are_explained(cog):
     ctx = FakeCtx()
     run(cog.top.callback(cog, ctx, "smelly"))
-    assert ctx.replies[-1].title == "Unknown trait"
+    assert ctx.replies[-1].title == "⚠️ Unknown trait"
     run(cog.sample.callback(cog, ctx, "nobody"))
-    assert ctx.replies[-1].title == "Unknown demo member"
+    assert ctx.replies[-1].title == "⚠️ Unknown demo member"
     run(cog.top.callback(cog, ctx, "funny"))
-    assert ctx.replies[-1].title == "No channels are being watched"
+    assert ctx.replies[-1].title == "⚠️ No channels are being watched"
     assert "`!track #general`" in ctx.replies[-1].description
 
 
@@ -297,7 +312,7 @@ def test_servers_is_owner_only(cog, monkeypatch):
     _fake_guilds(monkeypatch, cog.bot, [10, 900])
     ctx = FakeCtx()
     run(cog.servers.callback(cog, ctx))
-    assert ctx.replies[-1].title == "Owners only"
+    assert ctx.replies[-1].title == "⚠️ Owners only"
 
     ctx.author.id = next(iter(cog.bot.settings.owner_ids))
     run(cog.servers.callback(cog, ctx))

@@ -29,13 +29,13 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 
+from .style import BRAND as UPDATE_COLOUR
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator
 from .owners import is_owner
 
 log = logging.getLogger("syke.botupdates")
 
 KEY = "updates"
-UPDATE_COLOUR = discord.Colour.from_str("#8B5CF6")
 SEND_GAP = 1.0
 
 

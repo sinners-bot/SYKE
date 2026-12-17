@@ -19,11 +19,11 @@ import discord
 import httpx
 from discord.ext import commands
 
+from .style import TEAL as TOOL_COLOUR
 from .moderation import WARN, embed
 
 log = logging.getLogger("syke.tools")
 
-TOOL_COLOUR = discord.Colour.from_str("#14B8A6")
 UA = {"User-Agent": "SYKE-discord-bot/1.0"}
 
 

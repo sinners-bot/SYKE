@@ -5,9 +5,9 @@ from __future__ import annotations
 import random
 import re
 
+from .style import BRAND
 import discord
 
-BRAND = discord.Colour.from_str("#8B5CF6")
 CONFIG_KEY = "welcome"
 DEFAULT_TITLE = "Welcome to {server}, {name} 👋"
 DEFAULT_TEXT = (

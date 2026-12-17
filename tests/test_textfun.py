@@ -515,3 +515,41 @@ def test_afflict_command_sets_duration_and_needs_ai_for_ai_effects(tcog, monkeyp
     assert "2h" in replies[-1].description and tcog._puppet_lines(42, 7) == []
     run(tcog.afflict_cmd.callback(tcog, ctx, member, "censor", "whenever"))
     assert "How long" in replies[-1].title
+
+
+def test_afflict_menu_browses_and_applies(tcog, monkeypatch):
+    from syke.textfun import AfflictMenu, SPECIAL_EFFECTS, TEXT_EFFECTS, EFFECTS, preview
+    from test_commands import menu_text
+    assert set(TEXT_EFFECTS + SPECIAL_EFFECTS) == set(EFFECTS)         # the menu shows every effect
+    guild, _ = _guild_with_roles()
+    tcog.bot.spawn = lambda coro: coro.close()
+    tcog.bot.display_prefix = lambda gid: "!"
+    member = _member(guild)
+    member.mention, member.display_name = "<@7>", "Ada"
+    sent = []
+
+    async def reply(content=None, **kw):
+        sent.append(kw)
+        return types.SimpleNamespace(id=1)
+    perms = types.SimpleNamespace(manage_webhooks=True, add_reactions=True)
+    channel = types.SimpleNamespace(permissions_for=lambda m: perms)
+    ctx = types.SimpleNamespace(guild=guild, reply=reply, author=types.SimpleNamespace(id=1), channel=channel)
+    run(tcog.afflict_cmd.callback(tcog, ctx))                           # no target: browse
+    menu = sent[-1]["view"]
+    assert isinstance(menu, AfflictMenu) and sent[-1]["ephemeral"] is True
+    text = menu_text(menu)
+    assert all(f"**{e}**" in text for e in EFFECTS) and preview("leet") in text and len(text) < 4000
+    run(tcog.afflict_cmd.callback(tcog, ctx, None, "sparkles"))         # unknown effect → the menu, with a note
+    assert "no effect called `sparkles`" in menu_text(sent[-1]["view"])
+
+    class Response:
+        async def edit_message(self, **kw):
+            self.kw = kw
+    inter = types.SimpleNamespace(response=Response(), guild=guild, channel=channel, user=types.SimpleNamespace(id=1))
+    run(menu.choose(inter, "drunk"))                                    # without a target: a preview page
+    assert "**Before**" in menu_text(menu) and "drunk" in menu_text(menu)
+    run(tcog.afflict_cmd.callback(tcog, ctx, member))                   # a target but no effect: pick one
+    picker = sent[-1]["view"]
+    assert picker.target is member and "Afflict Ada" in menu_text(picker)
+    run(picker.choose(inter, "censor"))
+    assert tcog.bot.storage.get_effect(42, 7) == "censor" and "cure Ada" in menu_text(picker)

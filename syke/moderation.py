@@ -26,14 +26,11 @@ from typing import Callable, Literal, Optional, TypeVar
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
+from .style import BRAND, DANGER, OK, WARN, card
 from . import removed
 
 log = logging.getLogger("syke.moderation")
 
-BRAND = discord.Colour.from_str("#8B5CF6")
-WARN = discord.Colour.from_str("#F59E0B")
-DANGER = discord.Colour.from_str("#EF4444")
-OK = discord.Colour.from_str("#22C55E")
 
 F = TypeVar("F", bound=Callable)
 
@@ -275,7 +272,7 @@ def pretty(permission: str) -> str:
 # Embeds
 
 def embed(title: str, body: str = "", colour: discord.Colour = BRAND) -> discord.Embed:
-    return discord.Embed(title=title, description=body, colour=colour)
+    return card(title, body, colour)
 
 
 def problem(title: str, body: str) -> discord.Embed:
@@ -295,15 +292,16 @@ def until(seconds: float | None) -> str:
 
 def action_embed(title: str, target, moderator, *, reason: str = "", duration: str | None = None,
                  case: int | None = None, colour: discord.Colour = BRAND, extra: str = "") -> discord.Embed:
-    lines = [f"**Member:** {getattr(target, 'mention', target)} (`{getattr(target, 'id', '?')}`)"]
+    lines = [f"👤 **Member** {getattr(target, 'mention', target)} `{getattr(target, 'id', '?')}`"]
     if moderator is not None:
-        lines.append(f"**By:** {getattr(moderator, 'mention', moderator)}")
+        lines.append(f"🛡️ **By** {getattr(moderator, 'mention', moderator)}")
     if duration:
-        lines.append(f"**Length:** {duration}")
-    lines.append(f"**Reason:** {reason or 'none given'}")
+        lines.append(f"⏳ **Length** {duration}")
+    lines.append(f"📝 **Reason** {reason or '*none given*'}")
     if extra:
         lines.append(extra)
     result = embed(title, "\n".join(lines), colour)
+    result.timestamp = discord.utils.utcnow()
     if case is not None:
         result.set_footer(text=f"Case #{case}")
     return result

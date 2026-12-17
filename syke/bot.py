@@ -21,6 +21,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from .style import BRAND, WARN, card
 from . import vision
 from .human import Human
 from .regular import Regular
@@ -170,8 +171,6 @@ log = logging.getLogger("syke")
 BLACKLIST_SEED = (1413573321798455386,)
 URL_GIF = re.compile(r"tenor\.com/|giphy\.com/|klipy\.com/|\.gif\b", re.IGNORECASE)
 
-BRAND = discord.Colour.from_str("#8B5CF6")
-WARN = discord.Colour.from_str("#F59E0B")
 ALL_TIMEZONES = sorted(available_timezones())
 DEMO_MESSAGES = build_demo_server(headline_volume=400)
 MAX_PREFIX_LENGTH = 5
@@ -307,7 +306,7 @@ def invite_view(url: str) -> discord.ui.View:
 
 
 def notice(title: str, body: str, colour: discord.Colour = WARN) -> discord.Embed:
-    return discord.Embed(title=title, description=body, colour=colour)
+    return card(title, body, colour)
 
 
 def corpus_row(message: discord.Message) -> tuple:
@@ -3056,19 +3055,20 @@ class SykeCommands(commands.Cog, name="SYKE"):
     @public()
     async def help(self, ctx: commands.Context, *, query: str = "") -> None:
         p = self.p(ctx)
+        page, note = "home", ""
         if query.strip():
             cmd = help_menu.resolve_command(self.bot, query)
-            if cmd is None:
-                await ctx.reply(
-                    embed=help_menu.embed("Not found 🤔",
-                                          f"No command called `{query}`. Run `{p}help` to see everything."),
-                    ephemeral=True)
-                return
-            await ctx.reply(embed=help_menu.command_embed(self.bot, cmd, p), ephemeral=True)
-            return
-        view = help_menu.HelpView(self.bot, p, VERSION, ctx.author.id)
-        msg = await ctx.reply(embed=help_menu.overview_embed(self.bot, p, VERSION),
-                              view=view, ephemeral=True)
+            if cmd is not None:
+                page = f"cmd:{cmd.qualified_name}"
+            else:
+                close = help_menu.suggestions(self.bot, query)
+                note = (f"No command called `{query.strip()[:40]}`"
+                        + (" — did you mean " + ", ".join(f"`{c}`" for c in close) + "?" if close else "."))
+        view = help_menu.HelpMenu(self.bot, p, VERSION, ctx.author.id, page=page)
+        if note:
+            view.note = note
+            view.render()
+        msg = await ctx.reply(view=view, ephemeral=True)
         view.message = msg if isinstance(msg, discord.Message) else None
 
     # Admins

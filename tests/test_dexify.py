@@ -83,12 +83,12 @@ def test_dexify_uses_a_stored_message(cog):
 def test_dexify_needs_a_target_and_respects_optout(cog):
     ctx = FakeCtx()
     run(cog.dexify.callback(cog, ctx, None))
-    assert ctx.replies[-1].title == "No channels are being watched"
+    assert ctx.replies[-1].title == "⚠️ No channels are being watched"
 
     cog.bot.storage.add_corpus(42, [(1, 1, 1234, "yeah we can go later", None, "Tester", 0, 0)])
     run(cog.optout.callback(cog, ctx))
     run(cog.dexify.callback(cog, ctx, None))
-    assert ctx.replies[-1].title == "Off limits"
+    assert ctx.replies[-1].title == "⚠️ Off limits"
 
     run(cog.dexify.callback(cog, ctx, None, text="just rewrite this please"))
     assert ELLIPSIS in ctx.replies[-1]
