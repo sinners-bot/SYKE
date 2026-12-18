@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from .style import BRAND, WARN
 import discord
+from .style import BRAND, OK, WARN, controls, line, panel, subtext, text
 
 log = logging.getLogger("syke.verify")
 
@@ -120,7 +120,7 @@ def panel_embed(prefix: str, settings: VerifySettings) -> discord.Embed:
         f"Press **Verify**, or run `{prefix}verify`.\n"
         "SYKE gives you the role this server uses as a gate. No personality test. Yet."
     )
-    embed = discord.Embed(title="Verify to enter", description=body, colour=BRAND)
+    embed = discord.Embed(title="Verify to enter", description=body, colour=OK)
     embed.set_footer(text="SYKE")
     return embed
 
@@ -361,12 +361,30 @@ def _can_post(guild, channel) -> bool:
     return bool(perms.send_messages and perms.embed_links)
 
 
-async def _edit_panel(channel, message_id: int, embed: discord.Embed) -> bool:
+def panel_layout(prefix: str, settings: VerifySettings) -> discord.ui.LayoutView:
+    """The public panel as a card. Its button has the persistent ID, so it works after restarts too."""
+    card = panel_embed(prefix, settings)
+    persistent = VerifyView()
+    button = discord.ui.Button(label="Verify", emoji="✅", style=discord.ButtonStyle.success, custom_id=VERIFY_BUTTON)
+    button.callback = persistent.confirm.callback
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(panel(text(f"## 🚪 {card.title}\n{card.description}"), line(), controls(button),
+                        text(subtext("Takes a second · you'll get access right away")), colour=OK))
+    return view
+
+
+async def _edit_panel(channel, message_id: int, prefix: str, settings: VerifySettings) -> bool:
     try:
         message = await channel.fetch_message(message_id)
-        await message.edit(embed=embed, view=VerifyView())
     except (discord.NotFound, discord.Forbidden, discord.HTTPException):
         return False
+    try:
+        await message.edit(content=None, embed=None, view=panel_layout(prefix, settings))
+    except discord.HTTPException:
+        try:      # a panel posted before the card layout: keep it as an embed
+            await message.edit(embed=panel_embed(prefix, settings), view=VerifyView())
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            return False
     return True
 
 
@@ -375,7 +393,7 @@ async def refresh_panel(bot, guild, prefix: str) -> bool:
     channel = _channel(guild, settings.panel_channel_id)
     if channel is None or not settings.panel_message_id:
         return False
-    return await _edit_panel(channel, settings.panel_message_id, panel_embed(prefix, settings))
+    return await _edit_panel(channel, settings.panel_message_id, prefix, settings)
 
 
 async def post_panel(bot, guild, here, prefix: str) -> discord.Embed:
@@ -396,9 +414,8 @@ async def post_panel(bot, guild, here, prefix: str) -> discord.Embed:
             f"Give SYKE **Send Messages** and **Embed Links** in {destination.mention}.",
             ok=False,
         )
-    embed = panel_embed(prefix, VerifySettings.load(bot, guild.id))
     if settings.panel_channel_id == destination.id and settings.panel_message_id:
-        if await _edit_panel(destination, settings.panel_message_id, embed):
+        if await _edit_panel(destination, settings.panel_message_id, prefix, VerifySettings.load(bot, guild.id)):
             return _embed("Panel updated ✅", f"The button in {destination.mention} shows the current wording.")
     old = _channel(guild, settings.panel_channel_id)
     if old is not None and settings.panel_message_id and getattr(old, "id", None) != destination.id:
@@ -408,7 +425,7 @@ async def post_panel(bot, guild, here, prefix: str) -> discord.Embed:
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             pass
     try:
-        message = await destination.send(embed=embed, view=VerifyView())
+        message = await destination.send(view=panel_layout(prefix, VerifySettings.load(bot, guild.id)))
     except discord.Forbidden:
         return _embed(
             "I can't post there",

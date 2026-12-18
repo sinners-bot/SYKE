@@ -31,6 +31,7 @@ from discord.ext import commands, tasks
 from .owners import is_owner
 from . import ai
 from .moderation import OK, WARN, embed, parse_duration, problem
+from .style import DOT, controls, line, panel, subtext, text
 
 log = logging.getLogger("syke.polls")
 
@@ -557,6 +558,69 @@ class Polls(commands.Cog, name="Polls"):
             view.add_item(voters)
         return view
 
+    def poll_layout(self, p: Poll, guild=None, ping: str | None = None) -> discord.ui.LayoutView:
+        """The poll as a card: each answer with its result bar and its vote button beside it."""
+        counts, voters, total = tally(p.options, self.votes(p.id))
+        hidden = p.blind and not p.closed
+        top = set(winners(counts)) if p.closed else set()
+        author = guild.get_member(p.author_id) if guild else None
+        by = f"Poll by {author.display_name}" if author else "Poll"
+        state = "closed" if p.closed else "live"
+        head = (f"-# {ping}\n" if ping else "") + f"-# 📊 {by} {DOT} {state}\n## {p.question[:250]}"
+        items: list = [text(head), line()]
+
+        def answer(i: int) -> str:
+            share = counts[i] / total if total else 0.0
+            mark = " 🏆" if i in top else ""
+            label = f"**{LETTERS[i]}** {DOT} {discord.utils.escape_markdown(p.options[i])}{mark}"
+            return label if hidden else f"{label}\n`{bar(share)}` {counts[i]} {DOT} {round(share * 100)}%"
+        beside = not p.closed and p.style != "list" and len(p.options) <= 8
+        if beside:                                   # the vote button sits right next to its answer
+            for i in range(len(p.options)):
+                items.append(discord.ui.Section(text(answer(i)), accessory=VoteButton(p.id, i, f"Vote {LETTERS[i]}")))
+        else:
+            items.append(text("\n".join(answer(i) for i in range(len(p.options)))))
+        if hidden:
+            items.append(text(subtext("🙈 Results stay hidden until the poll ends.")))
+        if p.prediction:
+            items += [line(), text(f"🔮 **SYKE's prediction** {DOT} {p.prediction[:900]}")]
+        if p.closed:
+            when = "closed"
+        elif p.ends_at:
+            when = f"ends <t:{int(p.ends_at)}:R>"
+        else:
+            when = "open until a mod ends it"
+        notes = [f"{voters} voter{'s' if voters != 1 else ''}", "anonymous" if p.anonymous else "votes are public"]
+        if p.multi:
+            notes.append("pick as many as you like")
+        if not p.closed:
+            notes.append("you can change your vote")
+        items += [line(), text(subtext(f" {DOT} ".join(notes) + f" {DOT} {when} {DOT} Poll #{p.id}"))]
+        if not p.closed:
+            if p.style == "list":
+                options = [discord.SelectOption(label=f"{LETTERS[i]} · {o}"[:100], value=str(i))
+                           for i, o in enumerate(p.options)]
+                items.append(controls(VoteSelect(p.id, options, p.multi)))
+            elif not beside:
+                buttons = [VoteButton(p.id, i, f"{LETTERS[i]} · {o}") for i, o in enumerate(p.options)]
+                items += [controls(*buttons[n:n + 5]) for n in range(0, len(buttons), 5)]
+            if not p.anonymous:
+                items.append(controls(VotersButton(p.id)))
+        view = discord.ui.LayoutView(timeout=None)
+        view.add_item(panel(*items, colour=OK if p.closed else POLL_COLOUR))
+        return view
+
+    def question_layout(self, q: Question, count: int, guild=None, ping: str | None = None) -> discord.ui.LayoutView:
+        card = self.question_card(q, count, guild)
+        head = (f"-# {ping}\n" if ping else "") + f"-# {card.author.name}\n## {card.title}"
+        buttons = [AnswerButton(q.id)] if not q.closed else []
+        buttons.append(AnswersButton(q.id))
+        view = discord.ui.LayoutView(timeout=None)
+        view.add_item(panel(text(head), text(card.description), line(),
+                            text(card.fields[0].value + f" {DOT} Question #{q.id}"), controls(*buttons),
+                            colour=card.colour))
+        return view
+
     def question_card(self, q: Question, count: int, guild=None) -> discord.Embed:
         author = guild.get_member(q.author_id) if guild else None
         by = f"Question from {author.display_name}" if author else "Question"
@@ -603,18 +667,29 @@ class Polls(commands.Cog, name="Polls"):
             p = self.poll(item_id)
             if p is None:
                 return
-            card, view, cid, mid = self.poll_card(p, guild), self.poll_view(p), p.channel_id, p.message_id
+            layout, cid, mid = self.poll_layout(p, guild), p.channel_id, p.message_id
+            card, view = self.poll_card(p, guild), self.poll_view(p)
         else:
             q = self.question(item_id)
             if q is None:
                 return
-            card, view = self.question_card(q, len(self.answers(q.id)), guild), self.question_view(q)
+            count = len(self.answers(q.id))
+            layout, card, view = self.question_layout(q, count, guild), self.question_card(q, count, guild), \
+                self.question_view(q)
             cid, mid = q.channel_id, q.message_id
         channel = guild.get_channel(cid) if guild else None
         if channel is None or not mid:
             return
-        with contextlib.suppress(discord.HTTPException, AttributeError):
-            await channel.get_partial_message(mid).edit(embed=card, view=view)
+        try:
+            message = channel.get_partial_message(mid)
+        except AttributeError:
+            return
+        try:
+            await message.edit(view=layout)
+        except discord.HTTPException:
+            # posted before the card layout: keep redrawing it the old way
+            with contextlib.suppress(discord.HTTPException, AttributeError):
+                await message.edit(embed=card, view=view)
 
     # Making polls
 
@@ -642,8 +717,8 @@ class Polls(commands.Cog, name="Polls"):
         ping, allowed, note = plan_ping(interaction.channel, interaction.user, getattr(interaction.guild, "me", None),
                                         ping_role, ping_everyone)
         try:
-            sent = await interaction.channel.send(ping, embed=self.poll_card(p, interaction.guild),
-                                                  view=self.poll_view(p), allowed_mentions=allowed)
+            sent = await interaction.channel.send(view=self.poll_layout(p, interaction.guild, ping),
+                                                  allowed_mentions=allowed)
         except discord.HTTPException:
             self.storage._write("DELETE FROM polls WHERE id = ?", (pid,))
             await interaction.followup.send(embed=problem("Couldn't post it", "I can't send messages here."),
@@ -845,8 +920,8 @@ class Polls(commands.Cog, name="Polls"):
         ping, allowed, note = plan_ping(interaction.channel, interaction.user, getattr(interaction.guild, "me", None),
                                         ping_role, ping_everyone)
         try:
-            sent = await interaction.channel.send(ping, embed=self.question_card(q, 0, interaction.guild),
-                                                  view=self.question_view(q), allowed_mentions=allowed)
+            sent = await interaction.channel.send(view=self.question_layout(q, 0, interaction.guild, ping),
+                                                  allowed_mentions=allowed)
         except discord.HTTPException:
             self.storage._write("DELETE FROM questions WHERE id = ?", (qid,))
             await interaction.response.send_message(embed=problem("Couldn't post it", "I can't send messages here."),

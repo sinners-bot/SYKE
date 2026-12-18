@@ -84,7 +84,13 @@ async def test_join_to_create_makes_a_channel_hidden_from_the_role():
     ov = created["overwrites"]
     assert role in ov and ov[role].view_channel is False and ov[role].connect is False   # the role can't see it
     assert member in ov and ov[member].connect is True
-    assert created["ch"].sent and "view" in str(created["ch"].sent[0]).lower()  # control panel posted
+    assert created["ch"].sent                                                   # control panel posted
+    card = created["ch"].sent[0]["view"]
+    ids = {getattr(i, "custom_id", None) for i in card.walk_children()}
+    assert {"vm:lock", "vm:unlock", "vm:hide", "vm:reveal", "vm:limit", "vm:rename", "vm:claim"} <= ids
+    labels = {getattr(i, "label", None) for i in card.walk_children()}
+    assert {"Lock", "Hide", "Limit", "Rename", "Claim"} <= labels               # labelled, not just emoji
+    assert all(i.callback is not None for i in card.walk_children() if isinstance(i, discord.ui.Button))
 
 
 async def test_cleanup_deletes_an_empty_channel():

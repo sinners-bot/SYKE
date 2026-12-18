@@ -17,11 +17,11 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, field
 
-from .style import BRAND, WARN, card
 import discord
 import httpx
 from PIL import Image, ImageSequence, UnidentifiedImageError
 from PIL.Image import DecompressionBombError
+from .style import BRAND, WARN, card
 
 log = logging.getLogger("syke.expressions")
 

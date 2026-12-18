@@ -182,6 +182,31 @@ def test_verify_rejects_bad_roles_and_the_wrong_channel(cog):
     assert ctx.replies[-1].title == "You're in ✅"
 
 
+def _words(view) -> str:
+    return "\n".join(i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay))
+
+
+def test_old_embed_panels_fall_back(cog):
+    """A panel posted before the card layout can't become a card; it's edited as an embed instead."""
+    from syke import verify
+
+    class Old:
+        def __init__(self):
+            self.edits = []
+
+        async def edit(self, **kw):
+            if isinstance(kw.get("view"), discord.ui.LayoutView):
+                raise discord.HTTPException(types.SimpleNamespace(status=400, reason="bad"), "v2")
+            self.edits.append(kw)
+    old = Old()
+
+    class Ch:
+        async def fetch_message(self, mid):
+            return old
+    ok = run(verify._edit_panel(Ch(), 1, "!", verify.VerifySettings(role_id=5, text="hi")))
+    assert ok and old.edits[-1]["embed"].description == "hi" and isinstance(old.edits[-1]["view"], VerifyView)
+
+
 def test_setup_panel_message_and_off(cog):
     verified = _role(5, "Verified")
     channel = Chan()
@@ -200,14 +225,15 @@ def test_setup_panel_message_and_off(cog):
     run(cog.verify_message.callback(cog, ctx, text="come in"))
     run(cog.verify_panel.callback(cog, ctx))
     assert ctx.replies[-1].title == "Panel posted ✅"
-    assert channel.sent[-1]["embed"].description == "come in"
-    assert channel.sent[-1]["view"].is_persistent()
-    assert channel.sent[-1]["view"].children[0].custom_id == VERIFY_BUTTON
+    card = channel.sent[-1]["view"]
+    assert "come in" in _words(card) and card.is_persistent()
+    assert [i.custom_id for i in card.walk_children() if isinstance(i, discord.ui.Button)] == [VERIFY_BUTTON]
     assert cog.bot.storage.verification(42)[4:] == (3, 100)
 
     run(cog.verify_message.callback(cog, ctx, text="welcome"))
     assert ctx.replies[-1].description == "The posted panel is updated."
-    assert channel.by_id[100].edits[-1]["embed"].description == "welcome"
+    assert "welcome" in _words(channel.by_id[100].edits[-1]["view"])
+    assert channel.by_id[100].edits[-1]["embed"] is None
     assert len(channel.sent) == 1
 
     run(cog.verify_panel.callback(cog, ctx))
@@ -215,7 +241,7 @@ def test_setup_panel_message_and_off(cog):
     assert len(channel.sent) == 1
 
     run(cog.verify_message.callback(cog, ctx, text="reset"))
-    assert channel.by_id[100].edits[-1]["embed"].description.startswith("Press **Verify**")
+    assert "Press **Verify**" in _words(channel.by_id[100].edits[-1]["view"])
 
     run(cog.verify_off.callback(cog, ctx))
     assert ctx.replies[-1].title == "Verification off"

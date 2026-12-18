@@ -3,6 +3,8 @@
 import tempfile
 import time
 import types
+
+import discord
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -128,6 +130,10 @@ async def test_trivia_scoring():
     cog, st = _cog()
     q = {"question": "2+2?", "choices": ["3", "4", "5", "22"], "answer": 1, "category": "Math", "difficulty": "hard"}
     view = TriviaView(cog, q, 1, 20)
+    sections = [i for i in view.walk_children() if isinstance(i, discord.ui.Section)]
+    assert [s.accessory.label for s in sections] == ["A", "B", "C", "D"]            # each answer has its button
+    start = "\n".join(i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert "## 2+2?" in start and f"<t:{view.ends}:R>" in start and "Math" in start
     said = []
     await view.guess(_interaction(8, said), 0)                   # wrong
     await view.guess(_interaction(7, said), 1)                   # right, first
@@ -141,9 +147,11 @@ async def test_trivia_scoring():
     view.message = types.SimpleNamespace(embeds=[], edit=edit)
     await view.finish()
     assert st.trivia_top(1) == [(7, 4, 1, 1), (9, 3, 1, 1), (8, 0, 0, 1)]   # hard = 3, +1 for first
-    card = edits[-1]["embed"]
-    assert card.fields[0].name == "Answer: B — 4" and card.fields[0].value.startswith("<@7> got it first (+4)")
-    assert all(b.disabled for b in view.children)
+    card = edits[-1]["view"]
+    words = "\n".join(i.content for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert "✅ **4**" in words and "🏆 <@7> got it first (+4)" in words and "also right: <@9>" in words
+    buttons = [i for i in card.walk_children() if isinstance(i, discord.ui.Button)]
+    assert all(b.disabled for b in buttons) and buttons[1].style == discord.ButtonStyle.success
     await view.finish()                                          # finishing twice changes nothing
     assert st.trivia_top(1)[0] == (7, 4, 1, 1)
 

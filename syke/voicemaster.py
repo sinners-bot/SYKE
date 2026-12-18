@@ -20,6 +20,7 @@ import time
 import discord
 from discord.ext import commands, tasks
 
+from .style import controls, line, panel, subtext, text
 from .moderation import BRAND, DANGER, OK, WARN, bot_lacks, embed, moderator
 
 log = logging.getLogger("syke.voicemaster")
@@ -110,7 +111,7 @@ class VoiceMaster(commands.Cog, name="VoiceMaster"):
             return
         self._set_owner(guild.id, channel.id, member.id)
         with contextlib.suppress(discord.HTTPException):
-            await channel.send(embed=self._panel_card(member), view=ControlPanel(self))
+            await channel.send(view=panel_layout(self, member, channel), allowed_mentions=discord.AllowedMentions.none())
 
     async def _maybe_cleanup(self, channel) -> None:
         if channel.id in self._busy or self._owner_of(channel.guild.id, channel.id) is None:
@@ -142,14 +143,6 @@ class VoiceMaster(commands.Cog, name="VoiceMaster"):
         await self.bot.wait_until_ready()
 
     # --- cards ---
-
-    def _panel_card(self, owner) -> discord.Embed:
-        card = embed("🔊 Voice controls",
-                     f"{owner.mention} — this is your channel. Use the buttons below (or `voice …` commands) to "
-                     "lock it, hide it, set a limit, rename it, or hand it over. It's deleted when everyone leaves.",
-                     BRAND)
-        card.set_footer(text="Only the owner (and mods) can use these")
-        return card
 
     def _can_control(self, member, channel) -> bool:
         owner = self._owner_of(channel.guild.id, channel.id)
@@ -486,3 +479,33 @@ class ControlPanel(discord.ui.View):
         self.cog._set_owner(interaction.guild.id, channel.id, interaction.user.id)
         await channel.set_permissions(interaction.user, overwrite=_owner_overwrite(), reason="VoiceMaster claim")
         await interaction.response.send_message("👑 You own this channel now.", ephemeral=True)
+
+
+PANEL_BUTTONS = (  # (method on ControlPanel, label) — same custom IDs, so the persistent panel answers after restarts
+    (("lock", "Lock"), ("unlock", "Unlock"), ("hide", "Hide"), ("reveal", "Reveal")),
+    (("limit", "Limit"), ("rename", "Rename"), ("claim", "Claim")),
+)
+
+
+def panel_layout(cog, owner, channel) -> discord.ui.LayoutView:
+    """The card posted in a new voice channel: whose it is, and labelled controls."""
+    persistent = ControlPanel(cog)
+    view = discord.ui.LayoutView(timeout=None)
+    rows = []
+    for row in PANEL_BUTTONS:
+        buttons = []
+        for name, label in row:
+            source = getattr(persistent, name)
+            button = discord.ui.Button(label=label, emoji=source.emoji, style=source.style,
+                                       custom_id=source.custom_id)
+            button.callback = source.callback
+            buttons.append(button)
+        rows.append(controls(*buttons))
+    view.add_item(panel(
+        text(f"-# 🔊 VoiceMaster\n## {getattr(channel, 'name', 'Your channel')}\n"
+             f"{owner.mention}, this channel is yours. It's deleted when everyone leaves."),
+        line(), *rows,
+        text(subtext("Only the owner and mods can use these · or type `voice lock`, `voice limit 5`, "
+                     "`voice permit @user`…")),
+        colour=BRAND))
+    return view

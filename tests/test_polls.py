@@ -106,8 +106,17 @@ def inner(c):
     return getattr(c, "item", c)
 
 
+def items_of(view):
+    walk = getattr(view, "walk_children", None)
+    return list(walk()) if walk else list(view.children)
+
+
 def labels_of(view):
-    return [getattr(inner(c), "label", None) for c in view.children]
+    return [label for c in items_of(view) if (label := getattr(inner(c), "label", None))]
+
+
+def words(view):
+    return "\n".join(i.content for i in items_of(view) if isinstance(i, discord.ui.TextDisplay))
 
 
 async def flush(cog):
@@ -138,17 +147,19 @@ async def test_mod_makes_a_poll_from_the_form_and_people_vote(world):
     bot, cog, guild = world
     p, it = await make_poll(cog, guild)
     assert p.options == ["Pepperoni", "Margherita", "Pineapple"] and p.prediction
-    card = guild.channel.sent[0].embed
-    assert card.title == "Best pizza topping?" and "SYKE's prediction" in [f.name for f in card.fields]
     view = guild.channel.sent[0].view
+    assert "## Best pizza topping?" in words(view) and "SYKE's prediction" in words(view)
+    assert "**A** · Pepperoni" in words(view) and guild.channel.sent[0].content is None
     labels = labels_of(view)
-    assert labels[:3] == ["A · Pepperoni", "B · Margherita", "C · Pineapple"] and "Voters" in labels
+    assert labels[:3] == ["Vote A", "Vote B", "Vote C"] and "Voters" in labels         # each beside its answer
+    sections = [i for i in view.walk_children() if isinstance(i, discord.ui.Section)]
+    assert [inner(s.accessory).custom_id for s in sections] == [f"syke:pv:{p.id}:{n}" for n in range(3)]
     for uid, option in ((2, 0), (3, 0), (4, 2)):
         await cog.vote_button(Interaction(guild, guild.members[uid]), p.id, option)
     await cog.vote_button(Interaction(guild, guild.members[4]), p.id, 1)        # changed mind
     await flush(cog)
     assert pl.tally(p.options, cog.votes(p.id))[0] == [2, 1, 0]
-    redrawn = guild.channel.edits[-1][1]["embed"].description
+    redrawn = words(guild.channel.edits[-1][1]["view"])
     assert "2 · 67%" in redrawn and "1 · 33%" in redrawn
     again = Interaction(guild, guild.members[2])
     await cog.vote_button(again, p.id, 0)                                         # press again = take back
@@ -169,6 +180,11 @@ async def test_polls_hold_fifteen_options_in_a_layout_discord_accepts(world):
         rows.setdefault(item.row, []).append(item.label)
     assert all(len(r) <= 5 for r in rows.values()) and max(rows) <= 4      # Discord: 5 rows of 5
     assert rows[2][-1] == "O · Option 15" and rows[3] == ["Voters"]
+    layout = cog.poll_layout(p, guild)                                       # the card: buttons under the list
+    count = sum(1 for _ in layout.walk_children()) + len(layout.children)
+    assert count <= 40 and all(len(r.children) <= 5 for r in layout.walk_children()
+                               if isinstance(r, discord.ui.ActionRow))
+    assert "**O** · Option 15" in words(layout)
     await cog.vote_button(Interaction(guild, guild.members[2]), p.id, 14)
     assert pl.tally(p.options, cog.votes(p.id))[0][14] == 1
     p.style = "list"
@@ -206,7 +222,7 @@ async def test_list_style_multi_choice_and_blind(world):
     bot, cog, guild = world
     p, _ = await make_poll(cog, guild, multi=True, blind=True, style="list")
     view = guild.channel.sent[0].view
-    select = inner(view.children[0])
+    select = next(inner(c) for c in view.walk_children() if isinstance(inner(c), discord.ui.Select))
     assert isinstance(select, discord.ui.Select) and select.max_values == 3
     await cog.vote_list(Interaction(guild, guild.members[2]), p.id, [0, 2])
     await cog.vote_list(Interaction(guild, guild.members[3]), p.id, [2])
@@ -228,7 +244,8 @@ async def test_closing_posts_results_with_a_comment_and_stops_votes(world):
     mid, content, kw = guild.channel.replies[-1]
     assert mid == guild.channel.sent[0].id and content == "<@1>"
     assert "Pepperoni wins (67%)" in kw["embed"].title and kw["embed"].description.count("*") >= 2
-    assert cog.poll(p.id).closed and guild.channel.edits[-1][1]["view"] is None
+    closed = guild.channel.edits[-1][1]["view"]
+    assert cog.poll(p.id).closed and labels_of(closed) == [] and "🏆" in words(closed)    # results, no buttons
     late = Interaction(guild, guild.members[5])
     await cog.vote_button(late, p.id, 1)
     assert "ended" in late.response.messages[0][0]
@@ -250,8 +267,8 @@ async def test_question_answers_are_private_and_counted_for_mods(world):
     it = Interaction(guild, guild.members[1])
     await cog.create_question(it, "Who would most likely adopt a dog?", "1d", "names")
     q = cog.question(1)
-    card = guild.channel.sent[0].embed
-    assert card.title == "Who would most likely adopt a dog?" and "Only admins and mods" in card.description
+    card = words(guild.channel.sent[0].view)
+    assert "## Who would most likely adopt a dog?" in card and "Only admins and mods" in card
     assert labels_of(guild.channel.sent[0].view) == ["Answer", "View answers (mods)"]
     for uid, answer in ((2, "Zara"), (3, "lucia"), (4, "<@3>"), (5, "zara obviously")):
         press = Interaction(guild, guild.members[uid])
@@ -307,14 +324,15 @@ async def test_polls_and_questions_can_ping_everyone_or_a_role(world):
     await cog.create_poll(it, "Movie night?", "Yes\nNo", "1h", anonymous=False, multi=False, blind=False,
                           style="buttons", ping_everyone="everyone", ping_role=_role())
     sent = guild.channel.sent[-1]
-    assert sent.content == "@everyone <@&7>" and sent.allowed_mentions.everyone
+    assert words(sent.view).startswith("-# @everyone <@&7>") and sent.allowed_mentions.everyone
     assert [r.id for r in sent.allowed_mentions.roles] == [7] and sent.allowed_mentions.users is False
     assert "⚠️" not in it.followups[-1][1]["embed"].description
     q = Interaction(guild, _pinger())
     await cog.create_question(q, "Who's the funniest?", "1d", "names", ping_everyone="here")
-    assert guild.channel.sent[-1].content == "@here" and guild.channel.sent[-1].allowed_mentions.everyone
+    assert words(guild.channel.sent[-1].view).startswith("-# @here") and guild.channel.sent[-1].allowed_mentions.everyone
     await cog.create_question(Interaction(guild, _pinger()), "No ping?", "1d", "text")
-    assert guild.channel.sent[-1].content is None and not guild.channel.sent[-1].allowed_mentions.everyone
+    assert "@" not in words(guild.channel.sent[-1].view).split("\n")[0] and \
+        not guild.channel.sent[-1].allowed_mentions.everyone
 
 
 async def test_pings_need_mention_everyone_unless_the_role_is_mentionable(world):
@@ -324,11 +342,12 @@ async def test_pings_need_mention_everyone_unless_the_role_is_mentionable(world)
     await cog.create_poll(plain, "Pizza?", "Yes\nNo", "", anonymous=False, multi=False, blind=False,
                           style="buttons", ping_everyone="everyone", ping_role=_role(mentionable=True))
     sent = guild.channel.sent[-1]
-    assert sent.content == "<@&7>" and not sent.allowed_mentions.everyone      # the role still pings, not @everyone
+    assert words(sent.view).startswith("-# <@&7>\n") and not sent.allowed_mentions.everyone   # the role still pings
     assert "Mention Everyone" in plain.followups[-1][1]["embed"].description
     locked = Interaction(guild, _pinger(allowed=False))
     await cog.create_question(locked, "Hm?", "1d", "text", ping_role=_role(mentionable=False))
-    assert guild.channel.sent[-1].content is None and "Mention Everyone" in locked.response.messages[-1][1]["embed"].description
+    assert not words(guild.channel.sent[-1].view).startswith("-# <@&") and \
+        "Mention Everyone" in locked.response.messages[-1][1]["embed"].description
 
 
 def test_picking_the_everyone_role_and_syke_missing_the_permission():
@@ -338,3 +357,23 @@ def test_picking_the_everyone_role_and_syke_missing_the_permission():
     content, allowed, note = pl.plan_ping(channel, _pinger(), _pinger(500, allowed=False), None, "here")
     assert content == "@here" and "I don't have" in note
     assert pl.ping_choice(["here", "everyone"]) == "everyone" and pl.ping_choice([]) is None
+
+
+async def test_polls_posted_before_the_card_layout_still_redraw(world):
+    bot, cog, guild = world
+    p, _ = await make_poll(cog, guild)
+
+    def old_message(mid):
+        channel = guild.channel
+
+        class Partial:
+            async def edit(self, **kw):
+                if isinstance(kw.get("view"), discord.ui.LayoutView):
+                    raise discord.HTTPException(NS(status=400, reason="bad"), "can't become a card")
+                channel.edits.append((mid, kw))
+        return Partial()
+    guild.channel.get_partial_message = old_message
+    await cog.vote_button(Interaction(guild, guild.members[2]), p.id, 0)
+    await flush(cog)
+    kw = guild.channel.edits[-1][1]
+    assert "1 · 100%" in kw["embed"].description and kw["view"] is not None

@@ -37,7 +37,7 @@ import discord
 import httpx
 from discord.ext import commands, tasks
 
-from .style import SKY as LEARN_COLOUR
+from .style import DOT, SKY as LEARN_COLOUR, line, panel, subtext, text
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator, parse_duration
 
 log = logging.getLogger("syke.learn")
@@ -494,17 +494,11 @@ class Learn(commands.Cog, name="Learn"):
             return False
         self._active.add(channel.id)
         view = TriviaView(self, q, channel.guild.id if channel.guild else 0, seconds)
-        letters = "🇦🇧🇨🇩"
-        card = discord.Embed(title="🧠 Trivia", colour=LEARN_COLOUR,
-                             description=f"**{discord.utils.escape_markdown(q['question'])}**\n\n" + "\n".join(
-                                 f"{letters[i]} {discord.utils.escape_markdown(c)}" for i, c in enumerate(q["choices"])))
-        card.set_footer(text=f"{q['category']} · {q['difficulty']} · {POINTS.get(q['difficulty'], 1)} pt"
-                             f" · ends in {seconds}s · one guess each")
         try:
             if reply_to is not None:
-                view.message = await reply_to.reply(embed=card, view=view)
+                view.message = await reply_to.reply(view=view)
             else:
-                view.message = await channel.send(embed=card, view=view)
+                view.message = await channel.send(view=view)
         except discord.HTTPException:
             self._active.discard(channel.id)
             return False
@@ -699,8 +693,11 @@ def _span(seconds: int) -> str:
     return f"{h} hour{'s' if h != 1 else ''}"
 
 
-class TriviaView(discord.ui.View):
-    """A–D buttons. One guess per person; when time's up the answer is revealed and points are saved."""
+class TriviaView(discord.ui.LayoutView):
+    """The question as a card: each answer with its letter button beside it. One guess per person; when time's up
+    the right answer lights up and points are saved."""
+
+    LETTERS = "🇦🇧🇨🇩"
 
     def __init__(self, cog: Learn, q: dict, guild_id: int, seconds: int) -> None:
         super().__init__(timeout=seconds)
@@ -710,10 +707,35 @@ class TriviaView(discord.ui.View):
         self.message = None
         self.channel_id: int | None = None
         self.done = False
+        self.ends = int(time.time() + seconds)
+        self.outcome = ""
+        self.buttons = []
         for i, label in enumerate("ABCD"[: len(q["choices"])]):
             button = discord.ui.Button(label=label, style=discord.ButtonStyle.secondary, custom_id=f"trivia:{i}")
             button.callback = self._make(i)
-            self.add_item(button)
+            self.buttons.append(button)
+        self.render()
+
+    def render(self) -> None:
+        self.clear_items()
+        q = self.q
+        pts = POINTS.get(q["difficulty"], 1)
+        head = (f"-# 🧠 Trivia {DOT} {q['category']} {DOT} {q['difficulty']} {DOT} {pts} pt{'s' if pts != 1 else ''}"
+                f"\n## {discord.utils.escape_markdown(q['question'])[:240]}")
+        items: list = [text(head), line()]
+        for i, choice in enumerate(q["choices"]):
+            label = f"{self.LETTERS[i]} {discord.utils.escape_markdown(choice)[:200]}"
+            if self.done:
+                label = f"✅ **{discord.utils.escape_markdown(choice)[:200]}**" if i == q["answer"] else f"~~{label}~~"
+            items.append(discord.ui.Section(text(label), accessory=self.buttons[i]))
+        items.append(line())
+        if self.done:
+            items.append(text(self.outcome))
+            items.append(text(subtext(f"{len(self.order)} answered {DOT} `trivia top` for the leaderboard")))
+        else:
+            items.append(text(subtext(f"⏳ ends <t:{self.ends}:R> {DOT} one guess each {DOT} "
+                                      "+1 for the fastest right answer")))
+        self.add_item(panel(*items, colour=OK if self.done else LEARN_COLOUR))
 
     def _make(self, index: int):
         async def pick(interaction: discord.Interaction) -> None:
@@ -752,24 +774,20 @@ class TriviaView(discord.ui.View):
         right, points = self.results()
         for uid, pts in points.items():
             self.cog.storage.add_trivia_result(self.guild_id, uid, pts, uid in right)
-        answer = self.q["choices"][self.q["answer"]]
-        for i, item in enumerate(self.children):
-            item.disabled = True
+        for i, button in enumerate(self.buttons):
+            button.disabled = True
             if i == self.q["answer"]:
-                item.style = discord.ButtonStyle.success
+                button.style = discord.ButtonStyle.success
         if right:
-            first = f"<@{right[0]}> got it first (+{points[right[0]]})"
-            others = f" · also right: {', '.join(f'<@{u}>' for u in right[1:6])}" if len(right) > 1 else ""
-            outcome = first + others
+            first = f"🏆 <@{right[0]}> got it first (+{points[right[0]]})"
+            others = f" {DOT} also right: {', '.join(f'<@{u}>' for u in right[1:6])}" if len(right) > 1 else ""
+            self.outcome = first + others
         else:
-            outcome = "Nobody got it." if self.order else "Nobody answered."
+            self.outcome = "😶 Nobody got it." if self.order else "😶 Nobody answered."
+        self.render()
         if self.message is not None:
-            card = self.message.embeds[0] if self.message.embeds else discord.Embed(title="🧠 Trivia")
-            card.add_field(name=f"Answer: {'ABCD'[self.q['answer']]} — {answer}"[:256], value=outcome[:1024],
-                           inline=False)
-            card.set_footer(text=f"{len(self.order)} answered · trivia top for the leaderboard")
             with contextlib.suppress(discord.HTTPException):
-                await self.message.edit(embed=card, view=self, allowed_mentions=discord.AllowedMentions.none())
+                await self.message.edit(view=self, allowed_mentions=discord.AllowedMentions.none())
 
     async def on_timeout(self) -> None:
         await self.finish()

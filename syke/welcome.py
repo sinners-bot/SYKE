@@ -5,8 +5,8 @@ from __future__ import annotations
 import random
 import re
 
-from .style import BRAND
 import discord
+from .style import BRAND
 
 CONFIG_KEY = "welcome"
 DEFAULT_TITLE = "Welcome to {server}, {name} 👋"
