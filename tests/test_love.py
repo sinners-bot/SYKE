@@ -119,9 +119,11 @@ async def test_free_ring_proposal_and_yes(tmp_path):
     ctx, bo = FakeCtx(uid=1, gid=GID), Member(2, "Bo")
     await cog.marry.callback(cog, ctx, bo)
     assert "proposal" in ctx.replies[-1].title.lower()
+    texts = [i.content for i in view_of(ctx).walk_children() if hasattr(i, "content")]
+    assert texts[0].startswith(f"-# {bo.mention}")                    # the one being asked is pinged from the card
     press = Press(2)
     await view_of(ctx).yes.callback(press)
-    assert "married" in press.edited[-1]["embed"].title.lower()
+    assert "married" in press.edited[-1]["view"].card.title.lower()
     assert game.married == {"1": "2", "2": "1"}
 
 
@@ -150,7 +152,7 @@ async def test_refund_when_the_game_says_no(tmp_path):
     game.refuse_marry = True
     press = Press(2)
     await view_of(ctx).yes.callback(press)
-    assert cash(db, 1) == before and "off" in press.edited[-1]["embed"].title.lower()
+    assert cash(db, 1) == before and "off" in press.edited[-1]["view"].card.title.lower()
 
 
 async def test_owned_ring_is_used_not_bought(tmp_path):
@@ -178,7 +180,7 @@ async def test_no_button_and_already_taken(tmp_path):
     await cog.marry.callback(cog, ctx, Member(2, "Bo"))
     press = Press(2)
     await view_of(ctx).no.callback(press)
-    assert not game.married and "not this time" in press.edited[-1]["embed"].title.lower()
+    assert not game.married and "not this time" in press.edited[-1]["view"].card.title.lower()
     game.married = {"1": "5", "5": "1"}
     ctx = FakeCtx(uid=1, gid=GID)
     await cog.marry.callback(cog, ctx, Member(2, "Bo"))

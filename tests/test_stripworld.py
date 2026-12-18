@@ -60,8 +60,10 @@ def test_storefront_economics():
     assert sw.shop_income(video, 1) == 150 and sw.shop_income(video, 3) == 300
     assert sw.upgrade_cost(video, 1) == 4_800
     row = {"register": 50, "level": 1, "collected_at": 0.0}
-    assert sw.pending(row, video, 10 * sw.HOUR) == 50 + 600
-    assert sw.pending(row, video, 999 * sw.HOUR) == 50 + 60 * sw.REGISTER_CAP_HOURS   # a register fills up
+    hourly = sw.shop_income(video, 1)                    # 60 base × INCOME_MULT (2.5) = 150 an hour
+    assert sw.pending(row, video, 10 * sw.HOUR) == 50 + 10 * hourly == 1_550
+    assert sw.pending(row, video, 999 * sw.HOUR) == 50 + hourly * sw.REGISTER_CAP_HOURS   # a register fills up
+    assert 40 <= video.price / hourly <= 60              # pays for itself in about two days, as intended
 
 
 def test_lookups_are_forgiving():

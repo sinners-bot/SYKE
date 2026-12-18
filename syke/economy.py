@@ -35,7 +35,7 @@ from discord.ext import commands
 from . import casino_art as art
 from .cardgames import Blackjack, HiLo, Shoe
 from .moderation import BRAND, OK, WARN, embed
-from .style import controls, embed_layout
+from .style import GOLD as GOLD_RICH, controls, embed_layout, result_card as style_result_card
 
 log = logging.getLogger("syke.economy")
 
@@ -808,7 +808,10 @@ class Economy(commands.Cog, name="Economy"):
             tag = medals[i] if i < 3 else f"`#{i + 1}`"
             tier = art.tier_for(row["net"])[0].title()
             lines.append(f"{tag} <@{row['user_id']}> — {self.money(row['net'])} · {tier}")
-        await ctx.reply(embed=embed(f"{self.e('crown')} Richest on the Strip", "\n".join(lines), BRAND))
+        e = embed(f"{self.e('crown')} Richest on the Strip", "\n".join(lines), GOLD_RICH)
+        e.set_author(name="THE STRIP")
+        e.set_footer(text=f"Net worth = cash + chips + bank · `{self.p(ctx)}balance` for your card")
+        await ctx.reply(view=result_card(e), allowed_mentions=discord.AllowedMentions.none())
 
     # -- admin --
     @commands.hybrid_group(name="economy", fallback="status", case_insensitive=True,
@@ -1145,11 +1148,8 @@ class Economy(commands.Cog, name="Economy"):
 
 # ── interactive tables ─────────────────────────────────────────────────────
 def result_card(e: discord.Embed) -> discord.ui.LayoutView:
-    """A finished result (slots, roulette, a Players Club card…) as a card; `.card` keeps the embed it came from."""
-    view = discord.ui.LayoutView(timeout=None)
-    view.card = e
-    view.add_item(embed_layout(e, image_first=True))
-    return view
+    """A finished result (slots, roulette, a Players Club card…) as a card, the art first."""
+    return style_result_card(e, image_first=True)
 
 
 class TableView(discord.ui.LayoutView):

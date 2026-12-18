@@ -104,11 +104,13 @@ def test_library_card_and_who_can_edit(liked):
     mine = LibraryView(liked, owner, 7)
     card = mine.card()
     assert card.title == "❤️ Your Liked songs" and "`10.`" in card.description and "Page 1/2" in card.footer.text
-    labels = [getattr(c, "label", None) for c in mine.children]
+    labels = [getattr(c, "label", None) for c in mine.walk_children()]
     assert {"Play", "Shuffle", "Add", "Edit", "Clear"} <= set(labels)
+    words = "\n".join(c.content for c in mine.walk_children() if hasattr(c, "content"))
+    assert "## ❤️ Your Liked songs" in words and "Page 1/2" in words                 # the card shows the page
     theirs = LibraryView(liked, owner, 8)
     assert theirs.card().title == "❤️ Echo's Liked songs"
-    labels = [getattr(c, "label", None) for c in theirs.children]
+    labels = [getattr(c, "label", None) for c in theirs.walk_children()]
     assert "Edit" not in labels and "Clear" not in labels and "Play" in labels       # others can listen, not edit
 
 

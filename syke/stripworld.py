@@ -33,7 +33,7 @@ from discord.ext import commands
 
 from . import casino_art as art
 from .moderation import BRAND, OK, WARN, embed
-from .style import DOT, controls, line, panel, subtext, text
+from .style import DOT, controls, line, panel, result_card, subtext, text
 
 HOUR = 3600
 
@@ -476,9 +476,10 @@ class StripWorld(commands.Cog, name="StripWorld"):
             body += "\n\n**Active**\n" + "\n".join(
                 f"{BUFF_INFO[b][0]} {BUFF_INFO[b][1]} · ends <t:{int(t)}:R>" for b, t in buffs.items() if b in BUFF_INFO)
         e = embed(f"🎒 {who.display_name}'s inventory", body, BRAND)
-        if worth:
-            e.set_footer(text=f"Pawn value ≈ {worth:,} cash")
-        await ctx.reply(embed=e)
+        e.set_author(name="THE STRIP")
+        e.set_footer(text=(f"Pawn value ≈ {worth:,} cash · " if worth else "") + f"`{self.p(ctx)}use <item>` · "
+                          f"`{self.p(ctx)}shop` for more")
+        await ctx.reply(view=result_card(e))
 
     @commands.hybrid_command(name="use", with_app_command=False, aliases=["open", "eat"], description="Use an item from your inventory")
     @app_commands.describe(item="What to use (add a colour for a paint job, e.g. 'paintjob #ff3ea5')")

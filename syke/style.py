@@ -93,14 +93,15 @@ def _media_url(asset) -> str | None:
 
 
 def embed_layout(e: discord.Embed, *, rows=(), status: str = "", thumbnail: str | None = None,
-                 colour: discord.Colour | None = None, image_first: bool = False) -> discord.ui.Container:
+                 colour: discord.Colour | None = None, image_first: bool = False,
+                 ping: str = "") -> discord.ui.Container:
     """Turn an embed's content into a layout card, with the menu's controls inside it.
 
     Title becomes a heading (linked when the embed has a URL), the author line sits above it in small text,
     fields become labelled blocks, the footer becomes small text, and `rows` (action rows) go at the bottom.
     With `image_first` the embed's picture comes straight after the heading (for art-led cards like the casino).
     """
-    head = []
+    head = [f"-# {ping}"] if ping else []          # mentions in a card ping, like message text
     author = getattr(e.author, "name", None)
     if author:
         head.append(f"-# {author}")
@@ -158,3 +159,32 @@ def embed_layout(e: discord.Embed, *, rows=(), status: str = "", thumbnail: str 
 
 def controls(*items) -> discord.ui.ActionRow:
     return discord.ui.ActionRow(*[i for i in items if i is not None])
+
+
+
+class CardView(discord.ui.LayoutView):
+    """A menu built from an embed: `show(embed, *buttons)` lays it out as a card with the buttons inside.
+    `.card` keeps the embed, so code and tests can still read what the card says."""
+
+    card: discord.Embed | None = None
+
+    def show(self, e: discord.Embed, *buttons, image_first: bool = False, ping: str = "") -> "CardView":
+        self.card = e
+        self.clear_items()
+        rows = [controls(*buttons)] if buttons else []
+        self.add_item(embed_layout(e, rows=rows, image_first=image_first, ping=ping))
+        return self
+
+
+def result_card(e: discord.Embed, *, image_first: bool = False) -> discord.ui.LayoutView:
+    """A finished result as a card with no controls (what a menu turns into when it's done)."""
+    view = discord.ui.LayoutView(timeout=None)
+    view.card = e
+    view.add_item(embed_layout(e, image_first=image_first))
+    return view
+
+
+def button(label: str | None, style: discord.ButtonStyle, callback, emoji=None, disabled: bool = False):
+    b = discord.ui.Button(label=label, style=style, emoji=emoji, disabled=disabled)
+    b.callback = callback
+    return b

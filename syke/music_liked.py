@@ -17,6 +17,7 @@ import discord
 from discord.ext import commands
 
 from .music_sources import Track
+from .style import button, controls, embed_layout
 
 log = logging.getLogger("syke.music.liked")
 
@@ -229,15 +230,31 @@ class ClearConfirm(discord.ui.View):
         await interaction.response.edit_message(content="Kept.", view=None)
 
 
-class LibraryView(discord.ui.View):
+class LibraryView(discord.ui.LayoutView):
+    """Someone's Liked songs as one card: the page of songs, then ◀ ▶, Play / Shuffle, and (for the owner) Add /
+    Edit / Clear."""
+
     def __init__(self, cog: "LikedSongs", owner, viewer_id: int, page: int = 0) -> None:
         super().__init__(timeout=900)
         self.cog, self.owner, self.owner_id, self.viewer_id, self.page = cog, owner, owner.id, viewer_id, page
         self.message: discord.Message | None = None
-        mine = owner.id == viewer_id
-        for item in (self.add_song, self.edit, self.clear):
-            if not mine:
-                self.remove_item(item)
+        b = discord.ButtonStyle
+        self.back = button(None, b.secondary, self._back, emoji="◀️")
+        self.forward = button(None, b.secondary, self._forward, emoji="▶️")
+        self.play_all = button("Play", b.success, self._play_all, emoji="🎧")
+        self.shuffle_play = button("Shuffle", b.primary, self._shuffle_play, emoji="🔀")
+        self.add_song = button("Add", b.secondary, self._add_song, emoji="➕")
+        self.edit = button("Edit", b.secondary, self._edit, emoji="✏️")
+        self.clear = button("Clear", b.danger, self._clear, emoji="🗑️")
+        self.render()
+
+    def render(self) -> None:
+        mine = self.owner_id == self.viewer_id
+        rows = [controls(self.back, self.forward, self.play_all, self.shuffle_play)]
+        if mine:
+            rows.append(controls(self.add_song, self.edit, self.clear))
+        self.clear_items()
+        self.add_item(embed_layout(self.card(), rows=rows))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.viewer_id:
@@ -275,38 +292,33 @@ class LibraryView(discord.ui.View):
         return card
 
     async def redraw(self, interaction: discord.Interaction | None = None) -> None:
+        self.render()
         if interaction is not None:
-            await interaction.response.edit_message(embed=self.card(), view=self)
+            await interaction.response.edit_message(view=self)
         elif self.message is not None:
             try:
-                await self.message.edit(embed=self.card(), view=self)
+                await self.message.edit(view=self)
             except discord.HTTPException:
                 pass
 
-    @discord.ui.button(emoji="◀️", style=discord.ButtonStyle.secondary, row=0)
-    async def back(self, interaction: discord.Interaction, _button) -> None:
+    async def _back(self, interaction: discord.Interaction) -> None:
         self.page = (self.page - 1) % self.pages()
         await self.redraw(interaction)
 
-    @discord.ui.button(emoji="▶️", style=discord.ButtonStyle.secondary, row=0)
-    async def forward(self, interaction: discord.Interaction, _button) -> None:
+    async def _forward(self, interaction: discord.Interaction) -> None:
         self.page = (self.page + 1) % self.pages()
         await self.redraw(interaction)
 
-    @discord.ui.button(label="Play", emoji="🎧", style=discord.ButtonStyle.success, row=1)
-    async def play_all(self, interaction: discord.Interaction, _button) -> None:
+    async def _play_all(self, interaction: discord.Interaction) -> None:
         await self.cog.play_library(InteractionCtx(interaction), self.owner, shuffle=False)
 
-    @discord.ui.button(label="Shuffle", emoji="🔀", style=discord.ButtonStyle.primary, row=1)
-    async def shuffle_play(self, interaction: discord.Interaction, _button) -> None:
+    async def _shuffle_play(self, interaction: discord.Interaction) -> None:
         await self.cog.play_library(InteractionCtx(interaction), self.owner, shuffle=True)
 
-    @discord.ui.button(label="Add", emoji="➕", style=discord.ButtonStyle.secondary, row=2)
-    async def add_song(self, interaction: discord.Interaction, _button) -> None:
+    async def _add_song(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_modal(AddForm(self))
 
-    @discord.ui.button(label="Edit", emoji="✏️", style=discord.ButtonStyle.secondary, row=2)
-    async def edit(self, interaction: discord.Interaction, _button) -> None:
+    async def _edit(self, interaction: discord.Interaction) -> None:
         rows = self.cog.library.songs(self.owner_id, self.page * PAGE, PAGE)
         if not rows:
             await interaction.response.send_message("Nothing to edit on this page.", ephemeral=True)
@@ -314,8 +326,7 @@ class LibraryView(discord.ui.View):
         await interaction.response.send_message("Pick songs from this page:", view=EditPicker(self, rows),
                                                 ephemeral=True)
 
-    @discord.ui.button(label="Clear", emoji="🗑️", style=discord.ButtonStyle.danger, row=2)
-    async def clear(self, interaction: discord.Interaction, _button) -> None:
+    async def _clear(self, interaction: discord.Interaction) -> None:
         total = self.cog.library.count(self.owner_id)
         if not total:
             await interaction.response.send_message("Your library is already empty.", ephemeral=True)
@@ -428,7 +439,7 @@ class LikedSongs(commands.Cog, name="LikedSongs"):
     async def show(self, ctx, member=None) -> None:
         owner = member or ctx.author
         view = LibraryView(self, owner, ctx.author.id)
-        view.message = await ctx.reply(embed=view.card(), view=view, mention_author=False,
+        view.message = await ctx.reply(view=view, mention_author=False,
                                        allowed_mentions=discord.AllowedMentions.none())
 
     # Commands

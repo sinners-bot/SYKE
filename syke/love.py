@@ -30,6 +30,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .moderation import BRAND, OK, WARN, embed
+from .style import CardView, button, result_card
 
 log = logging.getLogger(__name__)
 
@@ -174,21 +175,26 @@ class Chapel:
 
 
 # ── buttons ─────────────────────────────────────────────────────────────────
-class ProposalView(discord.ui.View):
-    def __init__(self, cog: "Love", ctx, member, ring: str, price: int) -> None:
+class ProposalView(CardView):
+    """The proposal card: Yes for the one being asked, No for either of them."""
+
+    def __init__(self, cog: "Love", ctx, member, ring: str, price: int, card: discord.Embed | None = None) -> None:
         super().__init__(timeout=PROPOSAL_SECONDS)
         self.cog, self.ctx, self.member, self.ring, self.price = cog, ctx, member, ring, price
         self.message: discord.Message | None = None
         self.done = False
         self.lock = asyncio.Lock()
+        self.yes = button("Yes", discord.ButtonStyle.success, self._yes, emoji="💍")
+        self.no = button("No", discord.ButtonStyle.secondary, self._no)
+        if card is not None:
+            self.show(card, self.yes, self.no, ping=member.mention)
 
     async def _finish(self, interaction, e) -> None:
         self.done = True
         self.stop()
-        await interaction.edit_original_response(embed=e, view=None)
+        await interaction.edit_original_response(view=result_card(e))
 
-    @discord.ui.button(label="Yes 💍", style=discord.ButtonStyle.success)
-    async def yes(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _yes(self, interaction: discord.Interaction) -> None:
         if interaction.user.id != self.member.id:
             await interaction.response.send_message("This proposal isn't for you. 👀", ephemeral=True)
             return
@@ -199,8 +205,7 @@ class ProposalView(discord.ui.View):
             out = await self.cog.chapel.wed(self.ctx.guild.id, self.ctx.author, self.member, self.ring)
             await self._finish(interaction, self.cog.wed_embed(self.ctx, self.member, self.ring, out))
 
-    @discord.ui.button(label="No", style=discord.ButtonStyle.secondary)
-    async def no(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _no(self, interaction: discord.Interaction) -> None:
         who = interaction.user.id
         if who not in (self.member.id, self.ctx.author.id):
             await interaction.response.send_message("This proposal isn't for you. 👀", ephemeral=True)
@@ -218,16 +223,23 @@ class ProposalView(discord.ui.View):
             return
         self.done = True
         with contextlib.suppress(discord.HTTPException):
-            await self.message.edit(embed=embed("⌛ No answer", f"{self.member.mention} never answered. The ring stays in "
-                                                f"{self.ctx.author.mention}'s pocket.", WARN), view=None)
+            await self.message.edit(view=result_card(embed(
+                "⌛ No answer", f"{self.member.mention} never answered. The ring stays in "
+                f"{self.ctx.author.mention}'s pocket.", WARN)))
 
 
-class ConfirmView(discord.ui.View):
-    def __init__(self, author_id: int, on_yes) -> None:
+class ConfirmView(CardView):
+    """Are-you-sure card: the confirm button runs `on_yes` and shows what it returns."""
+
+    def __init__(self, author_id: int, on_yes, card: discord.Embed | None = None) -> None:
         super().__init__(timeout=CONFIRM_SECONDS)
         self.author_id, self.on_yes = author_id, on_yes
         self.message: discord.Message | None = None
         self.done = False
+        self.confirm = button("Yes, end it", discord.ButtonStyle.danger, self._confirm)
+        self.cancel = button("Never mind", discord.ButtonStyle.secondary, self._cancel)
+        if card is not None:
+            self.show(card, self.confirm, self.cancel)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -235,25 +247,23 @@ class ConfirmView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Yes, end it", style=discord.ButtonStyle.danger)
-    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _confirm(self, interaction: discord.Interaction) -> None:
         if self.done:
             return
         self.done = True
         self.stop()
         await interaction.response.defer()
-        await interaction.edit_original_response(embed=await self.on_yes(), view=None)
+        await interaction.edit_original_response(view=result_card(await self.on_yes()))
 
-    @discord.ui.button(label="Never mind", style=discord.ButtonStyle.secondary)
-    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def _cancel(self, interaction: discord.Interaction) -> None:
         self.done = True
         self.stop()
-        await interaction.response.edit_message(embed=embed("Phew", "Nothing changed.", OK), view=None)
+        await interaction.response.edit_message(view=result_card(embed("Phew", "Nothing changed.", OK)))
 
     async def on_timeout(self) -> None:
-        if not self.done and self.message is not None:
+        if not self.done and self.message is not None and self.card is not None:
             with contextlib.suppress(discord.HTTPException):
-                await self.message.edit(view=None)
+                await self.message.edit(view=result_card(self.card))
 
 
 # ── the cog ─────────────────────────────────────────────────────────────────
@@ -371,8 +381,8 @@ class Love(commands.Cog, name="Love"):
         e = embed("💍 A proposal!", f"{ctx.author.mention} is down on one knee: **{member.display_name}, will you marry me?**\n\n"
                   f"{self.ring_label(key)}. {cost}\nSaying yes makes it official here and on THE STRIP.", LOVE)
         e.set_footer(text=f"{member.display_name} has {PROPOSAL_SECONDS // 60} minutes to answer")
-        view = ProposalView(self, ctx, member, key, price)
-        view.message = await ctx.reply(content=member.mention, embed=e, view=view)
+        view = ProposalView(self, ctx, member, key, price, card=e)
+        view.message = await ctx.reply(view=view)
 
     @commands.hybrid_command(name="divorce", with_app_command=False, aliases=["breakup"],
                              description="End your marriage or relationship (here and in THE STRIP)")
@@ -396,10 +406,10 @@ class Love(commands.Cog, name="Love"):
             return embed(title, f"{ctx.author.mention} and <@{out['with']['id']}> {verb}. It's the same on THE STRIP.", WARN)
 
         what = {"married": "divorce", "separated": "divorce", "engaged": "call off the engagement with"}.get(st.get("status"), "break up with")
-        view = ConfirmView(ctx.author.id, go)
-        view.message = await ctx.reply(embed=embed("💔 Sure?", f"You're about to {what} <@{partner['id']}>. "
-                                                   "Only you need to decide, and it's the same in THE STRIP game.", WARN),
-                                       view=view, ephemeral=True)
+        view = ConfirmView(ctx.author.id, go, card=embed("💔 Sure?", f"You're about to {what} <@{partner['id']}>. "
+                                                        "Only you need to decide, and it's the same in THE STRIP game.",
+                                                        WARN))
+        view.message = await ctx.reply(view=view, ephemeral=True)
 
     @commands.hybrid_command(name="partner", with_app_command=False, aliases=["spouse", "relationship", "married"],
                              description="Who someone is with (from THE STRIP)")

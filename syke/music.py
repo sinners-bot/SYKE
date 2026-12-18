@@ -41,7 +41,7 @@ from . import ai
 from . import music_match as match
 from . import music_sources as src
 from .moderation import BRAND, OK, WARN, embed, moderator, problem
-from .style import DOT, controls, embed_layout, line, panel, subtext, text as tdisplay
+from .style import DOT, CardView, controls, embed_layout, line, panel, result_card, subtext, text as tdisplay
 from .music_sources import FILTERS, Track, duration_text
 
 log = logging.getLogger("syke.music")
@@ -842,24 +842,27 @@ class QueueView(discord.ui.LayoutView):
         await interaction.response.edit_message(view=self)
 
 
-class SearchPick(discord.ui.View):
-    def __init__(self, cog: "Music", ctx: commands.Context, tracks: list[Track]) -> None:
+class SearchPick(CardView):
+    """Search results as a card, with a picker for the song to queue."""
+
+    def __init__(self, cog: "Music", ctx: commands.Context, tracks: list[Track], card: discord.Embed | None = None) -> None:
         super().__init__(timeout=60)
         self.cog, self.ctx, self.tracks = cog, ctx, tracks
-        select = discord.ui.Select(placeholder="Pick a song", options=[
-            discord.SelectOption(label=t.label[:100], value=str(i),
+        select = discord.ui.Select(placeholder="🎵 Pick a song to queue…", options=[
+            discord.SelectOption(label=t.label[:100], value=str(i), emoji=style(t)[2],
                                  description=f"{duration_text(t.duration)} · {t.uploader}"[:100])
             for i, t in enumerate(tracks)])
         select.callback = self.picked
-        self.add_item(select)
         self.select = select
+        if card is not None:
+            self.show(card, select)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return interaction.user.id == self.ctx.author.id
 
     async def picked(self, interaction: discord.Interaction) -> None:
         track = self.tracks[int(self.select.values[0])]
-        await interaction.response.edit_message(content=f"Queued **{track.label[:150]}**", embed=None, view=None)
+        await interaction.response.edit_message(view=result_card(note(f"➕ Queued {link(track)}")))
         await self.cog.enqueue(self.ctx, [track], name=None, announce=False)
         self.stop()
 
@@ -1645,7 +1648,7 @@ class Music(commands.Cog):
             await self.say(ctx, f"No results for **{query[:100]}**.", ephemeral=True)
             return
         lines = [f"`{i}.` {t.label[:80]} `{duration_text(t.duration)}`" for i, t in enumerate(tracks, 1)]
-        await self.say(ctx, embed=embed(f"🔎 {query[:100]}", "\n".join(lines)), view=SearchPick(self, ctx, tracks))
+        await self.say(ctx, view=SearchPick(self, ctx, tracks, card=embed(f"🔎 {query[:100]}", "\n".join(lines))))
 
     # Play history, radio, song quiz
 
