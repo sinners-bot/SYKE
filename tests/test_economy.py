@@ -161,7 +161,8 @@ class FakeCtx:
         self.sent = []          # full kwargs of every reply (files, views…)
 
     async def reply(self, content=None, **kwargs):
-        self.replies.append(kwargs.get("embed") if kwargs.get("embed") is not None else content)
+        card = getattr(kwargs.get("view"), "card", None)          # result cards keep the embed they're built from
+        self.replies.append(kwargs.get("embed") if kwargs.get("embed") is not None else (card or content))
         msg = FakeMessage(kwargs)
         self.sent.append(msg)
         return msg
@@ -357,7 +358,7 @@ async def _seat(eco, *cards, bank=1000, bet="100"):
 
 
 def labels(view):
-    return [item.label for item in view.children]
+    return [item.label for item in view.buttons]
 
 
 async def test_blackjack_natural_pays_3_to_2_and_frees_the_seat(eco):
@@ -471,7 +472,7 @@ async def test_hilo_call_then_cash_out(eco):
     await eco.hilo.callback(eco, ctx, "100")
     view = ctx.sent[-1].kwargs["view"]
     assert chips(eco) == 900
-    assert [b.disabled for b in view.children] == [False, False, True]   # can't cash out before a call
+    assert [b.disabled for b in view.buttons] == [False, False, True]   # can't cash out before a call
     await view.press(FakeInteraction(), "higher")
     await view.press(FakeInteraction(), "cash")
     assert view.game.won and chips(eco) == 900 + view.game.payout > 1000

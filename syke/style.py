@@ -93,11 +93,12 @@ def _media_url(asset) -> str | None:
 
 
 def embed_layout(e: discord.Embed, *, rows=(), status: str = "", thumbnail: str | None = None,
-                 colour: discord.Colour | None = None) -> discord.ui.Container:
+                 colour: discord.Colour | None = None, image_first: bool = False) -> discord.ui.Container:
     """Turn an embed's content into a layout card, with the menu's controls inside it.
 
     Title becomes a heading (linked when the embed has a URL), the author line sits above it in small text,
     fields become labelled blocks, the footer becomes small text, and `rows` (action rows) go at the bottom.
+    With `image_first` the embed's picture comes straight after the heading (for art-led cards like the casino).
     """
     head = []
     author = getattr(e.author, "name", None)
@@ -107,7 +108,9 @@ def embed_layout(e: discord.Embed, *, rows=(), status: str = "", thumbnail: str 
         head.append(f"## [{e.title}]({e.url})" if e.url else f"## {e.title}")
     if status:
         head.append(f"> {status}")
-    if e.description:
+    image = _media_url(e.image)
+    body_after_image = bool(image_first and image and e.description)
+    if e.description and not body_after_image:
         head.append(e.description)
     thumb = thumbnail or _media_url(e.thumbnail)
     items: list = []
@@ -116,6 +119,11 @@ def embed_layout(e: discord.Embed, *, rows=(), status: str = "", thumbnail: str 
         items.append(discord.ui.Section(text(head_text), accessory=discord.ui.Thumbnail(thumb)))
     else:
         items.append(text(head_text))
+    if image_first and image:
+        items.append(discord.ui.MediaGallery(discord.MediaGalleryItem(image)))
+        if body_after_image:
+            items.append(text(e.description[:3000]))
+        image = None
     if e.fields:
         blocks = []
         for f in e.fields:
@@ -135,7 +143,6 @@ def embed_layout(e: discord.Embed, *, rows=(), status: str = "", thumbnail: str 
                 joined += ("" if not joined else ("\n\n" if is_long or prev_long else "\n")) + block
                 prev_long = is_long
             items += [line(), text(joined[:3000])]
-    image = _media_url(e.image)
     if image:
         items.append(discord.ui.MediaGallery(discord.MediaGalleryItem(image)))
     footer = getattr(e.footer, "text", None)

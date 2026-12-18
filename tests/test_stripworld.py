@@ -406,3 +406,39 @@ async def test_buy_quantity_and_multiword_names(tmp_path):
     db.econ_adjust(GID, 1, cash=1_000)
     await strip.buy.callback(strip, FakeCtx(), item="scratch ticket 3")
     assert db.econ_items(GID, 1) == {"scratch": 3} and wallet(db)["cash"] == 700
+
+
+# ── the shop card ────────────────────────────────────────────────────────────
+async def test_shop_card_browses_stores_and_buys_off_the_shelf(tmp_path):
+    import discord
+    eco, strip, db = await world(tmp_path)
+    ctx = FakeCtx()
+    await strip.shop.callback(strip, ctx)
+    menu = ctx.sent[-1].kwargs["view"]
+    words = lambda v: "\n".join(i.content for i in v.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert isinstance(menu, sw.ShopMenu) and "Shopping on the Strip" in words(menu)
+    assert all(s.name in words(menu) for s in sw.STORES if sw.shelf(s.key))
+    await strip.shop.callback(strip, ctx, store="general")
+    shelf_card = ctx.sent[-1].kwargs["view"]
+    buttons = [i for i in shelf_card.walk_children() if isinstance(i, discord.ui.Button)]
+    assert [b.custom_id for b in buttons] == [f"shopbuy:{GID}:{i.key}" for i in sw.shelf("general")]
+    assert sum(1 for _ in shelf_card.walk_children()) + 1 <= 40                  # fits Discord's limit
+
+    class Response:
+        def __init__(self):
+            self.sent = []
+
+        def is_done(self):
+            return bool(self.sent)
+
+        async def send_message(self, content=None, **kw):
+            self.sent.append(kw)
+    db.econ_adjust(GID, 7, cash=1_000)
+    press = types.SimpleNamespace(guild=ctx.guild, user=FakeAuthor(7), channel=None, response=Response(),
+                                  data={"custom_id": buttons[0].custom_id})
+    assert await shelf_card.interaction_check(press)                               # anyone can buy, not just the opener
+    await buttons[0].callback(press)
+    assert db.econ_items(GID, 7).get(sw.shelf("general")[0].key) == 1
+    assert press.response.sent[-1]["ephemeral"] and "Bought" in press.response.sent[-1]["embed"].title
+    snoop = types.SimpleNamespace(user=FakeAuthor(8), response=Response(), data={"custom_id": "x"})
+    assert not await shelf_card.interaction_check(snoop)                           # but only the opener browses

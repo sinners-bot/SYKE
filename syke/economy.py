@@ -35,6 +35,7 @@ from discord.ext import commands
 from . import casino_art as art
 from .cardgames import Blackjack, HiLo, Shoe
 from .moderation import BRAND, OK, WARN, embed
+from .style import controls, embed_layout
 
 log = logging.getLogger("syke.economy")
 
@@ -361,11 +362,15 @@ class Economy(commands.Cog, name="Economy"):
         return e
 
     async def send(self, ctx, e: discord.Embed, image: discord.File | None = None, view=None):
-        kwargs = {"embed": e}
+        """Post a result as a card: heading, the art, the text, and a table's buttons inside it."""
+        if isinstance(view, TableView):
+            view.compose(e)
+            card = view
+        else:
+            card = result_card(e)
+        kwargs = {"view": card}
         if image is not None:
             kwargs["file"] = image
-        if view is not None:
-            kwargs["view"] = view
         return await ctx.reply(**kwargs)
 
     async def _guard(self, ctx) -> dict | None:
@@ -1139,12 +1144,23 @@ class Economy(commands.Cog, name="Economy"):
 
 
 # ── interactive tables ─────────────────────────────────────────────────────
-class TableView(discord.ui.View):
+def result_card(e: discord.Embed) -> discord.ui.LayoutView:
+    """A finished result (slots, roulette, a Players Club card…) as a card; `.card` keeps the embed it came from."""
+    view = discord.ui.LayoutView(timeout=None)
+    view.card = e
+    view.add_item(embed_layout(e, image_first=True))
+    return view
+
+
+class TableView(discord.ui.LayoutView):
     """Shared plumbing for a one-player casino table: owner-only buttons, a lock against
-    double clicks, and refunds/settlement so chips are never stranded."""
+    double clicks, and refunds/settlement so chips are never stranded. The table is one card: the art, the hand,
+    and the buttons inside it."""
 
     def __init__(self, cog: Economy, guild_id: int, player, timeout: float) -> None:
         super().__init__(timeout=timeout)
+        self._rows: dict[int, list] = {}
+        self.card: discord.Embed | None = None
         self.cog = cog
         self.guild_id = guild_id
         self.player = player
@@ -1168,13 +1184,28 @@ class TableView(discord.ui.View):
 
     def button(self, label: str, style: discord.ButtonStyle, action: str, *, emoji=None,
                disabled: bool = False, row: int = 0) -> None:
-        b = discord.ui.Button(label=label, style=style, emoji=emoji, disabled=disabled, row=row)
+        b = discord.ui.Button(label=label, style=style, emoji=emoji, disabled=disabled)
 
         async def callback(interaction: discord.Interaction, act=action) -> None:
             await self.press(interaction, act)
 
         b.callback = callback
-        self.add_item(b)
+        self._rows.setdefault(row, []).append(b)
+
+    def clear_items(self):
+        """Drop the table's buttons (the card is rebuilt around whatever buttons come next)."""
+        self._rows = {}
+        return super().clear_items()
+
+    @property
+    def buttons(self) -> list[discord.ui.Button]:
+        return [b for n in sorted(self._rows) for b in self._rows[n]]
+
+    def compose(self, e: discord.Embed) -> None:
+        self.card = e
+        discord.ui.LayoutView.clear_items(self)
+        rows = [controls(*self._rows[n]) for n in sorted(self._rows) if self._rows[n]]
+        self.add_item(embed_layout(e, rows=rows, image_first=True))
 
     async def press(self, interaction: discord.Interaction, action: str) -> None:
         raise NotImplementedError
@@ -1184,7 +1215,8 @@ class TableView(discord.ui.View):
 
     async def redraw(self, interaction: discord.Interaction | None = None) -> None:
         e, image = await self.frame()
-        kwargs = {"embed": e, "attachments": [image] if image is not None else [], "view": self}
+        self.compose(e)
+        kwargs = {"attachments": [image] if image is not None else [], "view": self}
         if interaction is not None and not interaction.response.is_done():
             await interaction.response.edit_message(**kwargs)
         elif self.message is not None:

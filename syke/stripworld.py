@@ -33,6 +33,7 @@ from discord.ext import commands
 
 from . import casino_art as art
 from .moderation import BRAND, OK, WARN, embed
+from .style import DOT, controls, line, panel, subtext, text
 
 HOUR = 3600
 
@@ -420,32 +421,19 @@ class StripWorld(commands.Cog, name="StripWorld"):
             await love.chapel.catalog()
             await ctx.reply(embed=love.chapel_embed(p))
             return
+        key = None
         if store:
             s = find_store(store)
             if s is None:
                 await self.no(ctx, "Which store?", f"Try `{p}shop` to see them all.")
                 return
-            items = [i for i in ITEMS if i.store == s.key]
-            lines = [f"{i.emoji} **{i.name}** · {self.cash(i.price)} · `{i.key}`\n*{i.blurb}*" for i in items]
-            owner = owned.get(s.key)
-            who = f"Owned by <@{owner['owner_id']}>" if owner else f"For sale · {self.cash(s.price)}"
-            body = (f"*{s.blurb}*\n\n" + ("\n".join(lines) if lines else "Nothing for sale here — but you can own it.")
-                    + f"\n\n{who}")
-            e = embed(f"🏪 {s.name}", body, BRAND)
-            e.set_footer(text=f"{p}buy <item>  •  {p}property buy {s.key}")
-            await ctx.reply(embed=e)
-            return
-        e = embed("🏪 Shopping on the Strip", f"`{p}buy <item>` · `{p}use <item>` · `{p}pawn <item>` · "
-                  f"`{p}shop <store>` for details", BRAND)
-        for s in STORES:
-            items = [i for i in ITEMS if i.store == s.key]
-            if not items:
-                continue
-            e.add_field(name=s.name, value="\n".join(f"{i.emoji} `{i.key}` {i.price:,}" for i in items), inline=True)
-        if love is not None:
-            love.shop_field(e, p)
-        e.set_footer(text="Prices in cash • store owners get 10% of every sale")
-        await ctx.reply(embed=e)
+            key = s.key
+        menu = ShopMenu(self, ctx.author.id, ctx.guild.id, p, key)
+        menu.message = await ctx.reply(view=menu)
+
+    async def buy_from_shelf(self, interaction: discord.Interaction, item_key: str) -> None:
+        """A Buy button on the shop card: the same checks and receipt as `buy <item>`, just for the presser."""
+        await self.buy.callback(self, ButtonCtx(interaction), item=item_key)
 
     @commands.hybrid_command(name="buy", with_app_command=False, description="Buy an item from a Strip storefront")
     @app_commands.describe(item="What to buy, optionally followed by how many (e.g. 'scratch 5')")
@@ -901,3 +889,114 @@ def help_lines(prefix: str) -> list[str]:
         f"`{prefix}rob` / `{prefix}crime` / `{prefix}heist` — crime (watch for jail)",
         f"`{prefix}property` — own a piece of the Strip",
     ]
+
+
+class ButtonCtx:
+    """Stands in for a command context when a button runs a command's code; every reply is private."""
+
+    def __init__(self, interaction: discord.Interaction) -> None:
+        self.interaction = interaction
+        self.guild, self.author, self.channel = interaction.guild, interaction.user, interaction.channel
+
+    async def reply(self, content=None, **kwargs):
+        kwargs.pop("mention_author", None)
+        kwargs["ephemeral"] = True
+        if self.interaction.response.is_done():
+            return await self.interaction.followup.send(content, **kwargs)
+        return await self.interaction.response.send_message(content, **kwargs)
+
+    send = reply
+
+
+def shelf(store_key: str) -> list["Item"]:
+    return [i for i in ITEMS if i.store == store_key]
+
+
+class ShopMenu(discord.ui.LayoutView):
+    """The Strip's shops as one card: every store, then a store's shelf with a Buy button beside each item."""
+
+    def __init__(self, cog: "StripWorld", author_id: int, guild_id: int, prefix: str, store: str | None = None) -> None:
+        super().__init__(timeout=300)
+        self.cog, self.author_id, self.guild_id, self.p = cog, author_id, guild_id, prefix
+        self.store = store
+        self.message = None
+        self.render()
+
+    def render(self) -> None:
+        self.clear_items()
+        items = self._store_page() if self.store else self._front_page()
+        self.add_item(panel(*items, controls(self._picker()), colour=BRAND))
+
+    def _front_page(self) -> list:
+        owned = self.cog.db.econ_shops(self.guild_id)
+        rows = []
+        for s in STORES:
+            stock = shelf(s.key)
+            if not stock:
+                continue
+            owner = owned.get(s.key)
+            who = f" {DOT} owned by <@{owner['owner_id']}>" if owner else ""
+            rows.append(f"**{s.name}** {DOT} {''.join(i.emoji for i in stock)} {DOT} from "
+                        f"{min(i.price for i in stock):,}{who}")
+        love = self.cog.bot.get_cog("Love")
+        if love is not None and getattr(love, "chapel", None) is not None:
+            rows.append(f"**💒 Little Chapel** {DOT} rings and gifts {DOT} `{self.p}shop chapel`")
+        return [text("## 🏪 Shopping on the Strip\nPick a store to look inside and buy straight off the shelf.\n"
+                     + subtext(f"`{self.p}buy <item> <amount>` {DOT} `{self.p}use <item>` {DOT} "
+                               f"`{self.p}pawn <item>` {DOT} `{self.p}inventory`")),
+                line(), text("\n".join(rows)), line(),
+                text(subtext("Prices in cash · store owners get 10% of every sale"))]
+
+    def _store_page(self) -> list:
+        s = STORE_BY_KEY[self.store]
+        owner = self.cog.db.econ_shops(self.guild_id).get(s.key)
+        who = (f"Owned by <@{owner['owner_id']}>" if owner
+               else f"For sale · {s.price:,} cash · `{self.p}property buy {s.key}`")
+        items: list = [text(f"-# 🏪 THE STRIP\n## {s.name}\n*{s.blurb}*\n" + subtext(who)), line()]
+        stock = shelf(s.key)
+        for it in stock:
+            buy = discord.ui.Button(label=f"{it.price:,}", emoji="🛒", style=discord.ButtonStyle.success,
+                                    custom_id=f"shopbuy:{self.guild_id}:{it.key}")
+
+            async def bought(interaction: discord.Interaction, key=it.key) -> None:
+                await self.cog.buy_from_shelf(interaction, key)
+            buy.callback = bought
+            note = "works automatically" if it.passive else f"`{self.p}use {it.key}`"
+            items.append(discord.ui.Section(text(f"{it.emoji} **{it.name}**\n-# {it.blurb} {DOT} {note}"),
+                                            accessory=buy))
+        if not stock:
+            items.append(text("Nothing on the shelves — but you can own the place."))
+        items += [line(), text(subtext(f"Buying more than one: `{self.p}buy <item> 5`"))]
+        return items
+
+    def _picker(self) -> discord.ui.Select:
+        options = [discord.SelectOption(label="All stores", value="__all__", emoji="🏪", default=self.store is None)]
+        for s in STORES:
+            if shelf(s.key):
+                options.append(discord.SelectOption(label=s.name[:100], value=s.key, description=s.blurb[:100],
+                                                    default=s.key == self.store))
+        select = discord.ui.Select(placeholder="🏪 Walk into a store…", options=options)
+
+        async def chosen(interaction: discord.Interaction) -> None:
+            value = select.values[0]
+            self.store = None if value == "__all__" else value
+            self.render()
+            await interaction.response.edit_message(view=self)
+        select.callback = chosen
+        return select
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if str((interaction.data or {}).get("custom_id", "")).startswith("shopbuy:"):
+            return True            # anyone can buy off the shelf; only the opener walks between stores
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(f"Open your own with `{self.p}shop`.", ephemeral=True)
+            return False
+        return True
+
+    async def on_timeout(self) -> None:
+        for item in self.walk_children():
+            if isinstance(item, discord.ui.Select):
+                item.disabled = True
+        if self.message is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await self.message.edit(view=self)

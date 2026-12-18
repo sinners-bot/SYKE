@@ -47,6 +47,7 @@ from .permcheck import PermCheck
 from .servertools import ServerTools
 from .setupwizard import SetupWizardCog
 from .botupdates import BotUpdates
+from .intro import Intro
 from .lexicon import CHAT_FILLER, STOPWORDS
 from .lexicon import CHAT_SLANG as CHAT_SLANG_WORDS
 from .isolation import Isolation
@@ -525,7 +526,7 @@ class Syke(commands.Bot):
         await self.add_cog(AutoChannels(self))
         for cog in (TempRoles, Reminders, AutoRole, Snipe, ServerBackup, Boosts, EmbedTools, AutoResponse,
                     MessageLogs, LastFM, VanityRole, Learn, Tools, PermCheck, ServerTools, SetupWizardCog,
-                    BotUpdates):
+                    BotUpdates, Intro):
             await self.add_cog(cog(self))        # persistent voice-control buttons survive restarts
         log.info("Owners pass the permission checks of %d commands", bypass_checks(self))
         if self.settings.web_enabled:
