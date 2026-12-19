@@ -11,7 +11,7 @@ import discord
 import pytest
 
 from syke import economy as econ
-from syke import music, music_lists as lists, social, strip_extras as sx
+from syke import music, music_lists as lists, social, strip_extras as sx, voicemail
 from syke.bot import Syke
 from syke.config import load_settings
 from syke.music_sources import Track
@@ -212,19 +212,50 @@ async def test_afk_tells_pingers_and_welcomes_back(bot):
 
     def message(author_id, content, mentions=()):
         async def reply(*args, **kwargs):
-            replies.append(kwargs.get("embed"))
-        return NS(guild=NS(id=GID, get_member=lambda i: NS(display_name="Ada")), author=NS(id=author_id, bot=False,
-                  display_name="Bo"), content=content, mentions=list(mentions), reference=None,
-                  channel=NS(id=10), id=900 + author_id, reply=reply)
+            replies.append(kwargs.get("view"))
+        return NS(guild=NS(id=GID, get_member=lambda i: NS(id=i, display_name="Ada")),
+                  author=NS(id=author_id, bot=False, display_name="Bo"), content=content, mentions=list(mentions),
+                  reference=None, channel=NS(id=10), id=900 + author_id, reply=reply)
+
+    def words(view):
+        return "\n".join(i.content for i in view.walk_children() if hasattr(i, "content"))
+
+    def ids(view):
+        return [getattr(getattr(i, "item", i), "custom_id", None) for i in view.walk_children()]
 
     await cog.on_message(message(8, "hey <@7>", [NS(id=7)]))
-    assert "Ada is AFK" in replies[-1].title and "dinner" in replies[-1].description
+    assert "Ada is AFK" in words(replies[-1]) and "dinner" in words(replies[-1])
+    assert f"syke:vmail:{GID}:7" in ids(replies[-1])                                # 📞 Leave a message
     assert len(bot.storage.get_config(GID, social.AFK_KEY)["7"]["pings"]) == 1
+    ok, said = voicemail.leave(bot.storage, GID, 7, NS(id=8, display_name="Bo"), "call me back about friday")
+    assert ok and "beep" in said
     back = message(7, "im back")
     back.author.display_name = "Ada"
     await cog.on_message(back)
-    assert "Welcome back" in replies[-1].title and "<@8>" in replies[-1].description
+    card = words(replies[-1])
+    assert "Welcome back" in card and "<@8>" in card and "**1 new message**" in card and "1 missed call" in card
+    assert "syke:vmplay:7" in ids(replies[-1])                                        # ▶️ Play messages
     assert bot.storage.get_config(GID, social.AFK_KEY) == {}
+    assert voicemail.leave(bot.storage, GID, 7, NS(id=8, display_name="Bo"), "hi")[0] is False   # they're back
+
+
+def test_voicemail_rules_and_inbox(bot):
+    bot.storage.set_config(GID, social.AFK_KEY, {"7": {"reason": "sleep", "since": time.time() - 60, "pings": []}})
+    bo = NS(id=8, display_name="Bo")
+    assert voicemail.leave(bot.storage, GID, 7, bo, "   ")[0] is False                 # nothing after the beep
+    assert voicemail.leave(bot.storage, GID, 7, NS(id=7, display_name="Ada"), "me")[0] is False
+    for n in range(3):
+        assert voicemail.leave(bot.storage, GID, 7, bo, f"message {n} <@&1> @everyone")[0]
+    ok, said = voicemail.leave(bot.storage, GID, 7, bo, "one more")
+    assert not ok and "already left 3" in said                                        # 3 per caller
+    saved = voicemail.inbox(bot.storage, GID, 7)
+    assert "@everyone" not in saved[0]["text"] and voicemail.new_count(bot.storage, GID, 7) == 3
+    box = voicemail.Inbox(bot.storage, GID, 7)
+    text = "\n".join(i.content for i in box.walk_children() if hasattr(i, "content"))
+    assert "**3 new**" in text and text.index("message 2") < text.index("message 0")   # newest first
+    assert voicemail.new_count(bot.storage, GID, 7) == 0                              # played = heard
+    assert "**0 new** · 3 saved" in "\n".join(i.content for i in voicemail.Inbox(bot.storage, GID, 7).walk_children()
+                                                  if hasattr(i, "content"))
 
 
 # Wrapped, vibe
@@ -438,7 +469,7 @@ async def test_wrapped_persona_needs_ai_and_enough_messages():
 
 def test_persona_card_renders_without_tofu():
     import io
-    from syke import social
+    from syke import social, voicemail
     from PIL import Image
     persona = {"sound_status": "Chronically Online 😭", "status_blurb": "never logs off",
                "home_place": "a 3am Waffle House", "place_blurb": "chaotic and comforting",
@@ -503,3 +534,48 @@ async def test_trackall_watches_every_readable_channel():
     assert tracked == {10, 11}                             # only the two readable ones
     body = sent[-1].description
     assert "**2** new channel" in body and "Skipped **1**" in body and "collect all" in body
+
+
+async def test_voicemail_buttons_and_command(bot):
+    cog = social.Social(bot)
+    bot.storage.set_config(GID, social.AFK_KEY, {"7": {"reason": "gym", "since": time.time() - 60, "pings": []}})
+    said = []
+
+    class Response:
+        async def send_message(self, content=None, **kw):
+            said.append((content, kw))
+
+        async def send_modal(self, modal):
+            said.append(("modal", modal))
+    guild = NS(id=GID, get_member=lambda i: NS(id=i, display_name="[AFK] Ada"))
+    press = NS(user=NS(id=8, display_name="Bo"), guild=guild, client=bot, response=Response())
+    await voicemail.LeaveButton(GID, 7).callback(press)
+    form = said[-1][1]
+    assert said[-1][0] == "modal" and form.title == "📞 Ada's voicemail"
+    form.words._value = "are we still on for tonight"
+    await form.on_submit(press)
+    assert "beep" in said[-1][0] and said[-1][1]["ephemeral"]
+    own = NS(user=NS(id=7), guild=guild, client=bot, response=Response())
+    await voicemail.LeaveButton(GID, 7).callback(own)
+    assert "your own voicemail" in said[-1][0]
+    await voicemail.PlayButton(7).callback(press)                                    # not Bo's messages
+    assert "aren't for you" in said[-1][0]
+    await voicemail.PlayButton(7).callback(own)
+    assert isinstance(said[-1][1]["view"], voicemail.Inbox) and said[-1][1]["ephemeral"]
+
+    sent = []
+
+    async def reply(*a, **kw):
+        sent.append(kw)
+
+    async def send(*a, **kw):
+        sent.append(kw)
+    me = NS()
+    channel = NS(permissions_for=lambda m: NS(manage_messages=False))
+    ctx = NS(guild=NS(id=GID, me=me), author=NS(id=9, display_name="Cy"), channel=channel, reply=reply, send=send,
+             message=NS())
+    await cog.voicemail_cmd.callback(cog, ctx, NS(id=7, display_name="[AFK] Ada"), message="call me")
+    assert "Message left" in sent[-1]["embed"].title
+    assert [m["name"] for m in voicemail.inbox(bot.storage, GID, 7)] == ["Bo", "Cy"]
+    await cog.voicemail_cmd.callback(cog, NS(**{**ctx.__dict__, "author": NS(id=7)}))
+    assert "syke:vmplay:7" in [getattr(getattr(i, "item", i), "custom_id", None) for i in sent[-1]["view"].walk_children()]

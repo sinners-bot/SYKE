@@ -498,7 +498,7 @@ CATALOG: list[Category] = [
     Category(
         "social", "💬", "Social", EVERYONE,
         "AFK, birthdays, your year in review, memories, the channel's vibe and what you missed.",
-        ["afk", "birthday", "wrapped", "vibe", "catchup", "timemachine", "quotebook", "lore", "beef", "racist", "remind", "reminders", "snipe", "editsnipe", "reactionsnipe"],
+        ["afk", "voicemail", "birthday", "wrapped", "vibe", "catchup", "timemachine", "quotebook", "lore", "beef", "racist", "remind", "reminders", "snipe", "editsnipe", "reactionsnipe"],
         {
             "remind": "Get pinged later — `remind 2h feed the cat`, `remind in 3 days call mum`, `remind tomorrow "
                       "dentist`. Survives restarts; DMs you if the channel is gone. `remind list`, `remind cancel <id>`.",
@@ -510,7 +510,11 @@ CATALOG: list[Category] = [
                      "for older ones (15 minutes back, up to 5). Never people who used `optout`, never things "
                      "automod or moderators removed. Admins: `snipe off`.",
             "afk": "`afk [reason]`: anyone who pings you is told you're away (and your name gets [AFK] if SYKE can "
-                   "change it). Send any message to come back and see who pinged you, with links.",
+                   "change it), and can leave you a voicemail with 📞 Leave a message. Send any message to come "
+                   "back: SYKE shows your missed calls (pings, with links) and new messages, which only you can play.",
+            "voicemail": "Voicemail for AFK — `voicemail @user <message>` leaves someone who's AFK a message (your "
+                         "command is deleted so it stays between you), `voicemail` opens your inbox. Up to 3 "
+                         "messages per caller each time someone's away.",
             "birthday": "`birthday set 24.12` saves yours. On the day SYKE wishes you in the birthday channel, gives "
                         "you the birthday role for 24 hours and a cash gift if the Strip is open. "
                         "`birthday list`, `birthday @user`, `birthday remove`. Admins: `birthday channel #ch`, "
@@ -538,7 +542,7 @@ CATALOG: list[Category] = [
             "catchup": "What happened in this channel since you last talked, plus everyone who mentioned you (here "
                        "and in other watched channels) with links. Also `/recap catchup`.",
         },
-        sections=[("Away", ["afk", "catchup"]), ("Celebrate", ["birthday", "wrapped"]),
+        sections=[("Away", ["afk", "voicemail", "catchup"]), ("Celebrate", ["birthday", "wrapped"]),
                   ("Memories", ["timemachine", "quotebook", "lore"]),
                   ("Read the room", ["vibe", "beef", "racist", "snipe", "editsnipe", "reactionsnipe"]),
                   ("Handy", ["remind", "reminders"])],
@@ -701,7 +705,7 @@ BRIEF = {
     "dashboard": "Every setting, with buttons", "demo": "Add fake test members", "sample": "A demo member's report",
     "daily": "Daily cash and streak", "weekly": "Weekly cash and streak", "jobs": "Pick a job",
     "job": "Work a mini-game shift", "stocks": "Server stock market", "radio": "Endless music by genre", "story": "Audiobook stories by genre",
-    "songquiz": "Name that song", "topsongs": "Most played and top DJs", "like": "Like the current song", "liked": "Your Liked songs", "blend": "Blend with a friend", "party": "Listening party", "beef": "Rivalry scoreboard", "afk": "Go away politely",
+    "songquiz": "Name that song", "topsongs": "Most played and top DJs", "like": "Like the current song", "liked": "Your Liked songs", "blend": "Blend with a friend", "party": "Listening party", "beef": "Rivalry scoreboard", "afk": "Go away politely", "voicemail": "Leave or play messages",
     "birthday": "Birthdays", "wrapped": "Your year in review", "vibe": "Channel mood check",
     "catchup": "What you missed", "timemachine": "A year ago today", "quotebook": "Best quotes book", "lore": "Inside jokes", "mood": "How SYKE feels", "bond": "How SYKE feels about you", "favourites": "SYKE's favourites and grudges", "diary": "SYKE's nightly diary", "promises": "Promises SYKE remembers", "kept": "Keep a promise", "forgive": "Make SYKE drop a grudge", "achievements": "Your badges", "persona": "Persona settings", "edge": "How dark SYKE gets", "freaky": "How freaky SYKE gets", "racist": "Slur counter", "work": "Clock a shift", "hustle": "Risky quick cash", "pay": "Send cash",
     "balance": "Players Club card", "deposit": "Bank it (robber-proof)", "withdraw": "Take cash out",

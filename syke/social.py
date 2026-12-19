@@ -1,7 +1,9 @@
 """Social commands: AFK, birthdays, Wrapped, vibe check and catch-up.
 
-* `afk [reason]`: anyone who pings you while you're away hears why; when you're back SYKE lists who
-  pinged you, with links. Your nickname gets "[AFK]" while you're gone if SYKE can change it.
+* `afk [reason]`: anyone who pings you while you're away hears why, and can leave you a voicemail (📞 Leave a
+  message, or `voicemail @you <message>`). When you're back SYKE says how many new messages and missed calls
+  (pings, with links) you have; ▶️ Play messages shows them only to you. Your nickname gets "[AFK]" while you're
+  gone if SYKE can change it. `voicemail` opens your inbox any time.
 * `birthday set 24.12`: SYKE wishes you a happy birthday in the birthday channel on the day (server
   timezone), gives you the birthday role for 24 hours, and a cash gift if the Strip is open.
 * `wrapped [@user]`: a year-in-review card, Spotify Wrapped style, from the messages SYKE has stored.
@@ -21,6 +23,7 @@ import logging
 import math
 import re
 import time
+import types
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -32,6 +35,7 @@ from discord.ext import commands, tasks
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import ai
+from . import voicemail
 from .lexicon import CHAT_FILLER, CHAT_SLANG, LAUGH_EMOJIS, STOPWORDS
 from .lexicon import LAUGH_WORDS as LAUGH_WORD_SET
 from .moderation import BRAND, OK, WARN, embed, moderator, problem
@@ -737,6 +741,7 @@ class Social(commands.Cog, name="Social"):
         self._http = None
 
     async def cog_load(self) -> None:
+        self.bot.add_dynamic_items(voicemail.LeaveButton, voicemail.PlayButton)
         self.birthday_loop.start()
 
     async def cog_unload(self) -> None:
@@ -780,8 +785,37 @@ class Social(commands.Cog, name="Social"):
                 entry["nick"] = old or ""
         data[str(member.id)] = entry
         self.bot.storage.set_config(ctx.guild.id, AFK_KEY, data)
-        await ctx.reply(embed=embed("💤 You're AFK", f"**{reason}**\nAnyone who pings you will be told. Send any "
-                                                    f"message to come back.", BRAND))
+        await ctx.reply(embed=embed("💤 You're AFK", f"**{reason}**\nAnyone who pings you will be told, and can "
+                                                    "leave you a voicemail 📞. Send any message to come back.", BRAND))
+
+    @commands.command(name="voicemail", aliases=["inbox", "vmail"],
+                      help="Your AFK voicemail, or leave someone a message: voicemail @user <message>")
+    @commands.guild_only()
+    async def voicemail_cmd(self, ctx: commands.Context, member: discord.Member | None = None, *,
+                            message: str = "") -> None:
+        if member is not None and member.id != ctx.author.id:
+            ok, said = voicemail.leave(self.bot.storage, ctx.guild.id, member.id, ctx.author, message)
+            if ok and ctx.channel.permissions_for(ctx.guild.me).manage_messages:
+                with contextlib.suppress(discord.HTTPException):
+                    await ctx.message.delete()          # keep what they said between them
+                await ctx.send(embed=embed("📼 Message left", f"{ctx.author.mention} left "
+                                           f"{member.display_name.removeprefix(AFK_TAG)} a voicemail.", OK),
+                               delete_after=15)
+                return
+            await ctx.reply(embed=embed("📼 Message left" if ok else "📞 Can't leave that", said, OK if ok else WARN),
+                            delete_after=20 if ok else None)
+            return
+        waiting = voicemail.new_count(self.bot.storage, ctx.guild.id, ctx.author.id)
+        total = len(voicemail.inbox(self.bot.storage, ctx.guild.id, ctx.author.id))
+        view = discord.ui.LayoutView(timeout=None)
+        body = (f"## 📬 Voicemail\n**{waiting} new** · {total - waiting} saved" if total else
+                "## 📬 Voicemail\nNo messages. 📭\n-# When you're `afk`, people can leave you one.")
+        items = [voicemail.text(body)]
+        if total:
+            items += [voicemail.line(), voicemail.controls(voicemail.PlayButton(ctx.author.id)),
+                      voicemail.text(voicemail.subtext("Only you can play them"))]
+        view.add_item(voicemail.panel(*items, colour=BRAND))
+        await ctx.reply(view=view, delete_after=120)
 
     async def _back(self, message: discord.Message, entry: dict, data: dict) -> None:
         guild, member = message.guild, message.author
@@ -792,16 +826,11 @@ class Social(commands.Cog, name="Social"):
                 await member.edit(nick=entry["nick"] or None, reason="SYKE: back from AFK")
         away = span_label(time.time() - entry.get("since", time.time()))
         pings = entry.get("pings") or []
-        lines = [f"<@{uid}> · [jump](https://discord.com/channels/{guild.id}/{cid}/{mid}) · <t:{int(ts)}:R>"
-                 for uid, cid, mid, ts in pings[-10:]]
-        body = f"You were away **{away}**."
-        if lines:
-            body += f"\n**{len(pings)}** ping{'s' if len(pings) != 1 else ''} while you were gone:\n" + "\n".join(lines)
-        else:
-            body += " Nobody pinged you."
+        waiting = voicemail.new_count(self.bot.storage, guild.id, member.id)
+        card = voicemail.welcome_card(guild.id, member, away, pings, waiting)
         with contextlib.suppress(discord.HTTPException):
-            await message.reply(embed=embed(f"👋 Welcome back, {member.display_name}", body, OK),
-                                allowed_mentions=discord.AllowedMentions.none(), delete_after=60 if not lines else None)
+            await message.reply(view=card, allowed_mentions=discord.AllowedMentions.none(),
+                                delete_after=60 if not pings and not waiting else None)
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
@@ -835,12 +864,10 @@ class Social(commands.Cog, name="Social"):
             key = (message.channel.id, uid)
             if time.time() - self._afk_noticed.get(key, 0) >= AFK_NOTICE_GAP:
                 self._afk_noticed[key] = time.time()
-                member = message.guild.get_member(uid)
-                name = member.display_name.removeprefix(AFK_TAG) if member else "They"
+                member = message.guild.get_member(uid) or types.SimpleNamespace(id=uid, display_name="They")
                 with contextlib.suppress(discord.HTTPException):
-                    await message.reply(embed=embed(f"💤 {name} is AFK",
-                                                    f"{entry.get('reason') or 'AFK'} · since <t:{int(entry.get('since', 0))}:R>",
-                                                    BRAND), allowed_mentions=discord.AllowedMentions.none())
+                    await message.reply(view=voicemail.notice_card(message.guild.id, member, entry),
+                                        allowed_mentions=discord.AllowedMentions.none())
         if changed:
             self.bot.storage.set_config(message.guild.id, AFK_KEY, data)
 
