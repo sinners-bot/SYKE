@@ -197,6 +197,16 @@ async def refuse(guild) -> str | None:
     return where
 
 
+async def blacklist_server(bot, gid: int, by: int, reason: str = "") -> str | None:
+    """Put a server on the blacklist; if SYKE is in it, tell them and leave. Returns where the notice went."""
+    guild = bot.get_guild(gid)
+    name = getattr(guild, "name", None) or (_SERVERS.get(gid) or {}).get("name") or str(gid)
+    _SERVERS[gid] = {"reason": (reason or "")[:300], "name": name, "at": time.time(), "by": by}
+    _save(bot.storage)
+    log.info("Blacklisted server %s (by %s)", gid, by)
+    return await refuse(guild) if guild is not None else None
+
+
 def _user_id(text: str) -> int | None:
     match = re.search(r"\d{15,21}", text or "")
     return int(match.group()) if match else None
@@ -256,17 +266,14 @@ class Blacklist(commands.Cog, name="Blacklist"):
             return
         guild = self.bot.get_guild(gid)
         name = getattr(guild, "name", None) or (_SERVERS.get(gid) or {}).get("name") or str(gid)
-        _SERVERS[gid] = {"reason": reason[:300], "name": name, "at": time.time(), "by": ctx.author.id}
-        _save(self.bot.storage)
-        log.info("Blacklisted server %s (by %s)", gid, ctx.author.id)
+        if guild is not None and ctx.guild is not None and ctx.guild.id == gid:
+            await ctx.reply(f"🚫 **{discord.utils.escape_markdown(name)}** is blacklisted. Leaving now.",
+                            mention_author=False)
+        where = await blacklist_server(self.bot, gid, ctx.author.id, reason)
+        if guild is not None and ctx.guild is not None and ctx.guild.id == gid:
+            return
         note = ""
         if guild is not None:
-            if ctx.guild is not None and ctx.guild.id == gid:
-                await ctx.reply(f"🚫 **{discord.utils.escape_markdown(name)}** is blacklisted. Leaving now.",
-                                mention_author=False)
-                await refuse(guild)
-                return
-            where = await refuse(guild)
             note = " SYKE was in it, so it told them" + (" and left." if where else " nothing (no way to) and left.")
         await ctx.reply(f"🚫 Server **{discord.utils.escape_markdown(name)}** (`{gid}`) is blacklisted.{note} "
                         "If anyone adds SYKE there, it says so and leaves.", mention_author=False)

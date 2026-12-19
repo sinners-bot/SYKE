@@ -617,7 +617,9 @@ CATALOG: list[Category] = [
             "scanme": "Digs up your older messages so they count toward your profile.",
             "optout": "Stops SYKE reading or judging your messages here and deletes what it has. `optin` re-enables it.",
             "diagnose": "Checks why SYKE's prefix commands might not be working in this channel.",
-            "servers": "SYKE owners only — lists every server using SYKE.",
+            "servers": "SYKE owners only — every server SYKE is in, biggest first, with each one's ID. Search by "
+                       "name or ID (`servers chill`), open a server for its owner and dates, **Copy ID**, or "
+                       "**Blacklist** it (asks first).",
             "blacklist": "SYKE owners only — people SYKE ignores completely, in every server and in DMs: no "
                          "commands, buttons or forms, no replies, reactions or yaps, and they're left out of what "
                          "he reads. Moderation still works on them. `blacklist add <user or ID>`, "
@@ -727,7 +729,7 @@ BRIEF = {
     "search": "Search and pick", "music": "Slash controls and DJ role",
     "help": "This menu", "about": "Bot stats", "invite": "Add SYKE to a server", "showcase": "Feature tour",
     "diagnose": "Fix prefix problems", "inviter": "Who invited someone", "scanme": "Count your older messages",
-    "optout": "Stop SYKE reading you", "optin": "Opt back in", "servers": "Every server using SYKE", "blacklist": "People & servers SYKE ignores", "memory": "Export SYKE's memory", "aicost": "AI spend & daily cap",
+    "optout": "Stop SYKE reading you", "optin": "Opt back in", "servers": "Every server, with IDs", "blacklist": "People & servers SYKE ignores", "memory": "Export SYKE's memory", "aicost": "AI spend & daily cap",
 }
 
 for _cat in CATALOG:

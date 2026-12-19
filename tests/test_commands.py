@@ -294,6 +294,7 @@ def test_unknown_inputs_are_explained(cog):
 
 def _fake_guilds(monkeypatch, bot, sizes):
     guilds = [types.SimpleNamespace(id=i, name=f"Server {i}", member_count=n, me=None) for i, n in enumerate(sizes, 1)]
+    monkeypatch.setattr(bot, "get_guild", lambda gid: next((g for g in guilds if g.id == gid), None), raising=False)
     monkeypatch.setattr(type(bot), "guilds", property(lambda self: guilds))
 
 
@@ -316,9 +317,13 @@ def test_servers_is_owner_only(cog, monkeypatch):
 
     ctx.author.id = next(iter(cog.bot.settings.owner_ids))
     run(cog.servers.callback(cog, ctx))
-    embed = ctx.replies[-1]
-    assert embed.title == "🌐 SYKE is in 2 servers"
-    assert embed.description.index("Server 2") < embed.description.index("Server 1")
+    text = menu_text(ctx.views[-1])
+    assert "## 🌐 SYKE is in 2 servers" in text and "910 members in total" in text
+    assert text.index("Server 2") < text.index("Server 1")                      # biggest first
+    assert "🆔 1 " in text and "🆔 2 " in text                                 # every server's ID is shown
+    run(cog.servers.callback(cog, ctx, search="server 1"))
+    text = menu_text(ctx.views[-1])
+    assert "1 match for **server 1**" in text and "Server 2" not in text
 
 
 def test_showcase_pages_have_examples(cog):

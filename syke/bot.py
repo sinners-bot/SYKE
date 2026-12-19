@@ -2818,32 +2818,19 @@ class SykeCommands(commands.Cog, name="SYKE"):
             embed.set_author(name=author_name(target), icon_url=avatar)
         await ctx.reply(embed=embed)
 
-    @commands.hybrid_command(name="servers", aliases=["guilds"], description="SYKE owners only: every server using SYKE")
+    @commands.hybrid_command(name="servers", aliases=["guilds"], description="SYKE owners only: every server using SYKE",
+                             usage="[name or ID]")
+    @app_commands.describe(search="Part of a server's name, or its ID")
     @app_commands.default_permissions(administrator=True)
-    async def servers(self, ctx: commands.Context) -> None:
+    async def servers(self, ctx: commands.Context, *, search: str = "") -> None:
         if ctx.author.id not in self.bot.settings.owner_ids:
             await ctx.reply(embed=notice("Owners only", "Only SYKE's owners can list its servers. "
                                          "Try `about` for the server count."), ephemeral=True)
             return
-        count, members = self.bot.reach()
-        tracked = self.bot.storage.tracked_counts()
-        lines = []
-        for g in sorted(self.bot.guilds, key=lambda g: g.member_count or 0, reverse=True)[:SERVER_LIST_LIMIT]:
-            joined = f"<t:{int(g.me.joined_at.timestamp())}:d>" if g.me and g.me.joined_at else "?"
-            lines.append(f"**{discord.utils.escape_markdown(g.name)[:40]}** — {g.member_count or 0:,} members, "
-                         f"{tracked.get(g.id, 0)} watched, joined {joined}")
-        if count > SERVER_LIST_LIMIT:
-            lines.append(f"…and {count - SERVER_LIST_LIMIT} more")
-        embed = discord.Embed(
-            title=f"🌐 SYKE is in {count:,} server{'s' if count != 1 else ''}",
-            colour=BRAND,
-            description=f"{members:,} members in total\n\n" + ("\n".join(lines) or "No servers yet."),
-        )
-        if self.bot.app_public is False:
-            embed.add_field(name="⚠️ Public Bot is off", value=(
-                "Only you can add SYKE right now. Turn on **Public Bot** in the Developer Portal "
-                "(Bot tab) so others can use Add App and the invite link."), inline=False)
-        await ctx.reply(embed=embed, ephemeral=True)
+        from .serverlist import ServersMenu
+        menu = ServersMenu(self.bot, ctx.author.id, search)
+        msg = await ctx.reply(view=menu, ephemeral=True)
+        menu.message = msg if isinstance(msg, discord.Message) else None
 
     @commands.hybrid_command(name="steal", aliases=["yoink", "grab"],
                              description="Steal custom emojis and stickers from a message you reply to",
