@@ -103,6 +103,9 @@ class Intro(commands.Cog, name="Intro"):
 
     async def greet(self, guild) -> str | None:
         """Post the hello card once per server. Returns where it went ("channel", "dm") or None."""
+        from .blacklist import is_server_blocked
+        if is_server_blocked(guild):
+            return None                                   # the blacklist says why and leaves instead
         if self.bot.storage.get_config(guild.id, KEY).get("at"):
             return None                                   # greeted before (SYKE was re-added)
         card = hello_card(self.bot, guild)

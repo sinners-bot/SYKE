@@ -4,6 +4,7 @@ import asyncio
 import types
 from dataclasses import replace
 
+import discord
 import pytest
 from discord.ext import commands
 
@@ -23,6 +24,7 @@ def bot(tmp_path):
                        owner_ids=frozenset({OWNER}))
     yield Syke(settings)
     bl._BLOCKED.clear()
+    bl._SERVERS.clear()
 
 
 def test_the_requested_user_is_blacklisted_from_the_start_and_removal_sticks(bot):
@@ -159,3 +161,83 @@ async def test_dispatch_stores_blacklisted_guild_messages_for_search(bot):
                                created_at=NS(timestamp=lambda: 2.0)))   # not a tracked channel: skipped
     await asyncio.sleep(0.02)
     assert len(stored) == 1 and stored[0][1] == 777 and stored[0][5] == "find me later"
+
+
+# ── servers ─────────────────────────────────────────────────────────────────
+class Chan:
+    def __init__(self, ok=True):
+        self.ok, self.sent, self.name = ok, [], "general"
+
+    def permissions_for(self, me):
+        return NS(view_channel=self.ok, send_messages=self.ok)
+
+    async def send(self, **kw):
+        self.sent.append(kw)
+
+
+class Server:
+    def __init__(self, gid=1555000000000000555, channel=None):
+        self.id, self.name, self.me, self.left = gid, "Spam Palace", NS(id=999), False
+        self.system_channel, self.text_channels = channel, [channel] if channel else []
+        self.owner = NS(dms=[], send=None)
+
+        async def dm(**kw):
+            self.owner.dms.append(kw)
+        self.owner.send = dm
+
+    async def leave(self):
+        self.left = True
+
+    def audit_logs(self, **kw):
+        raise discord.Forbidden(NS(status=403, reason="no"), "no audit log")
+
+
+def _words(view):
+    return "\n".join(i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay))
+
+
+async def test_blacklisted_server_is_told_and_left_when_it_adds_syke(bot):
+    cog = bl.Blacklist(bot)
+    replies = []
+
+    async def reply(text=None, **kw):
+        replies.append(text)
+    owner = NS(author=NS(id=OWNER), guild=None, reply=reply)
+    bot.get_guild = lambda gid: None
+    await cog.server.callback(cog, owner, "1555000000000000555", reason="raid server")
+    assert bl.is_server_blocked(1555000000000000555) and "blacklisted" in replies[-1]
+    bl.load(bot.storage)                                          # survives a restart
+    assert bl.blocked_servers()[1555000000000000555]["reason"] == "raid server"
+
+    channel = Chan()
+    guild = Server(1555000000000000555, channel)
+    await cog.on_guild_join(guild)                               # someone adds SYKE there
+    card = _words(channel.sent[0]["view"])
+    assert "This server is blacklisted" in card and "**Spam Palace**" in card and "raid server" in card
+    assert guild.left
+
+    quiet = Server(1555000000000000555, Chan(ok=False))                           # nowhere to post: the owner gets a DM
+    await cog.on_guild_join(quiet)
+    assert quiet.owner.dms and quiet.left
+    fine = Server(1777000000000000777, Chan())
+    await cog.on_guild_join(fine)
+    assert not fine.left and not fine.system_channel.sent         # other servers are untouched
+
+
+async def test_blacklisting_a_server_syke_is_in_leaves_it_and_lifting_works(bot):
+    from syke import intro
+    cog = bl.Blacklist(bot)
+    replies = []
+
+    async def reply(text=None, **kw):
+        replies.append(text)
+    owner = NS(author=NS(id=OWNER), guild=None, reply=reply)
+    guild = Server(1555000000000000555, Chan())
+    bot.get_guild = lambda gid: guild if gid == 1555000000000000555 else None
+    await cog.server.callback(cog, owner, "1555000000000000555")
+    assert guild.left and "told them and left" in replies[-1]
+    hello = intro.Intro(bot)
+    assert await hello.greet(Server(1555000000000000555, Chan())) is None         # no welcome card for a blacklisted server
+    await cog.server_remove.callback(cog, owner, "1555000000000000555")
+    assert not bl.is_server_blocked(1555000000000000555) and "off the blacklist" in replies[-1]
+    await cog.servers.callback(cog, NS(author=NS(id=OWNER), reply=lambda **kw: asyncio.sleep(0)))

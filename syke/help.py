@@ -621,7 +621,9 @@ CATALOG: list[Category] = [
             "blacklist": "SYKE owners only — people SYKE ignores completely, in every server and in DMs: no "
                          "commands, buttons or forms, no replies, reactions or yaps, and they're left out of what "
                          "he reads. Moderation still works on them. `blacklist add <user or ID>`, "
-                         "`blacklist remove <user or ID>`, `blacklist` lists them.",
+                         "`blacklist remove <user or ID>`, `blacklist` lists them. Servers too: "
+                         "`blacklist server <ID or here> [reason]` makes SYKE leave and refuse to stay if it's added "
+                         "again (it tells the server why), `blacklist server remove <ID>`, `blacklist servers`.",
             "aicost": "SYKE owners only — today's estimated AI spend and the daily cap. `aicost` shows it; "
                       "`aicost 3` caps spend at $3/day, after which SYKE pauses AI until midnight UTC.",
             "memory": "SYKE owners only — archive what SYKE remembers here. `memory` shows the numbers; "
@@ -725,7 +727,7 @@ BRIEF = {
     "search": "Search and pick", "music": "Slash controls and DJ role",
     "help": "This menu", "about": "Bot stats", "invite": "Add SYKE to a server", "showcase": "Feature tour",
     "diagnose": "Fix prefix problems", "inviter": "Who invited someone", "scanme": "Count your older messages",
-    "optout": "Stop SYKE reading you", "optin": "Opt back in", "servers": "Every server using SYKE", "blacklist": "People SYKE ignores", "memory": "Export SYKE's memory", "aicost": "AI spend & daily cap",
+    "optout": "Stop SYKE reading you", "optin": "Opt back in", "servers": "Every server using SYKE", "blacklist": "People & servers SYKE ignores", "memory": "Export SYKE's memory", "aicost": "AI spend & daily cap",
 }
 
 for _cat in CATALOG:
