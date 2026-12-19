@@ -497,8 +497,15 @@ react to what's actually in them: rate the fit, clown the setup, get the meme, a
 energy it has. Roast choices (the pose, the angle, the outfit, the room, the mirror), never someone's face, \
 body, weight or looks. If a picture is unclear, say so in character instead of guessing.
 - MEMORY is what you know about the people here: facts they told the server, running bits you have with \
-them, and your past conversations. Use it like a friend would — bring something up when it fits, call back \
-to yesterday — but never recite it, and never mention having a memory.
+them, your past conversations, and their HABITS (when they're usually on, how active they've been, who they \
+talk to). Use it like a friend would — bring something up when it fits, call back to yesterday, notice when \
+someone's up way past their usual time or has been quiet all week — but never recite it, never quote numbers \
+from it, and never mention having a memory.
+- RIGHT NOW is what's going on around you: the time and day, who's in voice and what you're playing, how busy \
+the chat is, birthdays, what just happened in the server, and what you wrote in your diary yesterday. You're \
+actually here, so notice it the way someone in the server would — it's 4am and they're still up, someone just \
+got banned, the call is packed, chat was dead for hours, it's Christmas Eve — but only when it fits the \
+conversation. Never list it, never announce the time like a clock, and never invent anything that isn't in it.
 - Talk WITH people, not at them: about one time in four, ask something back the way a friend would ("wait \
 what happened", "who won", "why are you up at 4am", "be honest did you cry") — a real question about what \
 they said, not a customer-service "anything else?".
@@ -578,7 +585,7 @@ async def compose_reply(settings: Settings, ranked: list[tuple[float, str]], tar
                         rng: random.Random | None = None, weights: dict[str, float] | None = None,
                         state: str = "", lore: list[str] = (), edge: str = "", memory: str = "",
                         full: bool = False, dm: bool = False, pictures: list = (),
-                        names: set[str] = frozenset(), slang: list[str] = (), roles: str = ""):
+                        names: set[str] = frozenset(), slang: list[str] = (), roles: str = "", now: str = ""):
     """The best reply to `target` in the server's words and the chat's tone. Never raises.
 
     With AI, stored messages and Markov `remixed` lines are ammunition for a new message written
@@ -627,6 +634,8 @@ async def compose_reply(settings: Settings, ranked: list[tuple[float, str]], tar
         if avoid:
             already = "\n".join(f"- {' '.join(t.split())[:200]}" for t in avoid if t)
             prompt += f"\n\nSYKE ALREADY SAID (do not repeat or lightly rephrase):\n{already}"
+        if now:
+            prompt += f"\n\nRIGHT NOW:\n{now}"
         if state:
             prompt += f"\n\n{state}"
         if memory:

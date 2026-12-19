@@ -17,6 +17,8 @@ from datetime import datetime
 import discord
 from discord.ext import commands
 
+from . import awareness
+
 log = logging.getLogger("syke.achievements")
 
 CHECK_EVERY = 10 * 60
@@ -148,10 +150,14 @@ class Achievements(commands.Cog, name="Achievements"):
         if guild is None or member is None or getattr(member, "bot", False):
             return []
         try:
-            return self.evaluate(guild.id, member.id)
+            new = self.evaluate(guild.id, member.id)
         except Exception:
             log.exception("achievement check failed")
             return []
+        for badge in new:                  # never announced, but SYKE knows
+            awareness.note(self.bot, guild.id, f"{getattr(member, 'display_name', 'someone')} unlocked the "
+                                               f"{badge.emoji} {badge.name} badge")
+        return new
 
     def badge_line(self, guild_id: int, user_id: int, since: float = 0.0) -> str:
         have = self.unlocked(guild_id, user_id)

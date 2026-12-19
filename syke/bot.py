@@ -48,9 +48,11 @@ from .servertools import ServerTools
 from .setupwizard import SetupWizardCog
 from .botupdates import BotUpdates
 from .intro import Intro
+from .awareness import Awareness
 from .lexicon import CHAT_FILLER, STOPWORDS
 from .lexicon import CHAT_SLANG as CHAT_SLANG_WORDS
 from .isolation import Isolation
+from . import awareness
 from . import blacklist
 from .owners import bypass_checks, is_owner, set_owners
 from .edge import EDGE_KEY, edge_rules
@@ -450,6 +452,7 @@ class Syke(commands.Bot):
         self._fetched_members: dict[tuple[int, int], tuple[float, object]] = {}
         self._dm_requests: dict[int, float] = {}
         self._recent_yaps: dict[int, list[str]] = {}
+        self._chat_times: dict[int, list[float]] = {}         # channel -> when the last messages SYKE read were sent
         self._last_ask: dict[int, float] = {}
         self._asks: dict[int, list[dict]] = {}
         self._voices: dict[int, tuple[float, Voice]] = {}
@@ -526,7 +529,7 @@ class Syke(commands.Bot):
         await self.add_cog(AutoChannels(self))
         for cog in (TempRoles, Reminders, AutoRole, Snipe, ServerBackup, Boosts, EmbedTools, AutoResponse,
                     MessageLogs, LastFM, VanityRole, Learn, Tools, PermCheck, ServerTools, SetupWizardCog,
-                    BotUpdates, Intro):
+                    BotUpdates, Intro, Awareness):
             await self.add_cog(cog(self))        # persistent voice-control buttons survive restarts
         log.info("Owners pass the permission checks of %d commands", bypass_checks(self))
         if self.settings.web_enabled:
@@ -1025,7 +1028,8 @@ class Syke(commands.Bot):
                                    memory=self.memory_text(home.id, message.author, chat), full=True, dm=True,
                                    pictures=await self.pictures_for(message), names=self.member_words(home.id),
                                    slang=await self.new_slang(home.id),
-                                   roles=await self.roles_text(home, message.author, chat))
+                                   roles=await self.roles_text(home, message.author, chat),
+                                   now=self.awareness_text(home))
         return {"reply": turn} if isinstance(turn, str) else turn
 
     async def replied_yap(self, message: discord.Message) -> str | None:
@@ -1267,7 +1271,8 @@ class Syke(commands.Bot):
                                    memory=self.memory_text(guild_id, message.author, chat), full=True,
                                    pictures=await self.pictures_for(message), names=self.member_words(guild_id),
                                    slang=await self.new_slang(guild_id),
-                                   roles=await self.roles_text(message.guild, message.author, chat))
+                                   roles=await self.roles_text(message.guild, message.author, chat),
+                                   now=self.awareness_text(message.guild, message.channel))
 
     def talk_level_of(self, guild_id: int) -> int | None:
         """The server's talkativeness level, or None when it's never been set (the Railway defaults apply)."""
@@ -1337,6 +1342,13 @@ class Syke(commands.Bot):
                 if talks:
                     lines.append(f"Your earlier talks with {name}: " +
                                  " | ".join(f"({ago(now - c)}) {t}" for t, c in reversed(talks)))
+            else:
+                talks = [(t, c) for t, c in self.storage.memories(guild_id, uid, "talk", 3) if now - c > 1800][:1]
+                if talks:
+                    lines.append(f"Last time you talked with {name} ({ago(now - talks[0][1])}): {talks[0][0]}")
+            habit = awareness.habits(self, guild_id, uid, now) if i < 2 else ""
+            if habit:
+                lines.append(f"{name}'s habits: {habit}")
         return "\n".join(lines)
 
     @staticmethod
@@ -1445,8 +1457,12 @@ class Syke(commands.Bot):
         if history is None:
             return []
         turns: list[Turn] = []
+        stamps: list[float] = []
         try:
             async for m in history(limit=limit, before=message):
+                created = getattr(m, "created_at", None)
+                if created is not None:
+                    stamps.append(created.timestamp())
                 text = self.turn_text(m)
                 if not text or (m.content and self.is_command_text(guild_id, m.content)):
                     continue
@@ -1454,7 +1470,14 @@ class Syke(commands.Bot):
                                   getattr(m.author, "id", 0) or 0))
         except discord.HTTPException:
             return []
+        now = getattr(message, "created_at", None)
+        self._chat_times[message.channel.id] = sorted(stamps) + ([now.timestamp()] if now is not None else [])
         return turns[::-1]
+
+    def awareness_text(self, guild, channel=None) -> str:
+        """RIGHT NOW for the prompt: time, voice, music, what just happened, yesterday's diary."""
+        times = self._chat_times.get(getattr(channel, "id", 0), []) if channel is not None else []
+        return awareness.right_now(self, guild, channel, times)
 
     def turn_name(self, author) -> str:
         return "SYKE" if self.user and getattr(author, "id", None) == self.user.id else self.speaker_name(author)

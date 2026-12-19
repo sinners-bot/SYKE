@@ -34,6 +34,7 @@ from discord.ext import commands
 
 from . import casino_art as art
 from .cardgames import Blackjack, HiLo, Shoe
+from . import awareness
 from .moderation import BRAND, OK, WARN, embed
 from .style import GOLD as GOLD_RICH, controls, embed_layout, result_card as style_result_card
 
@@ -424,6 +425,12 @@ class Economy(commands.Cog, name="Economy"):
                 if converted else "")
 
     def _pay(self, guild_id: int, user_id: int, chips: int) -> dict:
+        if chips >= awareness.BIG_WIN:                      # SYKE notices the big ones
+            guild = self.bot.get_guild(guild_id)
+            member = guild.get_member(user_id) if guild is not None else None
+            if member is not None:
+                awareness.note(self.bot, guild_id, f"{member.display_name} just cashed out {chips:,} chips "
+                                                   "at the casino")
         return self.bot.storage.econ_adjust(guild_id, user_id, chips=chips)
 
     # -- balance --

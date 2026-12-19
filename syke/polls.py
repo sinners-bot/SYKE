@@ -30,6 +30,7 @@ from discord.ext import commands, tasks
 
 from .owners import is_owner
 from . import ai
+from . import awareness
 from .moderation import OK, WARN, embed, parse_duration, problem
 from .style import DOT, controls, line, panel, subtext, text
 
@@ -719,6 +720,8 @@ class Polls(commands.Cog, name="Polls"):
         try:
             sent = await interaction.channel.send(view=self.poll_layout(p, interaction.guild, ping),
                                                   allowed_mentions=allowed)
+            awareness.note(self.bot, interaction.guild.id, f"{interaction.user.display_name} put up a poll: "
+                                                           f"\"{p.question[:80]}\"")
         except discord.HTTPException:
             self.storage._write("DELETE FROM polls WHERE id = ?", (pid,))
             await interaction.followup.send(embed=problem("Couldn't post it", "I can't send messages here."),

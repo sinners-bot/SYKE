@@ -29,6 +29,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from . import awareness
 from .moderation import BRAND, OK, WARN, embed
 from .style import CardView, button, result_card
 
@@ -203,6 +204,9 @@ class ProposalView(CardView):
                 return
             await interaction.response.defer()
             out = await self.cog.chapel.wed(self.ctx.guild.id, self.ctx.author, self.member, self.ring)
+            if out.get("ok"):
+                awareness.note(self.cog.bot, self.ctx.guild.id, f"{self.ctx.author.display_name} and "
+                                                                f"{self.member.display_name} just got married")
             await self._finish(interaction, self.cog.wed_embed(self.ctx, self.member, self.ring, out))
 
     async def _no(self, interaction: discord.Interaction) -> None:
