@@ -41,9 +41,10 @@ MEDIA_LABELS = {"selfies": "📸 Selfies", "media": "🖼️ Media", "memes": "�
                 "food": "🍔 Food", "clips": "🎮 Clips"}
 FLASH_TIMES = {30: "30 seconds", 60: "1 minute", 300: "5 minutes", 3600: "1 hour"}
 PRONOUNS = [("He/Him", "💙"), ("She/Her", "💗"), ("They/Them", "💜"), ("Any/Ask", "🤍")]
-AGES = [("13-17", "🧃"), ("18-24", "🎓"), ("25+", "🍷")]
+AGES = [("-18", "🧃"), ("18-24", "🎓"), ("25+", "🍷")]
 PINGS = [("Announcements", "📣"), ("Events", "🎉"), ("Giveaways", "🎁"), ("Chat Revive", "💬")]
-MINOR_ROLE = "13-17"
+MINOR_ROLE = "-18"
+OLD_MINOR_ROLE = "13-17"         # the name the first version used
 WELCOME_TEXT = ("Welcome to **{server}** 👋\n\nStart here:\n{steps}\n\nBe nice, have fun, and say hi in chat!")
 
 
@@ -64,7 +65,8 @@ class Report:
 # --- finding and making -----------------------------------------------------------------------------------------
 
 def _norm(name: str) -> str:
-    return "".join(ch for ch in (name or "").lower() if ch.isalnum())
+    """Compare names without emoji, dots and case. + and - stay, so "-18", "18+" and "18-24" never match."""
+    return "".join(ch for ch in (name or "").lower() if ch.isalnum() or ch in "+-")
 
 
 def find_role(guild, name: str):
@@ -307,13 +309,16 @@ async def step_roles(b: Build) -> None:
     b.made["roles"] = channel
     posted = []
     presets = {"pronouns": ("🏷️ Pronouns", "Let people know how to refer to you.", PRONOUNS, False),
-               "age": ("🎂 Age", "Pick one. **13-17** can't get into the 18+ channels.", AGES, True),
+               "age": ("🎂 Age", "Pick one. **-18** can't get into the 18+ channels.", AGES, True),
                "pings": ("🔔 Pings", "Get pinged for the things you care about.", PINGS, False)}
     for key in ("pronouns", "age", "pings"):
         if key not in menus:
             continue
         title, words, names, exclusive = presets[key]
         from .rolemenus import role_issue
+        old = find_role(b.guild, OLD_MINOR_ROLE) if key == "age" else None
+        if old is not None and find_role(b.guild, MINOR_ROLE) is None:
+            await old.edit(name=MINOR_ROLE, reason="SYKE setup wizard: age role renamed")
         roles = [(await ensure_role(b.guild, name, b.report), icon) for name, icon in names]
         if key == "age":
             b.made["minor"] = roles[0][0]
@@ -412,7 +417,7 @@ async def step_tickets(b: Build) -> None:
         kinds["verify"] = entry
     if nsfw_ticket:
         entry = {"on": True, "role": b.made["nsfw_role"].id}
-        minor = b.made.get("minor") or find_role(b.guild, MINOR_ROLE)
+        minor = b.made.get("minor") or find_role(b.guild, MINOR_ROLE) or find_role(b.guild, OLD_MINOR_ROLE)
         if minor is not None:
             entry["block"] = [minor.id]
         kinds["nsfw"] = entry

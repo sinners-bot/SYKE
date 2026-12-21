@@ -10,7 +10,7 @@ Flow:
 Ticket types: besides support, a server can have **verification** tickets (staff check a newcomer, then
 press Approve to give them the verified role) and **NSFW access** tickets (staff check the member is 18+,
 then Approve gives the NSFW role; anyone holding an under-18 age role can't open one). Each type gets its own
-button on the panel. `ticket type verify @Verified [@Unverified]`, `ticket type nsfw @NSFW [@13-17]`,
+button on the panel. `ticket type verify @Verified [@Unverified]`, `ticket type nsfw @NSFW [@-18]`,
 `ticket type support on|off`, `ticket type <type> off`.
 
 The buttons use fixed custom ids and are registered as persistent views, so they keep working after
@@ -710,7 +710,7 @@ class Tickets(commands.Cog):
             on = ", ".join(kinds_on(config)) or "none"
             await ctx.reply(embed=embed("🎫 Ticket types", f"On here: **{on}**\n\n"
                                         f"`{self.p(ctx)}ticket type verify @Verified [@Unverified]`\n"
-                                        f"`{self.p(ctx)}ticket type nsfw @NSFW [@13-17]`\n"
+                                        f"`{self.p(ctx)}ticket type nsfw @NSFW [@-18]`\n"
                                         f"`{self.p(ctx)}ticket type support on|off` · `ticket type <type> off`"),
                             ephemeral=True)
             return

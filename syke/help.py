@@ -214,7 +214,7 @@ CATALOG: list[Category] = [
                            "the server until verified), a roles channel (pronouns, age range, pings), a colours "
                            "channel, media-only channels with comment threads (selfies, memes, pets…), VoiceMaster, "
                            "18+ channels with **⚡ Flash n Dash** (posts vanish after 30s, 1m, 5m or 1h; access by an "
-                           "NSFW ticket, 13-17 can't ask), tickets, protection and a member counter. Nothing changes "
+                           "NSFW ticket, -18 can't ask), tickets, protection and a member counter. Nothing changes "
                            "until you press Apply, and running it again reuses what's there.",
             "bumpreminder": "DISBOARD bump reminders — `bumpreminder on @Bumpers #bump`. SYKE thanks whoever bumps "
                             "and pings the role two hours later. `bumpreminder top`, `bumpreminder off`.",
@@ -358,8 +358,8 @@ CATALOG: list[Category] = [
                       "buttons inside. Closing saves an HTML transcript to the log channel and DMs it to the member. "
                       "In a ticket: `ticket close [reason]`, `ticket add @member`, `ticket remove @member`. "
                       "**Ticket types:** `ticket type verify @Verified [@Unverified]` adds a **Verify me** button "
-                      "(staff press **Approve** to give the role), `ticket type nsfw @NSFW [@13-17]` adds **NSFW "
-                      "access** (staff check age, then Approve; the 13-17 role can't ask and loses NSFW if they pick "
+                      "(staff press **Approve** to give the role), `ticket type nsfw @NSFW [@-18]` adds **NSFW "
+                      "access** (staff check age, then Approve; the -18 role can't ask and loses NSFW if they pick "
                       "it), `ticket type support off`, then `ticket panel` to repost.",
             "quote": "Reply to any message with `quote` (or right-click it → **Apps** → **Make a quote**) and SYKE turns "
                      "it into a black-and-white quote card with the member's avatar. Buttons switch colour on, flip "

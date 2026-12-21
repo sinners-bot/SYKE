@@ -38,8 +38,9 @@ class Role:
     def is_default(self):
         return self.id == GID
 
-    async def edit(self, permissions=None, reason=None):
-        self.permissions = permissions
+    async def edit(self, permissions=None, name=None, reason=None):
+        self.permissions = permissions if permissions is not None else self.permissions
+        self.name = name or self.name
 
 
 class Channel:
@@ -186,7 +187,7 @@ async def test_builds_a_whole_community_server():
     assert colours["channel"] == ch("🎨・colors").id and len(colours["items"]) == 11
 
     config = st.get_config(GID, tickets.CONFIG)
-    minor = sb.find_role(guild, "13-17")
+    minor = sb.find_role(guild, "-18")
     assert config["channel"] == ch("🎫・tickets").id and config["log"] == ch("📜・logs").id
     assert config["kinds"]["nsfw"] == {"on": True, "role": nsfw_role.id, "block": [minor.id]}
     unverified, verified = sb.find_role(guild, "Unverified"), sb.find_role(guild, "✅ Verified")
@@ -337,3 +338,13 @@ def test_overwrites_only_grant_what_syke_has():
     mine = sb._me(guild)[guild.me]
     assert mine.manage_channels and mine.view_channel and mine.manage_threads is None
     assert sb.read_only(guild, None)[guild.default_role].send_messages is False      # denies are always fine
+
+
+async def test_age_role_is_called_minus_18_and_never_matches_18_plus():
+    bot, guild = make_bot(), Guild()
+    adults = await guild.create_role("18+")
+    old = await guild.create_role("13-17")                                           # from the first version
+    await sw.build_server(bot, guild, NS(id=7), full_plan(guild))
+    assert old.name == "-18" and sb.find_role(guild, "-18") is old                    # renamed, not duplicated
+    assert sb.find_role(guild, "18+") is adults and sb._norm("-18") != sb._norm("18+")
+    assert bot.storage.get_config(GID, tickets.CONFIG)["kinds"]["nsfw"]["block"] == [old.id]

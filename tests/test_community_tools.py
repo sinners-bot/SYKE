@@ -500,7 +500,7 @@ async def test_verification_and_nsfw_tickets_approve_and_deny(tmp_path):
     bot = make_bot(tmp_path)
     cog = tickets.Tickets(bot)
     desk = Channel(10, "tickets")
-    verified, unverified, nsfw, minor_role = Role(5, "Verified"), Role(6, "Unverified"), Role(7, "NSFW"), Role(13, "13-17")
+    verified, unverified, nsfw, minor_role = Role(5, "Verified"), Role(6, "Unverified"), Role(7, "NSFW"), Role(13, "-18")
     newbie = Member(20, "newbie", roles=[unverified])
     kid = Member(21, "kid", roles=[minor_role])
     staff = Member(30, "mod", perms=discord.Permissions(manage_threads=True))
