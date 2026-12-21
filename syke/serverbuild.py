@@ -196,14 +196,32 @@ async def media_channel(guild, storage, key: str, report: Report, category, over
 
 async def role_menu(bot, guild, channel, key: str, title: str, text: str, items, *, exclusive: bool,
                     style: str = "buttons", colour: str | None = None) -> int | None:
-    """Post a preset menu once: if the wizard already posted this one and it's still there, keep it."""
-    from .rolemenus import post_menu
+    """Post a preset menu once. If the wizard already posted it, keep it, adding any roles it's missing (a menu
+    that came out short or empty on an earlier run gets filled in); if its message is gone, post a new one."""
+    from .rolemenus import menu_embed, menu_view, post_menu
+    if not items:
+        return None
     storage = bot.storage
     posted = dict(storage.get_config(guild.id, "wizard").get("menus") or {})
-    menus = storage.get_config(guild.id, "rolemenus").get("menus") or {}
+    data = storage.get_config(guild.id, "rolemenus")
+    menus = data.get("menus") or {}
     number = posted.get(key)
-    if number and str(number) in menus and menus[str(number)].get("channel") == channel.id:
-        return number
+    menu = menus.get(str(number)) if number else None
+    if menu is not None and menu.get("channel") == channel.id:
+        have = {i.get("role") for i in menu.get("items") or []}
+        missing = [{"role": r.id, "emoji": e, "label": r.name} for r, e in items if r.id not in have]
+        if not missing:
+            return number
+        menu["items"] = (menu.get("items") or []) + missing
+        try:
+            await channel.get_partial_message(menu["message"]).edit(embed=menu_embed(menu),
+                                                                   view=menu_view(int(number), menu, guild))
+            storage.set_config(guild.id, "rolemenus", data)
+            return number
+        except discord.NotFound:
+            del menus[str(number)]                                     # its message is gone: post a new one
+            storage.set_config(guild.id, "rolemenus", data)
+
     number = await post_menu(storage, guild, channel, title, text, items, style=style, exclusive=exclusive,
                              colour=colour)
     if number:
@@ -315,17 +333,21 @@ async def step_roles(b: Build) -> None:
         if key not in menus:
             continue
         title, words, names, exclusive = presets[key]
-        from .rolemenus import role_issue
+        from .rolemenus import live_positions, role_issue
         old = find_role(b.guild, OLD_MINOR_ROLE) if key == "age" else None
         if old is not None and find_role(b.guild, MINOR_ROLE) is None:
             await old.edit(name=MINOR_ROLE, reason="SYKE setup wizard: age role renamed")
         roles = [(await ensure_role(b.guild, name, b.report), icon) for name, icon in names]
         if key == "age":
             b.made["minor"] = roles[0][0]
-        skipped = [r for r, _ in roles if role_issue(r, b.guild)]
-        roles = [(r, icon) for r, icon in roles if r not in skipped]
-        for role in skipped:
-            b.report.warn(f"Left {role.mention} out of {title}: {role_issue(role, b.guild)}")
+        positions = await live_positions(b.guild)
+        issues = {r.id: role_issue(r, b.guild, positions=positions) for r, _ in roles}
+        for role, _ in roles:
+            if issues[role.id]:
+                b.report.warn(f"Left {role.mention} out of {title}: {issues[role.id]}")
+        roles = [(r, icon) for r, icon in roles if not issues[r.id]]
+        if not roles:
+            continue
         number = await role_menu(b.bot, b.guild, channel, key, title, words, roles, exclusive=exclusive)
         if number:
             posted.append(f"{title} (#{number})")
@@ -343,6 +365,10 @@ async def step_colors(b: Build) -> None:
     b.made["colors"] = channel
     from .rolemenus import COLOUR_TEXT, COLOUR_TITLE, colour_roles
     roles, _ = await colour_roles(b.guild)
+    if not roles:
+        b.report.warn("Made the colour roles but couldn't use them: drag SYKE's role above them, then run "
+                      "`rolemenu colors` in that channel")
+        return
     number = await role_menu(b.bot, b.guild, channel, "colors", COLOUR_TITLE, COLOUR_TEXT, roles, exclusive=True,
                              style="dropdown", colour="#8B5CF6")
     if number:

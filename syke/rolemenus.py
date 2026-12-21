@@ -23,7 +23,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .moderation import BRAND, OK, WARN, embed, moderator, problem
-from .verify import unacceptable_role
+from .verify import outranks, unacceptable_role
 
 log = logging.getLogger("syke.rolemenus")
 
@@ -41,14 +41,31 @@ COLOURS = [
 ]
 
 
-def role_issue(role, guild, author=None) -> str | None:
+async def live_positions(guild) -> dict[int, int]:
+    """Every role's real position, straight from Discord. Discord doesn't announce the shuffle when a new role is
+    made at the bottom, so cached positions go stale right after SYKE creates roles (a freshly invited SYKE, whose
+    role sits at the bottom, would look level with the roles it just made)."""
+    fetch = getattr(guild, "fetch_roles", None)
+    if fetch is None:
+        return {}
+    try:
+        return {r.id: r.position for r in await fetch()}
+    except discord.HTTPException:
+        return {}
+
+
+def role_issue(role, guild, author=None, positions: dict | None = None) -> str | None:
     me = getattr(guild, "me", None)
-    position = getattr(getattr(me, "top_role", None), "position", None)
+    top = getattr(me, "top_role", None)
+    positions = positions or {}
+    position = positions.get(getattr(top, "id", None), getattr(top, "position", None))
     if not isinstance(position, int):
         return "SYKE can't see its own role yet. Try again in a moment."
-    issue = unacceptable_role(role, bot_position=position, other_id=None)
+    issue = unacceptable_role(role, bot_position=10 ** 9, other_id=None)   # everyone / managed; position below
     if issue:
         return issue
+    if outranks(positions.get(role.id, getattr(role, "position", 0)), role.id, position, getattr(top, "id", None)):
+        return f"Drag SYKE's role **above** {role.mention}, then try again."
     perms = getattr(role, "permissions", None)
     risky = [p for p in DANGEROUS if perms is not None and getattr(perms, p, False)]
     if risky:
@@ -191,17 +208,18 @@ async def post_menu(storage, guild, channel, title: str, text: str, items: list[
 
 async def colour_roles(guild) -> tuple[list[tuple], int]:
     """Make (or find) the colour roles and move them under SYKE's role. Returns ([(role, emoji)], how many new)."""
-    roles, made = [], 0
+    found, made = [], 0
     for name, hex_value, icon in COLOURS:
         role = discord.utils.get(guild.roles, name=name)
         if role is None:
             role = await guild.create_role(name=name, colour=discord.Colour.from_str(hex_value),
                                            permissions=discord.Permissions.none(), reason="SYKE colour roles")
             made += 1
-        if role_issue(role, guild):
-            continue
-        roles.append((role, icon))
-    target = guild.me.top_role.position - 1
+        found.append((role, icon))
+    positions = await live_positions(guild)
+    roles = [(role, icon) for role, icon in found if not role_issue(role, guild, positions=positions)]
+    top = guild.me.top_role
+    target = positions.get(top.id, top.position) - 1
     with contextlib.suppress(discord.HTTPException):
         await guild.edit_role_positions({r: max(1, target) for r, _ in roles}, reason="Colour roles show above others")
     return roles, made

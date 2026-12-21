@@ -59,7 +59,8 @@ def role_problem(guild, role) -> str | None:
     position = getattr(getattr(getattr(guild, "me", None), "top_role", None), "position", None)
     if not isinstance(position, int):
         return "SYKE can't see its own role yet. Try again in a moment."
-    return unacceptable_role(role, bot_position=position, other_id=None)
+    top = getattr(getattr(guild, "me", None), "top_role", None)
+    return unacceptable_role(role, bot_position=position, other_id=None, bot_id=getattr(top, "id", None))
 
 
 def unescape(text: str) -> str:

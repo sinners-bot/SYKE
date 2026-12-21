@@ -28,6 +28,9 @@ class Msg:
     async def delete(self):
         self.deleted = True
 
+    async def edit(self, **kwargs):
+        self.kwargs.update(kwargs)
+
 
 class Role:
     def __init__(self, guild, ident, name, position=1, colour=None, hoist=False):
@@ -110,9 +113,16 @@ class Guild:
         return None
 
     async def create_role(self, name, colour=None, hoist=False, permissions=None, reason=None):
+        # Like Discord: the new role goes to the bottom and everything above moves up, but no update events
+        # arrive, so the cached positions of the other roles go stale.
         role = Role(self, self.next(), name, 1, colour, hoist)
         self.roles.append(role)
+        self.live = [role.id] + [r for r in getattr(self, "live", [x.id for x in self.roles[1:-1]])]
         return role
+
+    async def fetch_roles(self):
+        live = getattr(self, "live", [r.id for r in self.roles[1:]])
+        return [NS(id=GID, position=0)] + [NS(id=rid, position=n) for n, rid in enumerate(live, 1)]
 
     async def edit_role_positions(self, positions, reason=None):
         for role, pos in positions.items():
@@ -348,3 +358,41 @@ async def test_age_role_is_called_minus_18_and_never_matches_18_plus():
     assert old.name == "-18" and sb.find_role(guild, "-18") is old                    # renamed, not duplicated
     assert sb.find_role(guild, "18+") is adults and sb._norm("-18") != sb._norm("18+")
     assert bot.storage.get_config(GID, tickets.CONFIG)["kinds"]["nsfw"]["block"] == [old.id]
+
+
+async def test_a_freshly_invited_syke_at_the_bottom_still_fills_the_menus():
+    bot, guild = make_bot(), Guild()
+    guild.me.top_role.position = 1                     # just invited: SYKE's role sits right above @everyone
+    guild.live = [guild.me.top_role.id]
+    await sw.build_server(bot, guild, NS(id=7), full_plan(guild))
+    menus = bot.storage.get_config(GID, "rolemenus")["menus"]
+    counts = {m["title"]: len(m["items"]) for m in menus.values()}
+    assert counts == {"🏷️ Pronouns": 4, "🎂 Age": 3, "🔔 Pings": 4, "🎨 Pick your colour": 11}
+
+
+async def test_a_rerun_fills_a_menu_that_came_out_empty():
+    bot, guild = make_bot(), Guild()
+    plan = full_plan(guild)
+    await sw.build_server(bot, guild, NS(id=7), plan)
+    data = bot.storage.get_config(GID, "rolemenus")
+    number, menu = next((n, m) for n, m in data["menus"].items() if m["title"] == "🔔 Pings")
+    menu["items"] = []                                  # what the first version left behind
+    bot.storage.set_config(GID, "rolemenus", data)
+    await sw.build_server(bot, guild, NS(id=7), plan)
+    after = bot.storage.get_config(GID, "rolemenus")["menus"]
+    assert len(after[number]["items"]) == 4 and len(after) == len(data["menus"])   # filled in place, no new menu
+
+
+async def test_roles_sharing_syke_s_position_count_as_below_it():
+    from syke.verify import outranks
+    assert outranks(3, 50, 2, 99) and not outranks(1, 50, 2, 99)
+    assert not outranks(2, 150, 2, 99) and outranks(2, 50, 2, 99) and outranks(2, 150, 2, None)
+    bot, guild = make_bot(), Guild()
+    guild.me.top_role.position = 1
+
+    async def tied():                                      # Discord kept both at position 1: older ID ranks higher
+        return [NS(id=r.id, position=r.position) for r in guild.roles]
+    guild.fetch_roles = tied
+    await sw.build_server(bot, guild, NS(id=7), full_plan(guild))
+    menus = bot.storage.get_config(GID, "rolemenus")["menus"]
+    assert sorted(len(m["items"]) for m in menus.values()) == [3, 4, 4, 11]

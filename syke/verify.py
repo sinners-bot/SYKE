@@ -34,7 +34,16 @@ def _embed(title: str, body: str, *, ok: bool = True) -> discord.Embed:
     return discord.Embed(title=title, description=body, colour=BRAND if ok else WARN)
 
 
-def unacceptable_role(role, *, bot_position: int, other_id: int | None) -> str | None:
+def outranks(position: int, role_id: int, bot_position: int, bot_id: int | None) -> bool:
+    """Is a role at this position at or above SYKE's top role? Discord lets two roles share a position (a new
+    role lands at the bottom next to a freshly invited bot's role); then the older one, with the smaller ID, ranks
+    higher. Without SYKE's role ID a tie counts as "not below", the safe answer."""
+    if position != bot_position:
+        return position > bot_position
+    return bot_id is None or int(role_id) <= int(bot_id)
+
+
+def unacceptable_role(role, *, bot_position: int, other_id: int | None, bot_id: int | None = None) -> str | None:
     """Why this role can't be given or taken, or None if it's fine."""
     is_default = getattr(role, "is_default", lambda: False)
     if is_default() if callable(is_default) else is_default:
@@ -43,7 +52,7 @@ def unacceptable_role(role, *, bot_position: int, other_id: int | None) -> str |
         return f"**{role.name}** is managed by an integration or a Server Boost. SYKE can't hand that out."
     if other_id is not None and role.id == other_id:
         return "That's already the other verification role. Pick a different one."
-    if getattr(role, "position", 0) >= bot_position:
+    if outranks(getattr(role, "position", 0), getattr(role, "id", 0), bot_position, bot_id):
         return f"Drag SYKE's role **above** {role.mention}, then try again."
     return None
 
@@ -57,6 +66,10 @@ def _channel(guild, channel_id: int | None):
         return None
     getter = getattr(guild, "get_channel_or_thread", None) or getattr(guild, "get_channel", None)
     return getter(channel_id) if getter else None
+
+
+def _bot_role_id(guild) -> int | None:
+    return getattr(getattr(getattr(guild, "me", None), "top_role", None), "id", None)
 
 
 def _bot_position(guild) -> int | None:
@@ -212,12 +225,14 @@ async def grant(
     if position is None:
         return _embed("Not ready", "SYKE can't see its own role yet. Try again in a moment.", ok=False)
     other_id = settings.remove_role_id if chosen_role is not None else None
-    problem = unacceptable_role(role, bot_position=position, other_id=other_id)
+    problem = unacceptable_role(role, bot_position=position, other_id=other_id,
+                                bot_id=_bot_role_id(guild))
     if problem:
         return _embed("Role won't work", problem, ok=False)
 
     remove = _channel_role(guild, settings.remove_role_id)
-    remove_blocked = remove is not None and unacceptable_role(remove, bot_position=position, other_id=None) is not None
+    remove_blocked = remove is not None and unacceptable_role(remove, bot_position=position, other_id=None,
+                                                                         bot_id=_bot_role_id(guild)) is not None
     held_back = None if remove_blocked else remove
     needs_grant = not _has(member, role)
     needs_remove = held_back is not None and _has(member, held_back)
@@ -287,7 +302,7 @@ def _save_role(bot, guild, role, *, kind: str, prefix: str) -> discord.Embed:
     if _can_manage_roles(guild) is False:
         return _embed("I can't hand out roles", "Give SYKE **Manage Roles** first.", ok=False)
     other = settings.remove_role_id if kind == "grant" else settings.role_id
-    problem = unacceptable_role(role, bot_position=position, other_id=other)
+    problem = unacceptable_role(role, bot_position=position, other_id=other, bot_id=_bot_role_id(guild))
     if problem:
         return _embed("That role won't work", problem, ok=False)
     field = "role_id" if kind == "grant" else "remove_role_id"
