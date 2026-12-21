@@ -6,8 +6,12 @@ colour swatch beside every colour, plus 🎲 Random and ✖️ Remove. Picking o
     color                       show the palette and pick from it right there (aliases: colour, colors, colours)
     color <name or number>      take that colour            color random · color remove
     color setup [#channel]      (Manage Roles) make the default colours and post the panel
-    color add <#hex> <name>     add a colour                color delete <name or number>   take one out
+    color add <#hex> [#hex2] <name>   add a colour, or a gradient     color add holographic <name>
+    color delete <name or number>     take one out
     color refresh               redraw the panel after renaming or recolouring the roles in server settings
+
+Servers with Boost Level 2 (Discord's enhanced role colours) also get gradient colours and Holographic: they show
+in their own part of the picture and their own ✨ Gradients dropdown.
 
 The palette is the list of role IDs in the server's "colors" config, so names and colours always come from the
 roles themselves. The dropdown swatches are SYKE application emojis (one per colour, made once, shared by every
@@ -17,7 +21,6 @@ server); without them the dropdown falls back to the nearest coloured circle.
 from __future__ import annotations
 
 import asyncio
-import colorsys
 import contextlib
 import io
 import logging
@@ -47,6 +50,12 @@ DEFAULTS = [  # name, hex: bright enough to read on Discord's dark theme, with a
     ("Magenta", "#E052D8"), ("Pink", "#FF7EB6"), ("Rose", "#FF5C8A"), ("Peach", "#FFB59E"),
     ("Brown", "#B07A4F"), ("Silver", "#C7CDD6"), ("White", "#FFFFFF"), ("Black", "#111214"),
 ]
+GRADIENTS = [  # name, start, end (Holographic is Discord's own three-colour style)
+    ("Sunset", 0xFF5F6D, 0xFFC371), ("Ocean", 0x2E8BFF, 0x5BF0E5), ("Aurora", 0x43E97B, 0x38F9D7),
+    ("Candy", 0xFF6FD8, 0x8B5CF6), ("Galaxy", 0x7F00FF, 0xE100FF), ("Fire", 0xF83600, 0xF9D423),
+    ("Peachy", 0xFFB199, 0xFF6F91), ("Frost", 0xA1C4FD, 0xC2E9FB), ("Lime Soda", 0xB5E853, 0x2EC4B6),
+    ("Berry", 0xC04CF0, 0xFF5C8A),
+]
 CIRCLES = [("🔴", (221, 46, 68)), ("🟠", (244, 144, 12)), ("🟡", (253, 203, 88)), ("🟢", (120, 177, 89)),
            ("🔵", (85, 172, 238)), ("🟣", (170, 142, 214)), ("🟤", (193, 105, 79)), ("⚫", (49, 55, 61)),
            ("⚪", (230, 231, 232))]
@@ -75,6 +84,32 @@ def nearest_circle(value: int) -> str:
 def luminance(value: int) -> float:
     r, g, b = (c / 255 for c in rgb(value))
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def style_of(role) -> tuple[int, int | None, int | None]:
+    """(primary, secondary, tertiary): one colour, a gradient, or Holographic's three."""
+    second = getattr(role, "secondary_colour", None)
+    third = getattr(role, "tertiary_colour", None)
+    return (role.colour.value, second.value if second is not None else None,
+            third.value if third is not None else None)
+
+
+def is_gradient(role) -> bool:
+    return style_of(role)[1] is not None
+
+
+def describe(style: tuple, arrow: str = " → ") -> str:
+    primary, second, third = style
+    if third is not None:
+        return "Holographic"
+    if second is not None:
+        return f"{hex_of(primary)}{arrow}{hex_of(second)}"
+    return hex_of(primary)
+
+
+def gradients_allowed(guild) -> bool:
+    from .boosts import gradients_allowed as allowed
+    return allowed(guild)
 
 
 # --- the palette ---------------------------------------------------------------------------------------------------
@@ -111,16 +146,44 @@ def _font(name: str, size: int):
         return ImageFont.load_default(size)
 
 
+def _stops(style: tuple) -> list[tuple[int, int, int]]:
+    return [rgb(v) for v in style if v is not None]
+
+
+def _gradient(size: tuple[int, int], style: tuple) -> Image.Image:
+    """A diagonal gradient through the style's colours (a flat fill for one colour)."""
+    stops = _stops(style)
+    w, h = size
+    if len(stops) == 1:
+        return Image.new("RGB", size, stops[0])
+    strip = Image.new("RGB", (256, 1))
+    for x in range(256):
+        t = x / 255 * (len(stops) - 1)
+        a, b = stops[int(min(t, len(stops) - 2))], stops[int(min(t, len(stops) - 2)) + 1]
+        f = t - int(min(t, len(stops) - 2))
+        strip.putpixel((x, 0), tuple(int(a[k] + (b[k] - a[k]) * f) for k in range(3)))
+    big = strip.resize((w + h, 1)).resize((w + h, w + h))
+    return big.rotate(-45, resample=Image.BICUBIC, center=((w + h) / 2, (w + h) / 2)).crop(
+        ((w + h - w) // 2, (w + h - h) // 2, (w + h - w) // 2 + w, (w + h - h) // 2 + h))
+
+
+def _paint(img: Image.Image, mask: Image.Image, box: tuple[int, int], style: tuple) -> None:
+    img.paste(_gradient(mask.size, style), box, mask)
+
+
 @lru_cache(maxsize=32)
-def render(entries: tuple[tuple[str, int], ...], title: str = "Colour list") -> bytes:
-    """The colour list: numbered tiles, each with a swatch, the name in its colour and the hex code. Two columns
-    (three past 30 colours) with big type, so it still reads on a phone."""
+def render(entries: tuple[tuple[str, tuple], ...], title: str = "Colour list") -> bytes:
+    """The colour list: numbered tiles, each with a swatch, the name in its colour (or gradient) and the hex code.
+    Solid colours first, then gradients under their own heading. Two columns (three past 40) so phones can read it."""
     s = 2                                                   # drawn at 2x, scaled down for smooth edges
-    cols = 3 if len(entries) > 30 else 2
-    rows = max(1, -(-len(entries) // cols))
-    tile_w, tile_h, gap, pad, head = 340, 74, 12, 24, 78
+    solids = [(n, name, st) for n, (name, st) in enumerate(entries, 1) if st[1] is None]
+    grads = [(n, name, st) for n, (name, st) in enumerate(entries, 1) if st[1] is not None]
+    cols = 3 if len(entries) > 40 else 2
+    tile_w, tile_h, gap, pad, head, sub = 340, 74, 12, 24, 78, 54
+    rows_solid = -(-len(solids) // cols)
+    rows_grad = -(-len(grads) // cols)
     width = pad * 2 + cols * tile_w + (cols - 1) * gap
-    height = head + pad + rows * tile_h + (rows - 1) * gap
+    height = head + pad + max(0, (rows_solid + rows_grad) * (tile_h + gap) - gap) + (sub if grads else 0)
     img = Image.new("RGB", (width * s, height * s), (30, 31, 34))
     draw = ImageDraw.Draw(img)
     for y in range(height * s):                              # a faint violet glow at the top
@@ -132,41 +195,65 @@ def render(entries: tuple[tuple[str, int], ...], title: str = "Colour list") -> 
     draw.text((width * s - pad * s - cw, 29 * s), count, font=_font("Poppins-Medium.ttf", 18 * s),
               fill=(148, 155, 164))
     name_font, small = _font("Poppins-Bold.ttf", 24 * s), _font("Poppins-Medium.ttf", 16 * s)
-    for i, (name, value) in enumerate(entries):
-        col, row = i % cols, i // cols
-        x = (pad + col * (tile_w + gap)) * s
-        y = (head + row * (tile_h + gap)) * s
+
+    def tile(x: int, y: int, number: int, name: str, style: tuple) -> None:
         draw.rounded_rectangle([x, y, x + tile_w * s, y + tile_h * s], radius=12 * s, fill=(43, 45, 49))
-        colour = rgb(value)
         cx, cy, radius = x + 40 * s, y + tile_h * s // 2, 24 * s
-        ring = (112, 116, 124) if luminance(value) < 0.25 else (24, 25, 28)   # dark colours get a light rim
+        dark = luminance(style[0]) < 0.25 and style[1] is None
+        ring = (112, 116, 124) if dark else (24, 25, 28)        # dark colours get a light rim
         draw.ellipse([cx - radius - 2 * s, cy - radius - 2 * s, cx + radius + 2 * s, cy + radius + 2 * s], fill=ring)
-        draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=colour)
-        shine = tuple(min(255, int(c + (255 - c) * 0.35)) for c in colour)
-        draw.ellipse([cx - radius * 0.55, cy - radius * 0.7, cx - radius * 0.05, cy - radius * 0.25], fill=shine)
-        label = colour if luminance(value) >= 0.18 else (219, 222, 225)
+        mask = Image.new("L", (radius * 2, radius * 2), 0)
+        ImageDraw.Draw(mask).ellipse([0, 0, radius * 2 - 1, radius * 2 - 1], fill=255)
+        _paint(img, mask, (cx - radius, cy - radius), style)
+        shine = Image.new("L", mask.size, 0)
+        ImageDraw.Draw(shine).ellipse([radius * 0.45, radius * 0.3, radius * 0.95, radius * 0.75], fill=90)
+        img.paste((255, 255, 255), (cx - radius, cy - radius), shine)
         left = x + 78 * s
-        draw.text((left, y + 13 * s), f"{i + 1}", font=small, fill=(148, 155, 164))
-        number_w = draw.textlength(f"{i + 1}", font=small)
-        draw.text((left + number_w + 9 * s, y + 5 * s), name[:16], font=name_font, fill=label)
-        draw.text((left, y + 42 * s), hex_of(value), font=small, fill=(128, 132, 142))
+        draw.text((left, y + 13 * s), f"{number}", font=small, fill=(148, 155, 164))
+        nx = left + draw.textlength(f"{number}", font=small) + 9 * s
+        if style[1] is None:
+            label = rgb(style[0]) if luminance(style[0]) >= 0.18 else (219, 222, 225)
+            draw.text((nx, y + 5 * s), name[:16], font=name_font, fill=label)
+        else:                                                   # gradient names are drawn in their gradient
+            box = draw.textbbox((0, 0), name[:16], font=name_font)
+            mask = Image.new("L", (box[2] + 4, box[3] + 4), 0)
+            ImageDraw.Draw(mask).text((0, 0), name[:16], font=name_font, fill=255)
+            _paint(img, mask, (int(nx), y + 5 * s), style)
+        draw.text((left, y + 42 * s), describe(style, " to "), font=small, fill=(128, 132, 142))
+
+    y0 = head
+    for i, (number, name, style) in enumerate(solids):
+        col, row = i % cols, i // cols
+        tile((pad + col * (tile_w + gap)) * s, (y0 + row * (tile_h + gap)) * s, number, name, style)
+    if grads:
+        y0 = head + rows_solid * (tile_h + gap) + (12 if solids else 0)
+        draw.text((pad * s, (y0 + 4) * s), "Gradients", font=_font("Poppins-Bold.ttf", 22 * s), fill=(242, 243, 245))
+        lw = draw.textlength("Gradients", font=_font("Poppins-Bold.ttf", 22 * s))
+        draw.text((pad * s + lw + 12 * s, (y0 + 10) * s), "Boost Level 2", font=small, fill=(148, 155, 164))
+        y0 += sub - 12
+        for i, (number, name, style) in enumerate(grads):
+            col, row = i % cols, i // cols
+            tile((pad + col * (tile_w + gap)) * s, (y0 + row * (tile_h + gap)) * s, number, name, style)
     img = img.resize((width, height), Image.LANCZOS)
     out = io.BytesIO()
     img.save(out, "PNG")
     return out.getvalue()
 
 
-def swatch(value: int) -> bytes:
-    """A round swatch for the dropdown emoji, with a soft ring so dark colours show on a dark menu."""
+def swatch(style) -> bytes:
+    """A round swatch for the dropdown emoji (flat or gradient), with a soft ring so dark colours show."""
+    style = style if isinstance(style, tuple) else (style, None, None)
     size = 256
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    ring = (255, 255, 255, 90) if luminance(value) < 0.25 else (0, 0, 0, 70)
+    ring = (255, 255, 255, 90) if luminance(style[0]) < 0.25 and style[1] is None else (0, 0, 0, 70)
     draw.ellipse([4, 4, size - 4, size - 4], fill=ring)
-    draw.ellipse([16, 16, size - 16, size - 16], fill=rgb(value) + (255,))
-    h, light, sat = colorsys.rgb_to_hls(*(c / 255 for c in rgb(value)))
-    shine = tuple(int(c * 255) for c in colorsys.hls_to_rgb(h, min(1, light + 0.18), sat)) + (150,)
-    draw.ellipse([64, 46, 128, 98], fill=shine)
+    mask = Image.new("L", (size - 32, size - 32), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, size - 33, size - 33], fill=255)
+    img.paste(_gradient(mask.size, style).convert("RGBA"), (16, 16), mask)
+    shine = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ImageDraw.Draw(shine).ellipse([64, 46, 128, 98], fill=(255, 255, 255, 80))
+    img = Image.alpha_composite(img, shine)
     img = img.resize((128, 128), Image.LANCZOS)
     out = io.BytesIO()
     img.save(out, "PNG")
@@ -180,20 +267,25 @@ class Swatches:
         self.known: dict[str, str] | None = None
         self.lock = asyncio.Lock()
 
-    async def get(self, bot, values: list[int]) -> dict[int, str]:
-        out = {v: nearest_circle(v) for v in values}
+    @staticmethod
+    def name(style: tuple) -> str:
+        return "sw_" + "_".join(f"{v:06x}" for v in style if v is not None)
+
+    async def get(self, bot, styles: list) -> dict[tuple, str]:
+        styles = [s if isinstance(s, tuple) else (s, None, None) for s in styles]
+        out = {st: ("🌈" if st[1] is not None else nearest_circle(st[0])) for st in styles}
         if not hasattr(bot, "fetch_application_emojis"):
             return out
         async with self.lock:
             try:
                 if self.known is None:
                     self.known = {e.name: str(e) for e in await bot.fetch_application_emojis()}
-                for value in values:
-                    name = f"sw_{value:06x}"
+                for style in styles:
+                    name = self.name(style)
                     if name not in self.known:
-                        made = await bot.create_application_emoji(name=name, image=await asyncio.to_thread(swatch, value))
+                        made = await bot.create_application_emoji(name=name, image=await asyncio.to_thread(swatch, style))
                         self.known[name] = str(made)
-                    out[value] = self.known[name]
+                    out[style] = self.known[name]
             except (discord.HTTPException, AttributeError, TypeError):
                 log.warning("Couldn't make colour swatch emojis; using circles", exc_info=True)
         return out
@@ -235,15 +327,29 @@ class ColourButton(discord.ui.DynamicItem[discord.ui.Button], template=r"syke:co
         await answer(interaction, None, self.what)
 
 
-def options_for(roles: list, emojis: dict[int, str]) -> list[list[discord.SelectOption]]:
+def options_for(roles: list, emojis: dict) -> list[tuple[str, list[discord.SelectOption]]]:
+    """(placeholder, options) for each dropdown: solid colours in chunks of 25, then gradients."""
+    numbered = list(enumerate(roles[:MAX_COLOURS], 1))
+    groups = [("🎨", [(n, r) for n, r in numbered if not is_gradient(r)]),
+              ("✨", [(n, r) for n, r in numbered if is_gradient(r)])]
     parts = []
-    for start in range(0, min(len(roles), MAX_COLOURS), PER_SELECT):
-        chunk = roles[start:start + PER_SELECT]
-        parts.append([discord.SelectOption(label=f"{start + n + 1}. {r.name}"[:100], value=str(r.id),
-                                           description=hex_of(r.colour.value),
-                                           emoji=discord.PartialEmoji.from_str(emojis.get(r.colour.value)
-                                                                               or nearest_circle(r.colour.value)))
-                      for n, r in enumerate(chunk)])
+    for icon, members in groups:
+        for start in range(0, len(members), PER_SELECT):
+            chunk = members[start:start + PER_SELECT]
+            if icon == "✨":
+                hint = "✨ Gradients…"
+            elif len(members) > PER_SELECT:
+                hint = f"🎨 Colours {chunk[0][0]}–{chunk[-1][0]}…"
+            else:
+                hint = "🎨 Pick a colour…"
+            options = []
+            for n, r in chunk:
+                style = style_of(r)
+                emoji = emojis.get(style) or emojis.get(style[0]) or ("🌈" if style[1] is not None
+                                                                     else nearest_circle(style[0]))
+                options.append(discord.SelectOption(label=f"{n}. {r.name}"[:100], value=str(r.id),
+                                                    description=describe(style), emoji=discord.PartialEmoji.from_str(emoji)))
+            parts.append((hint, options))
     return parts
 
 
@@ -253,10 +359,7 @@ def panel_view(roles: list, emojis: dict[int, str], prefix: str = "!", *, title:
     view = discord.ui.LayoutView(timeout=None)
     items = [text(f"## {title}\nYour name shows in the colour you pick. Pick another to switch, any time."),
              discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{FILE}"))]
-    parts = options_for(roles, emojis)
-    for n, options in enumerate(parts):
-        first, last = n * PER_SELECT + 1, n * PER_SELECT + len(options)
-        hint = "🎨 Pick a colour…" if len(parts) == 1 else f"🎨 Colours {first}–{last}…"
+    for n, (hint, options) in enumerate(options_for(roles, emojis)):
         items.append(controls(PickColour(n, options, hint)))
     items.append(controls(ColourButton("random"), ColourButton("remove")))
     if closing:
@@ -269,8 +372,8 @@ async def build_panel(bot, guild, prefix: str = "!") -> tuple[discord.ui.LayoutV
     roles = palette(bot.storage, guild)
     if not roles:
         return None
-    emojis = await SWATCHES.get(bot, [r.colour.value for r in roles])
-    image = await asyncio.to_thread(render, tuple((r.name, r.colour.value) for r in roles))
+    emojis = await SWATCHES.get(bot, [style_of(r) for r in roles])
+    image = await asyncio.to_thread(render, tuple((r.name, style_of(r)) for r in roles))
     return panel_view(roles, emojis, prefix), discord.File(io.BytesIO(image), filename=FILE)
 
 
@@ -310,17 +413,27 @@ async def refresh_panel(bot, guild, prefix: str = "!") -> bool:
 
 # --- making the roles ----------------------------------------------------------------------------------------------
 
-async def make_defaults(bot, guild) -> tuple[list, int]:
-    """Make (or reuse, by name) the default colours, put them in the palette and lift them just under SYKE's
-    role so they show over other coloured roles. Returns (palette roles, how many roles were new)."""
+async def make_defaults(bot, guild, gradients: bool | None = None) -> tuple[list, int]:
+    """Make (or reuse, by name) the default colours, plus the gradients and Holographic on servers that can show
+    them, put them in the palette and lift them just under SYKE's role so they show over other coloured roles.
+    Returns (palette roles, how many roles were new)."""
+    from .boosts import HOLOGRAPHIC
     from .rolemenus import live_positions, role_issue
     made, roles = 0, []
     existing = {r.name.lower(): r for r in guild.roles}
-    for name, value in DEFAULTS:
+    wanted = [(name, (parse_hex(value), None, None)) for name, value in DEFAULTS]
+    if gradients_allowed(guild) if gradients is None else gradients:
+        wanted += [(name, (a, b, None)) for name, a, b in GRADIENTS] + [("Holographic", HOLOGRAPHIC)]
+    for name, style in wanted:
         role = existing.get(name.lower())
         if role is None:
-            role = await guild.create_role(name=name, colour=discord.Colour(parse_hex(value)),
-                                           permissions=discord.Permissions.none(), reason="SYKE colour roles")
+            extra = {}
+            if style[1] is not None:
+                extra["secondary_colour"] = discord.Colour(style[1])
+            if style[2] is not None:
+                extra["tertiary_colour"] = discord.Colour(style[2])
+            role = await guild.create_role(name=name, colour=discord.Colour(style[0]),
+                                           permissions=discord.Permissions.none(), reason="SYKE colour roles", **extra)
             made += 1
         roles.append(role)
     positions = await live_positions(guild)
@@ -387,6 +500,8 @@ async def apply(storage, guild, member, role_id: int | None, how: str) -> tuple[
         top = max(others, key=lambda r: r.position)
         said += (f"\n-# Your **{top.name}** role is higher and its colour shows instead. "
                  "An admin can drag SYKE's role (and the colours) above it.")
+    if is_gradient(role) and not gradients_allowed(guild):
+        said += "\n-# Gradients need Boost Level 2, so it shows as one colour for now."
     return said, role.colour.value
 
 
@@ -480,30 +595,52 @@ class Colours(commands.Cog, name="Colours"):
         if sent is None:
             await ctx.reply(embed=problem("Couldn't post it", f"Check SYKE can post in {channel.mention}."))
             return
+        grads = "" if gradients_allowed(ctx.guild) else (
+            "\nGradients unlock at Boost Level 2: run this again then to add them.")
         await ctx.reply(embed=embed("🎨 Colours ready", f"**{len(roles)}** colours ({made} new roles), menu in "
                                     f"{channel.mention}.\nAdd your own with `{self.p(ctx)}color add #ff8800 Tangerine`"
-                                    f", take one out with `{self.p(ctx)}color delete <name>`.", OK))
+                                    f", take one out with `{self.p(ctx)}color delete <name>`." + grads, OK))
 
-    @color.command(name="add", aliases=["new", "create"], help="Add a colour: color add #ff8800 Tangerine")
+    @color.command(name="add", aliases=["new", "create"],
+                   help="Add a colour: color add #ff8800 Tangerine · color add #ff5f6d #ffc371 Sunset · "
+                        "color add holographic Shiny")
     @moderator("manage_roles")
-    async def color_add(self, ctx: commands.Context, hex_code: str, *, name: str = "") -> None:
-        value = parse_hex(hex_code)
-        if value is None:
-            await ctx.reply(embed=problem("That's not a hex colour", f"Like `{self.p(ctx)}color add #ff8800 "
-                                                                     "Tangerine`."))
+    async def color_add(self, ctx: commands.Context, *, details: str = "") -> None:
+        from .boosts import HOLOGRAPHIC
+        words = details.split()
+        style, rest = None, words
+        if words and words[0].lower() in ("holographic", "holo", "hologram"):
+            style, rest = HOLOGRAPHIC, words[1:]
+        elif words and parse_hex(words[0]) is not None:
+            second = parse_hex(words[1]) if len(words) > 1 else None
+            style = (parse_hex(words[0]), second, None)
+            rest = words[2:] if second is not None else words[1:]
+        if style is None:
+            await ctx.reply(embed=problem("That's not a colour", f"Like `{self.p(ctx)}color add #ff8800 Tangerine`, "
+                                                                 f"`{self.p(ctx)}color add #ff5f6d #ffc371 Sunset` or "
+                                                                 f"`{self.p(ctx)}color add holographic Shiny`."))
+            return
+        if style[1] is not None and not gradients_allowed(ctx.guild):
+            await ctx.reply(embed=problem("Gradients need Boost Level 2", "Discord only shows gradient and "
+                                                                          "holographic role colours on servers with "
+                                                                          "Boost Level 2."))
             return
         ids = [int(r) for r in config(self.bot.storage, ctx.guild.id).get("roles") or []]
         if len(ids) >= MAX_COLOURS:
             await ctx.reply(embed=problem("The list is full", f"{MAX_COLOURS} colours at most. Delete one first."))
             return
-        name = (name.strip() or hex_of(value))[:90]
+        name = (" ".join(rest).strip() or describe(style))[:90]
+        colours = {"colour": discord.Colour(style[0] or 1),
+                   "secondary_colour": discord.Colour(style[1]) if style[1] is not None else None,
+                   "tertiary_colour": discord.Colour(style[2]) if style[2] is not None else None}
         role = discord.utils.get(ctx.guild.roles, name=name)
         try:
             if role is None:
-                role = await ctx.guild.create_role(name=name, colour=discord.Colour(value or 1),
-                                                   permissions=discord.Permissions.none(), reason=f"Colour by {ctx.author}")
+                role = await ctx.guild.create_role(name=name, permissions=discord.Permissions.none(),
+                                                   reason=f"Colour by {ctx.author}",
+                                                   **{k: v for k, v in colours.items() if v is not None})
             else:
-                await role.edit(colour=discord.Colour(value or 1), reason=f"Colour by {ctx.author}")
+                await role.edit(reason=f"Colour by {ctx.author}", **colours)
         except discord.HTTPException:
             await ctx.reply(embed=problem("Couldn't make the role", "Check SYKE has **Manage Roles**."))
             return
@@ -513,9 +650,10 @@ class Colours(commands.Cog, name="Colours"):
         from .rolemenus import live_positions
         await lift(ctx.guild, [role], await live_positions(ctx.guild))
         redrawn = await refresh_panel(self.bot, ctx.guild, self.p(ctx))
-        await ctx.reply(embed=embed("🎨 Colour added", f"**{role.name}** ({hex_of(value)}) is number **{len(ids)}**."
-                                    + ("" if redrawn else f"\nPost the menu with `{self.p(ctx)}color setup #channel`."),
-                                    discord.Colour(value or 1)))
+        await ctx.reply(embed=embed("🎨 Colour added", f"**{role.name}** ({describe(style)}) is number "
+                                    f"**{len(ids)}**." + ("" if redrawn else
+                                                          f"\nPost the menu with `{self.p(ctx)}color setup #channel`."),
+                                    discord.Colour(style[0] or 1)))
 
     @color.command(name="delete", aliases=["del", "rm"], help="Take a colour out of the list (deletes its role)")
     @moderator("manage_roles")

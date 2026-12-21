@@ -83,11 +83,20 @@ CATALOG: list[Category] = [
     Category(
         "games", "🎮", "Fun & Games", EVERYONE,
         "Little games and text toys to mess around with. Reply to a message or pass your own text.",
-        ["guess", "drunk", "high", "scramble", "zalgo", "uwu", "mock", "keysmash",
+        ["guess", "counting", "wordchain", "drunk", "high", "scramble", "zalgo", "uwu", "mock", "keysmash",
          "leet", "stutter", "clap", "reverse", "woke", "afflict", "puppet", "cure", "afflicted"],
         {
             "guess": "\"Who said this?\" — SYKE quotes a real message and you guess the author. "
                      "`guess top` shows the best guessers.",
+            "counting": "A counting channel: count up one number each, never twice in a row; a wrong number starts "
+                        "it again from 1. Sums count too (`4*5` is 20). SYKE reacts ✅, 💯 every hundred and 🏆 "
+                        "past the server's best, and calls out deleted or edited numbers. `counting` shows the next "
+                        "number, `counting top` the leaderboard. Admins: `counting #channel`, `counting reset`, "
+                        "`counting off`.",
+            "wordchain": "A word-chain channel: each word starts with the last letter of the one before "
+                         "(`apple` → `egg` → `goat`), real English words only, no repeats, never twice in a row. "
+                         "`wordchain top` for the leaderboard. Admins: `wordchain #channel`, `wordchain allow "
+                         "<word>`, `wordchain dictionary off` (any word), `wordchain off`.",
             "drunk": "Slurs the text like they've had a few — doubled letters, dropped letters, the odd *hic*.",
             "scramble": "Shuffles the middle of each word but keeps the first and last letter — still readable, barely.",
             "zalgo": "Corrupts the text into c̸u̷r̶s̵e̴d̷ glitch text.",
@@ -335,7 +344,7 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "color", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole", "embed", "autoresponder", "reactiontrigger", "autoreact"],
+        ["ticket", "quote", "color", "confess", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole", "embed", "autoresponder", "reactiontrigger", "autoreact"],
         {
             "embed": "Embed scripts — `{embed}$v{title: Hi}$v{description: …}$v{color: #8b5cf6}$v{button: Rules && "
                      "https://…}`. `embed preview <script>`, `embed send #ch <script>`, `embed variables`. Works in "
@@ -404,18 +413,25 @@ CATALOG: list[Category] = [
                            "(e.g. unverified) completely unable to see or join the created channels.",
             "voice": "Control your own Join-to-Create channel: `voice lock`, `unlock`, `hide`, `reveal`, "
                      "`limit <n>`, `name <text>`, `permit/reject @user`, `kick @user`, `claim`, `transfer @user`.",
+            "confess": "Anonymous confessions. Press **📝 Confess** in the confessions channel and type into a "
+                       "private form; SYKE posts it as a numbered confession with a thread for replies. **💬 Reply "
+                       "anonymously** answers without a name, **🚩 Report** tells staff. Members can't see who "
+                       "posted; staff can (every post goes to the staff log). Admins: `confess setup #channel "
+                       "[#staff-log]`, `confess images on`, `confess cooldown <seconds>`, `confess off`. Staff: "
+                       "`confess who <number>`, `confess delete <number>`, `confess ban @member`.",
             "color": "Name colours, like Color-Chan. The colour channel shows the list as a picture (numbered, "
                      "with names and hex codes) and a dropdown with a swatch beside every colour, plus 🎲 Random and "
                      "✖️ Remove. Or type `color red`, `color 7`, `color random`, `color remove`, and `color` alone "
-                     "to see the list. Admins: `color setup [#channel]` makes 24 colours and posts the menu, "
-                     "`color add #ff8800 Tangerine`, `color delete <name|number>`, `color refresh` after editing "
+                     "to see the list. Servers with Boost Level 2 also get 10 gradients and Holographic. Admins: "
+                     "`color setup [#channel]` makes the colours and posts the menu, `color add #ff8800 Tangerine` "
+                     "(two hex codes for a gradient, or `holographic`), `color delete <name|number>`, `color refresh` after editing "
                      "the roles in server settings.",
             "rolemenu": "Self-roles. `rolemenu create <title> [buttons|dropdown|reactions] [exclusive]`, then "
                         "`rolemenu add <number> @role 🎮 [label]`. Exclusive menus allow one role at a time. "
                         "`rolemenu colors` sets up the colour list (same as `color setup`). "
                         "Also `rolemenu remove`, `edit`, `delete`.",
         },
-        sections=[("Everyone", ["ticket", "quote", "color", "boostrole"]),
+        sections=[("Everyone", ["ticket", "quote", "color", "confess", "boostrole"]),
                   ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "embed", "autoresponder", "reactiontrigger", "autoreact"]),
                   ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
@@ -661,7 +677,7 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
     "profile": ("Profile", "SYKE's read on people, from what they post.", []),
     "ai": ("AI", "Talk to SYKE — or let it join the chat.", []),
     "games": ("Fun", "Games and text toys. Reply to a message or pass text.", [
-        ("Games", ["guess"]),
+        ("Games", ["guess", "counting", "wordchain"]),
         ("Text effects", ["drunk", "high", "scramble", "zalgo", "uwu", "mock", "keysmash", "leet", "stutter",
                           "clap", "reverse", "woke"]),
         ("Afflictions", ["afflict", "puppet", "cure", "afflicted"])]),
@@ -738,7 +754,8 @@ BRIEF = {
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
     "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "striplive": "\"Come join\" posts", "stripphotos": "Outfit photos in the feed", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
-    "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles", "color": "Pick a name colour",
+    "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles", "color": "Pick a name colour", "confess": "Anonymous confessions", "counting": "Counting channel",
+    "wordchain": "Word-chain channel",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",
     "stop": "Stop and clear", "leave": "Leave voice", "join": "Join your voice channel", "volume": "Volume 0-200",

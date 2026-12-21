@@ -88,6 +88,7 @@ class Me:
 class Guild:
     def __init__(self):
         self.id, self.name, self.owner_id, self.member_count = GID, "Cafe", 7, 120
+        self.features = []
         self._next = 100
         self.default_role = Role(self, GID, "@everyone", 0)
         self.roles = [self.default_role]
@@ -112,10 +113,12 @@ class Guild:
     def get_member(self, ident):
         return None
 
-    async def create_role(self, name, colour=None, hoist=False, permissions=None, reason=None):
+    async def create_role(self, name, colour=None, hoist=False, permissions=None, reason=None,
+                          secondary_colour=None, tertiary_colour=None):
         # Like Discord: the new role goes to the bottom and everything above moves up, but no update events
         # arrive, so the cached positions of the other roles go stale.
         role = Role(self, self.next(), name, 1, colour, hoist)
+        role.secondary_colour, role.tertiary_colour = secondary_colour, tertiary_colour
         self.roles.append(role)
         self.live = [role.id] + [r for r in getattr(self, "live", [x.id for x in self.roles[1:-1]])]
         return role
@@ -148,6 +151,8 @@ def make_bot():
     bot = NS(storage=storage, prefix_for=lambda gid: "!", settings=NS(owner_ids=frozenset()), cogs={})
     bot.get_cog = lambda name: bot.cogs.get(name)
     bot.cogs["Tickets"] = tickets.Tickets(bot)
+    from syke.confessions import Confessions
+    bot.cogs["Confessions"] = Confessions(bot)
     return bot
 
 
@@ -207,6 +212,12 @@ async def test_builds_a_whole_community_server():
     ids = [getattr(getattr(i, "item", i), "custom_id", None) for i in panel.walk_children()]
     assert {"syke:ticket:open:verify", "syke:ticket:open:nsfw", tickets.OPEN_ID} <= set(ids)
 
+    assert st.get_config(GID, "confessions")["channel"] == ch("💭・confessions").id
+    assert st.get_config(GID, "confessions")["log"] == ch("📜・logs").id
+    assert st.get_config(GID, "confessions")["panel"] == ch("💭・confessions").sent[-1].id
+    assert st.get_config(GID, "counting")["channel"] == ch("🔢・counting").id
+    assert st.get_config(GID, "wordchain")["channel"] == ch("🔤・word-chain").id
+    assert "Counting" in ch("🔢・counting").sent[-1].kwargs["embed"].title
     assert st.get_config(GID, "voicemaster")["hub"] == sb.find_channel(guild, "➕ Join to Create").id
     assert st.get_config(GID, "counters")["items"][0]["kind"] == "members"
     assert unverified.id in st.get_config(GID, "autorole")["humans"]            # lock: new people get Unverified
@@ -245,6 +256,7 @@ async def test_picked_channels_and_skips():
     plan["tickets"]["support"] = False
     plan["media"] = {"create": [], "pick": [pics.id]}
     plan["counter"] = False
+    plan["fun"]["on"] = []
     await sw.build_server(bot, guild, NS(id=7), plan)
     assert names(guild, discord.ChannelType.text) == ["general", "pics"]            # nothing new was made
     assert bot.storage.get_config(GID, "memberlog")["join_channel"] == general.id    # no verification: greet there

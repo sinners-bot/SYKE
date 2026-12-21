@@ -108,6 +108,9 @@ STEP_INFO = {  # step: (icon, title, explanation)
                                       "Random and Remove. Add your own later with `color add`."),
     "media": ("📸", "Media channels", "Picture and video only: text gets removed, and every post gets a thread for "
                                      "comments. Pick the ones to make, and any you already have."),
+    "fun": ("🎉", "Fun channels", "Channels that keep the chat busy, in a 🎉 FUN category. **Confessions:** anonymous "
+                                 "posts with reply threads (staff can see who). **Counting** and **Word chain**: "
+                                 "the classic chat games."),
     "voice": ("🔊", "VoiceMaster", "A **➕ Join to Create** channel: everyone who joins gets their own voice channel "
                                   "they can lock, rename and limit."),
     "nsfw": ("🔞", "18+ channels", "Age-restricted channels only the NSFW role sees. Members ask for it with a "
@@ -116,6 +119,7 @@ STEP_INFO = {  # step: (icon, title, explanation)
     "tickets": ("🎫", "Tickets", "Private threads with staff. Verification and NSFW tickets go here too."),
     "protect": ("🛡️", "Protection", "Switch each one on or off. The recommended ones start on."),
 }
+FUN = {"confessions": ("💭", "Confessions"), "counting": ("🔢", "Counting"), "wordchain": ("🔤", "Word chain")}
 TOGGLE_ICONS = {"antinuke": "💣", "antiraid": "🚨", "antispam": "🧹", "antiinvite": "🔗", "backups": "💾",
                 "counter": "👥"}
 CHANNEL_STEPS = {  # step: (name SYKE makes, category it goes in)
@@ -150,6 +154,7 @@ def default_plan(guild) -> dict:
         "verify": {"how": "button", "role": None, "lock": False}, "autorole": None,
         "roles": {"how": "create", "menus": list(MENUS)}, "colors": {"how": "create"},
         "media": {"create": ["selfies", "media", "memes"], "pick": []},
+        "fun": {"on": list(FUN)},
         "voice": {"how": "create"},
         "nsfw": {"how": "skip", "role": None, "flash": 60, "media": True},
         "tickets": {"how": "create", "support": True},
@@ -158,8 +163,8 @@ def default_plan(guild) -> dict:
 
 
 class SetupWizard(discord.ui.LayoutView):
-    STEPS = ("intro", "staff", "logs", "welcome", "verify", "roles", "colors", "media", "voice", "nsfw", "tickets",
-             "protect", "review")
+    STEPS = ("intro", "staff", "logs", "welcome", "verify", "roles", "colors", "media", "fun", "voice", "nsfw",
+             "tickets", "protect", "review")
 
     def __init__(self, cog, ctx) -> None:
         super().__init__(timeout=900)
@@ -214,6 +219,9 @@ class SetupWizard(discord.ui.LayoutView):
                    (" · 📌 " + " ".join(picked) if picked else "") or "⏭️ Skip"
         if step == "voice":
             return "✨ SYKE makes **➕ Join to Create**" if how == "create" else "⏭️ Skip"
+        if step == "fun":
+            on = [f"{FUN[k][0]} {FUN[k][1]}" for k in FUN if k in (plan.get("on") or [])]
+            return ("✨ " + ", ".join(on)) if on else "⏭️ Skip"
         if step == "nsfw":
             if how != "create":
                 return "⏭️ No 18+ channels"
@@ -248,7 +256,7 @@ class SetupWizard(discord.ui.LayoutView):
             return embed("🧙 SYKE setup", "Set up a community server in a few taps. Each step can **✨ make it for "
                          "you**, **📌 use what you already have**, or be **⏭️ skipped**.\n\n"
                          "🛡️ Staff · 📜 Logs · 👋 Welcome · ✅ Verification · 🎭 Roles · 🎨 Colours · 📸 Media · "
-                         "🔊 VoiceMaster · 🔞 18+ · 🎫 Tickets · 🛡️ Protection\n\n"
+                         "🎉 Fun · 🔊 VoiceMaster · 🔞 18+ · 🎫 Tickets · 🛡️ Protection\n\n"
                          "**Nothing changes until you press Apply.**" + perms, BRAND)
         if s == "review":
             lines = [f"{STEP_INFO[k][0]} **{STEP_INFO[k][1]}** {DOT} {self.choice(k)}"
@@ -406,6 +414,20 @@ class SetupWizard(discord.ui.LayoutView):
             await self.refresh(interaction)
         existing.callback = picked
         return [self._status(s), controls(make), controls(existing)]
+
+    def _controls_fun(self, s: str) -> list:
+        chosen = self.plan["fun"].setdefault("on", [])
+        toggles = []
+        for key, (icon, label) in FUN.items():
+            async def flip(interaction, key=key):
+                picked = self.plan["fun"]["on"]
+                if key in picked:
+                    picked.remove(key)
+                else:
+                    picked.append(key)
+                await self.refresh(interaction)
+            toggles.append(self._toggle(label, icon, key in chosen, flip))
+        return [self._status(s), controls(*toggles)]
 
     def _controls_voice(self, s: str) -> list:
         return [self._status(s), controls(*self._how_buttons(s, "Set it up"))]

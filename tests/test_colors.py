@@ -40,9 +40,10 @@ def test_find_and_hex():
 
 
 def test_pictures_are_pngs():
-    image = Image.open(io.BytesIO(colors.render((("Red", 0xF04747), ("Black", 0x111214)))))
+    image = Image.open(io.BytesIO(colors.render((("Red", (0xF04747, None, None)),
+                                                 ("Black", (0x111214, None, None))))))
     assert image.format == "PNG" and image.width > 500
-    tall = Image.open(io.BytesIO(colors.render(tuple((f"C{n}", n * 9000) for n in range(24)))))
+    tall = Image.open(io.BytesIO(colors.render(tuple((f"C{n}", (n * 9000, None, None)) for n in range(24)))))
     assert tall.height > tall.width                                    # two columns: readable on a phone
     swatch = Image.open(io.BytesIO(colors.swatch(0x4A7DFF)))
     assert swatch.size == (128, 128) and swatch.mode == "RGBA"
@@ -84,7 +85,7 @@ async def test_a_higher_coloured_role_gets_a_hint():
 
 def test_dropdowns_split_at_25_with_swatches():
     roles = [NS(id=100 + n, name=f"C{n}", colour=discord.Colour(n * 1000 + 1)) for n in range(30)]
-    view = colors.panel_view(roles, {1: "<:sw_000001:1234567890123456>"}, "!")
+    view = colors.panel_view(roles, {(1, None, None): "<:sw_000001:1234567890123456>"}, "!")
     selects = [getattr(i, "item", i) for i in view.walk_children()]
     selects = [s for s in selects if isinstance(s, discord.ui.Select)]
     assert [len(s.options) for s in selects] == [25, 5] and selects[1].placeholder == "🎨 Colours 26–30…"
@@ -115,7 +116,8 @@ async def test_swatch_emojis_are_made_once():
     swatches = colors.Swatches()
     first = await swatches.get(bot, [0xF04747, 0x4A7DFF])
     again = await swatches.get(bot, [0x4A7DFF])
-    assert made == ["sw_4a7dff"] and first[0xF04747] == "<:sw_f04747:9>" and again[0x4A7DFF] == "<:sw_4a7dff:9>"
+    red, blue = (0xF04747, None, None), (0x4A7DFF, None, None)
+    assert made == ["sw_4a7dff"] and first[red] == "<:sw_f04747:9>" and again[blue] == "<:sw_4a7dff:9>"
 
 
 async def _as(value):
@@ -126,7 +128,7 @@ async def test_swatch_failure_falls_back_to_circles():
     async def broken():
         raise discord.HTTPException(NS(status=500, reason="x"), "down")
     bot = NS(fetch_application_emojis=broken)
-    assert (await colors.Swatches().get(bot, [0xF04747])) == {0xF04747: "🔴"}
+    assert (await colors.Swatches().get(bot, [0xF04747])) == {(0xF04747, None, None): "🔴"}
 
 
 async def test_panel_posts_and_redraws_in_place():
@@ -171,3 +173,42 @@ async def test_commands_pick_by_name_and_number():
     assert replies[-1]["file"].filename == colors.FILE                      # no choice: show the list
     await cog.color.callback(cog, ctx, choice="nope")
     assert replies[-1]["embed"].title.endswith("No such colour")
+
+
+async def test_gradients_on_boosted_servers():
+    bot, guild = make_bot(), Guild()
+    plain, _ = await colors.make_defaults(bot, guild)
+    assert len(plain) == 24 and not any(colors.is_gradient(r) for r in plain)       # not boosted: solids only
+    guild.features = ["ENHANCED_ROLE_COLORS"]
+    roles, made = await colors.make_defaults(bot, guild)
+    assert made == len(colors.GRADIENTS) + 1 and len(roles) == 24 + len(colors.GRADIENTS) + 1
+    holo = next(r for r in roles if r.name == "Holographic")
+    assert colors.describe(colors.style_of(holo)) == "Holographic"
+    sunset = next(r for r in roles if r.name == "Sunset")
+    assert colors.describe(colors.style_of(sunset)) == "#FF5F6D → #FFC371"
+    view = colors.panel_view(roles, {}, "!")
+    selects = [s for s in (getattr(i, "item", i) for i in view.walk_children()) if isinstance(s, discord.ui.Select)]
+    assert [s.placeholder for s in selects] == ["🎨 Pick a colour…", "✨ Gradients…"]
+    assert selects[1].options[0].label == "25. Sunset" and selects[1].options[0].emoji.name == "🌈"
+    image = Image.open(io.BytesIO(colors.render(tuple((r.name, colors.style_of(r)) for r in roles))))
+    assert image.height > image.width
+    assert Image.open(io.BytesIO(colors.swatch(colors.style_of(holo)))).size == (128, 128)
+    assert colors.Swatches.name(colors.style_of(sunset)) == "sw_ff5f6d_ffc371"
+
+
+async def test_color_add_gradient_needs_boosts():
+    bot, guild, roles, _ = await palette_guild()
+    cog = colors.Colours(bot)
+    replies = []
+
+    async def reply(*a, **k):
+        replies.append(k)
+    ctx = NS(guild=guild, author=NS(id=7), reply=reply, me=None)
+    await cog.color_add.callback(cog, ctx, details="#ff5f6d #ffc371 Sunset")
+    assert replies[-1]["embed"].title.endswith("Gradients need Boost Level 2")
+    guild.features = ["ENHANCED_ROLE_COLORS"]
+    await cog.color_add.callback(cog, ctx, details="#ff5f6d #ffc371 Sunset Drive")
+    role = colors.palette(bot.storage, guild)[-1]
+    assert role.name == "Sunset Drive" and colors.style_of(role) == (0xFF5F6D, 0xFFC371, None)
+    await cog.color_add.callback(cog, ctx, details="#ff8800 Tangerine")
+    assert colors.palette(bot.storage, guild)[-1].name == "Tangerine"

@@ -27,6 +27,7 @@ START = "📌 START HERE"
 MEDIA = "📸 MEDIA"
 NSFW = "🔞 NSFW"
 STAFF = "🛠️ STAFF"
+FUN = "🎉 FUN"
 
 MEDIA_CHANNELS = {  # key: (name, topic, comment threads)
     "selfies": ("📸・selfies", "Show your face 📸 Comment in the thread under each post.", True),
@@ -443,6 +444,40 @@ async def step_nsfw(b: Build) -> None:
     b.report.ok(f"18+ channels for {role.mention} only: " + " ".join(c.mention for c in made))
 
 
+FUN_CHANNELS = {  # key: (name, topic)
+    "confessions": ("💭・confessions", "Anonymous confessions: press Confess. Reply in the threads."),
+    "counting": ("🔢・counting", "Count up one at a time. Never twice in a row."),
+    "wordchain": ("🔤・word-chain", "Each word starts with the last letter of the one before."),
+}
+
+
+async def step_fun(b: Build) -> None:
+    chosen = [k for k in FUN_CHANNELS if k in ((b.plan.get("fun") or {}).get("on") or [])]
+    if not chosen:
+        return
+    category = await b.category(FUN)
+    made = []
+    for key in chosen:
+        name, topic = FUN_CHANNELS[key]
+        overwrites = read_only(b.guild, b.made.get("staff")) if key == "confessions" else None
+        channel = await ensure_text(b.guild, name, b.report, category, topic=topic, overwrites=overwrites)
+        b.made[key] = channel
+        if key == "confessions":
+            logs = b.made.get("logs")
+            b.storage.update_config(b.guild.id, "confessions", channel=channel.id, log=logs.id if logs else None)
+            cog = b.bot.get_cog("Confessions") if hasattr(b.bot, "get_cog") else None
+            if cog is not None:
+                await cog.post_panel(b.guild)
+        else:
+            from . import chaingames
+            key_name = chaingames.COUNT_KEY if key == "counting" else chaingames.WORD_KEY
+            if b.storage.get_config(b.guild.id, key_name).get("channel") != channel.id:
+                await chaingames.begin(b.storage, b.guild.id, key_name, channel)
+        made.append(channel.mention)
+    b.report.ok("Fun channels: " + " ".join(made) + (" (who confessed what goes to the staff log)"
+                                                     if "confessions" in chosen else ""))
+
+
 async def step_tickets(b: Build) -> None:
     plan = b.plan.get("tickets") or {}
     verify_ticket = (b.plan.get("verify") or {}).get("how") == "ticket"
@@ -540,7 +575,8 @@ def guide_card(b: Build) -> discord.ui.LayoutView:
     steps = []
     for key, words in (("verify", "press **Verify** to get in"), ("tickets", "talk to staff, get verified or ask "
                                                                              "for 18+ access"),
-                       ("roles", "pick your pronouns, age and pings"), ("colors", "pick a name colour")):
+                       ("roles", "pick your pronouns, age and pings"), ("colors", "pick a name colour"),
+                       ("confessions", "say it anonymously"), ("counting", "count with everyone")):
         channel = b.made.get(key)
         if channel is not None:
             steps.append(f"{channel.mention} {words}")
@@ -573,7 +609,8 @@ async def step_guide(b: Build) -> None:
 
 STEPS = (("staff role", step_staff), ("logs", step_logs), ("verification roles", step_verify_roles),
          ("welcome", step_welcome), ("verification", step_verify), ("role menus", step_roles),
-         ("colours", step_colors), ("media channels", step_media), ("18+ channels", step_nsfw),
+         ("colours", step_colors), ("media channels", step_media), ("fun channels", step_fun),
+         ("18+ channels", step_nsfw),
          ("tickets", step_tickets), ("VoiceMaster", step_voice), ("member counter", step_counter),
          ("lock", step_lock), ("guide", step_guide))
 
