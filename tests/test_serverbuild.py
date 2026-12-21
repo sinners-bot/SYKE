@@ -1,0 +1,339 @@
+"""Server builder + setup wizard v2: makes channels/roles once, wires each system's own settings."""
+
+import tempfile
+import types
+
+import discord
+
+from syke import serverbuild as sb
+from syke import setupwizard as sw
+from syke import tickets
+from syke.storage import Storage
+
+NS = types.SimpleNamespace
+GID = 1
+
+
+class Msg:
+    def __init__(self, ident, channel, kwargs):
+        self.id, self.channel, self.kwargs = ident, channel, kwargs
+        self.reactions, self.pinned, self.deleted = [], False, False
+
+    async def add_reaction(self, emoji):
+        self.reactions.append(emoji)
+
+    async def pin(self, reason=None):
+        self.pinned = True
+
+    async def delete(self):
+        self.deleted = True
+
+
+class Role:
+    def __init__(self, guild, ident, name, position=1, colour=None, hoist=False):
+        self.guild, self.id, self.name, self.position = guild, ident, name, position
+        self.permissions, self.managed, self.colour, self.hoist = discord.Permissions.none(), False, colour, hoist
+        self.mention = f"<@&{ident}>"
+
+    def is_default(self):
+        return self.id == GID
+
+    async def edit(self, permissions=None, reason=None):
+        self.permissions = permissions
+
+
+class Channel:
+    def __init__(self, guild, ident, name, kind, category=None, overwrites=None, topic="", nsfw=False):
+        self.guild, self.id, self.name, self.type = guild, ident, name, kind
+        self.category = category
+        self.category_id = category.id if category else None
+        self.overwrites = dict(overwrites or {})
+        self.topic, self.nsfw = topic, nsfw
+        self.sent, self.mention = [], f"<#{ident}>"
+
+    def permissions_for(self, who):
+        return discord.Permissions.all()
+
+    def overwrites_for(self, target):
+        return self.overwrites.get(target) or discord.PermissionOverwrite()
+
+    async def set_permissions(self, target, reason=None, **perms):
+        self.overwrites[target] = discord.PermissionOverwrite(**perms)
+
+    async def send(self, **kwargs):
+        msg = Msg(self.guild.next(), self, kwargs)
+        self.sent.append(msg)
+        return msg
+
+    def get_partial_message(self, ident):
+        return next((m for m in self.sent if m.id == ident), Msg(ident, self, {}))
+
+    async def fetch_message(self, ident):
+        return self.get_partial_message(ident)
+
+    async def create_voice_channel(self, name, reason=None, **kw):
+        return await self.guild.create_voice_channel(name, category=self, **kw)
+
+
+class Me:
+    def __init__(self, top_role):
+        self.id, self.top_role, self.mention = 999, top_role, "<@999>"
+        self.guild_permissions = discord.Permissions.all()
+
+
+class Guild:
+    def __init__(self):
+        self.id, self.name, self.owner_id, self.member_count = GID, "Cafe", 7, 120
+        self._next = 100
+        self.default_role = Role(self, GID, "@everyone", 0)
+        self.roles = [self.default_role]
+        self.channels = []
+        bot_role = Role(self, 99, "SYKE", 50)
+        self.roles.append(bot_role)
+        self.me = Me(bot_role)
+        self.members = []
+
+    def next(self):
+        self._next += 1
+        return self._next
+
+    def get_channel(self, ident):
+        return next((c for c in self.channels if c.id == ident), None)
+
+    get_channel_or_thread = get_channel
+
+    def get_role(self, ident):
+        return next((r for r in self.roles if r.id == ident), None)
+
+    def get_member(self, ident):
+        return None
+
+    async def create_role(self, name, colour=None, hoist=False, permissions=None, reason=None):
+        role = Role(self, self.next(), name, 1, colour, hoist)
+        self.roles.append(role)
+        return role
+
+    async def edit_role_positions(self, positions, reason=None):
+        for role, pos in positions.items():
+            role.position = pos
+
+    async def _make(self, name, kind, category=None, overwrites=None, topic="", nsfw=False):
+        channel = Channel(self, self.next(), name, kind, category, overwrites, topic, nsfw)
+        self.channels.append(channel)
+        return channel
+
+    async def create_category(self, name, overwrites=None, reason=None):
+        return await self._make(name, discord.ChannelType.category, overwrites=overwrites)
+
+    async def create_text_channel(self, name, category=None, overwrites=None, topic="", nsfw=False, reason=None):
+        return await self._make(name, discord.ChannelType.text, category, overwrites, topic, nsfw)
+
+    async def create_voice_channel(self, name, category=None, overwrites=None, position=None, reason=None):
+        return await self._make(name, discord.ChannelType.voice, category, overwrites)
+
+
+def make_bot():
+    storage = Storage(tempfile.mktemp(suffix=".db"))
+    bot = NS(storage=storage, prefix_for=lambda gid: "!", settings=NS(owner_ids=frozenset()), cogs={})
+    bot.get_cog = lambda name: bot.cogs.get(name)
+    bot.cogs["Tickets"] = tickets.Tickets(bot)
+    return bot
+
+
+def full_plan(guild):
+    plan = sw.default_plan(guild)
+    plan["verify"].update(how="ticket", lock=True)
+    plan["nsfw"].update(how="create", flash=300)
+    plan["media"]["create"] = ["selfies", "memes"]
+    return plan
+
+
+def names(guild, kind=None):
+    return [c.name for c in guild.channels if kind is None or c.type == kind]
+
+
+async def test_builds_a_whole_community_server():
+    bot, guild = make_bot(), Guild()
+    lines, made = await sw.build_server(bot, guild, NS(id=7, top_role=guild.me.top_role), full_plan(guild))
+    st = bot.storage
+    text = names(guild, discord.ChannelType.text)
+    for name in ("📜・logs", "👋・welcome", "🎭・roles", "🎨・colors", "🎫・tickets", "📸・selfies", "😂・memes",
+                 "🔞・nsfw-chat", "🔞・nsfw-media", "⚡・flash-n-dash"):
+        assert name in text, name
+    assert "✅・verify" not in text                                       # ticket verification needs no button
+    assert {sb.START, sb.MEDIA, sb.NSFW, sb.STAFF} <= set(names(guild, discord.ChannelType.category))
+    assert made["channels"] >= 14 and made["roles"] >= 15
+
+    def ch(name):
+        return next(c for c in guild.channels if c.name == name)
+    nsfw_role = sb.find_role(guild, "🔞 NSFW")
+    flash = ch("⚡・flash-n-dash")
+    assert flash.nsfw and flash.overwrites[guild.default_role].view_channel is False
+    assert flash.overwrites[nsfw_role].view_channel is True
+    assert st.get_config(GID, "autodelete")["channels"][str(flash.id)]["after"] == 300
+    media = st.get_config(GID, "mediaonly")["channels"]
+    assert {str(ch(n).id) for n in ("📸・selfies", "😂・memes", "🔞・nsfw-media", "⚡・flash-n-dash")} <= set(media)
+    threads = st.get_config(GID, "autothread")["channels"]
+    assert str(ch("📸・selfies").id) in threads and str(ch("😂・memes").id) not in threads
+    assert ch("📜・logs").overwrites[guild.default_role].view_channel is False
+
+    menus = st.get_config(GID, "rolemenus")["menus"]
+    titles = sorted(m["title"] for m in menus.values())
+    assert titles == ["🎂 Age", "🎨 Pick your colour", "🏷️ Pronouns", "🔔 Pings"]
+    age = next(m for m in menus.values() if m["title"] == "🎂 Age")
+    assert age["exclusive"] and age["channel"] == ch("🎭・roles").id and len(age["items"]) == 3
+    colours = next(m for m in menus.values() if m["title"] == "🎨 Pick your colour")
+    assert colours["channel"] == ch("🎨・colors").id and len(colours["items"]) == 11
+
+    config = st.get_config(GID, tickets.CONFIG)
+    minor = sb.find_role(guild, "13-17")
+    assert config["channel"] == ch("🎫・tickets").id and config["log"] == ch("📜・logs").id
+    assert config["kinds"]["nsfw"] == {"on": True, "role": nsfw_role.id, "block": [minor.id]}
+    unverified, verified = sb.find_role(guild, "Unverified"), sb.find_role(guild, "✅ Verified")
+    assert config["kinds"]["verify"] == {"on": True, "role": verified.id, "remove": unverified.id}
+    panel = ch("🎫・tickets").sent[-1].kwargs["view"]
+    ids = [getattr(getattr(i, "item", i), "custom_id", None) for i in panel.walk_children()]
+    assert {"syke:ticket:open:verify", "syke:ticket:open:nsfw", tickets.OPEN_ID} <= set(ids)
+
+    assert st.get_config(GID, "voicemaster")["hub"] == sb.find_channel(guild, "➕ Join to Create").id
+    assert st.get_config(GID, "counters")["items"][0]["kind"] == "members"
+    assert unverified.id in st.get_config(GID, "autorole")["humans"]            # lock: new people get Unverified
+    assert ch("🎭・roles").overwrites_for(unverified).view_channel is None    # START HERE stays visible
+    assert ch("📸・selfies").overwrites_for(unverified).view_channel is False
+    assert st.get_config(GID, "logs")["messages"] == ch("📜・logs").id
+    assert st.get_config(GID, "memberlog")["join_channel"] == ch("📜・logs").id  # verifying: joins go to staff
+    assert st.get_config(GID, "welcome")["channel"] == ch("👋・welcome").id     # and the welcome card greets
+    guide = ch("👋・welcome").sent[-1]
+    assert guide.pinned and "Start here" in "".join(
+        i.content for i in guide.kwargs["view"].walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert not [x for x in lines if x.startswith("⚠️ Skipped")], lines
+
+
+async def test_running_it_twice_reuses_everything():
+    bot, guild = make_bot(), Guild()
+    plan = full_plan(guild)
+    await sw.build_server(bot, guild, NS(id=7), plan)
+    channels, roles = len(guild.channels), len(guild.roles)
+    menus = dict(bot.storage.get_config(GID, "rolemenus")["menus"])
+    _, made = await sw.build_server(bot, guild, NS(id=7), plan)
+    assert len(guild.channels) == channels and len(guild.roles) == roles and made == {"roles": 0, "channels": 0}
+    assert bot.storage.get_config(GID, "rolemenus")["menus"].keys() == menus.keys()   # menus not posted again
+
+
+async def test_picked_channels_and_skips():
+    bot, guild = make_bot(), Guild()
+    general = await guild.create_text_channel("general")
+    pics = await guild.create_text_channel("pics")
+    plan = sw.default_plan(guild)
+    plan["welcome"] = {"how": "pick", "id": general.id}
+    plan["verify"]["how"] = "skip"
+    plan["autorole"] = None
+    for step in ("logs", "roles", "colors", "voice"):
+        plan[step]["how"] = "skip"
+    plan["tickets"]["support"] = False
+    plan["media"] = {"create": [], "pick": [pics.id]}
+    plan["counter"] = False
+    await sw.build_server(bot, guild, NS(id=7), plan)
+    assert names(guild, discord.ChannelType.text) == ["general", "pics"]            # nothing new was made
+    assert bot.storage.get_config(GID, "memberlog")["join_channel"] == general.id    # no verification: greet there
+    assert str(pics.id) in bot.storage.get_config(GID, "mediaonly")["channels"]
+    assert not bot.storage.get_config(GID, tickets.CONFIG)
+
+
+async def test_a_failed_step_does_not_stop_the_rest():
+    bot, guild = make_bot(), Guild()
+
+    async def refuse(*a, **k):
+        raise discord.Forbidden(NS(status=403, reason="no"), "Missing Permissions")
+    guild.create_voice_channel = refuse
+    plan = sw.default_plan(guild)
+    plan["counter"] = False
+    lines, _ = await sw.build_server(bot, guild, NS(id=7), plan)
+    assert any(x.startswith("⚠️ Skipped VoiceMaster") for x in lines)
+    assert any("Tickets in" in x for x in lines) and "🎫・tickets" in names(guild)
+
+
+async def test_wizard_steps_and_choices():
+    bot, guild = make_bot(), Guild()
+    staff = await guild.create_role("Moderators")
+    cog = sw.SetupWizardCog(bot)
+    ctx = NS(guild=guild, author=NS(id=7))
+    view = sw.SetupWizard(cog, ctx)
+    assert view.plan["staff"] == {"how": "pick", "id": staff.id}                      # finds the mod role
+    edits = []
+
+    def interaction(values=None):
+        async def edit_message(view=None):
+            edits.append(view)
+        return NS(user=NS(id=7), response=NS(edit_message=edit_message))
+
+    def buttons(v):
+        return {b.label: b for b in v.walk_children() if isinstance(b, discord.ui.Button)}
+
+    def words(v):
+        return "\n".join(i.content for i in v.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert "Use the defaults" in buttons(view)
+    view.step = view.STEPS.index("verify")
+    view.render()
+    await buttons(view)["Ticket"].callback(interaction())
+    assert view.plan["verify"]["how"] == "ticket" and "verification ticket" in words(view)
+    view.step = view.STEPS.index("nsfw")
+    view.render()
+    await buttons(view)["Off"].callback(interaction())
+    assert view.plan["nsfw"]["how"] == "create" and "flash-n-dash (1 minute)" in words(view)
+    timer = next(i for i in view.walk_children() if isinstance(i, discord.ui.Select) and "Flash" in i.placeholder)
+    timer._values = ["3600"]
+    await timer.callback(interaction())
+    assert view.plan["nsfw"]["flash"] == 3600 and "(1 hour)" in words(view)
+    view.step = view.STEPS.index("tickets")
+    view.render()
+    assert "✅ Verification" in words(view) and "🔞 NSFW access" in words(view)
+    view.step = view.STEPS.index("roles")
+    view.render()
+    await buttons(view)["Age range"].callback(interaction())
+    assert "age" not in view.plan["roles"]["menus"]
+    for step in view.STEPS:
+        view.step = view.STEPS.index(step)
+        view.render()
+        assert sum(1 for _ in view.walk_children()) <= 40, step                       # Discord's component limit
+        assert sum(len(i.content) for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay)) < 4000
+    assert "📋 Review" in words(view) and "Apply" in buttons(view)
+
+
+async def test_nsfw_role_is_taken_away_when_someone_picks_13_17():
+    bot = make_bot()
+    cog = bot.cogs["Tickets"]
+    nsfw, minor, other = NS(id=7), NS(id=13), NS(id=5)
+    removed = []
+
+    async def remove_roles(*roles, reason=None):
+        removed.extend(roles)
+    guild = NS(id=GID, get_role=lambda i: {7: nsfw}.get(i))
+    bot.storage.update_config(GID, tickets.CONFIG, kinds={"nsfw": {"on": True, "role": 7, "block": [13]}})
+    before = NS(roles=[nsfw, other], guild=guild)
+    await cog.on_member_update(before, NS(roles=[nsfw, other, minor], guild=guild, remove_roles=remove_roles))
+    assert removed == [nsfw]
+
+
+async def test_button_verification_with_lock():
+    bot, guild = make_bot(), Guild()
+    plan = sw.default_plan(guild)
+    plan["verify"].update(how="button", lock=True)
+    lines, _ = await sw.build_server(bot, guild, NS(id=7), plan)
+    verify = sb.find_channel(guild, "✅・verify")
+    role_id, remove_id, channel_id, *_ , panel_message = bot.storage.verification(GID)
+    assert channel_id == verify.id and role_id == sb.find_role(guild, "✅ Verified").id
+    assert remove_id == sb.find_role(guild, "Unverified").id and panel_message == verify.sent[-1].id
+    assert verify.overwrites[guild.default_role].view_channel is True                 # visible while locked
+    config = bot.storage.get_config(GID, tickets.CONFIG)
+    assert list(tickets.kinds_on(config)) == ["support"]                               # no verify ticket type
+    assert any("Verify button in" in x for x in lines)
+
+
+def test_overwrites_only_grant_what_syke_has():
+    guild = Guild()
+    guild.me.guild_permissions = discord.Permissions(view_channel=True, send_messages=True, manage_channels=True,
+                                                     manage_roles=True)
+    mine = sb._me(guild)[guild.me]
+    assert mine.manage_channels and mine.view_channel and mine.manage_threads is None
+    assert sb.read_only(guild, None)[guild.default_role].send_messages is False      # denies are always fine

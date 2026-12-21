@@ -208,9 +208,14 @@ CATALOG: list[Category] = [
         ["verify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
          "rescan", "collect", "dashboard", "demo", "sample", "autorole", "boosts", "vanityrole", "setupwizard", "bumpreminder", "counter"],
         {
-            "setupwizard": "Guided setup with buttons — staff logs, join/leave announcements, auto-role and "
-                           "protection (anti-nuke, anti-raid, anti-spam, invite blocking, daily backups). Nothing "
-                           "changes until you press Apply.",
+            "setupwizard": "Set up a community server with buttons. Each step can **make it for you**, **use one "
+                           "you already have**, or be skipped: staff role, private logs, a welcome channel with a "
+                           "pinned Start here guide, verification (button, or a ticket staff approve; optionally hide "
+                           "the server until verified), a roles channel (pronouns, age range, pings), a colours "
+                           "channel, media-only channels with comment threads (selfies, memes, pets…), VoiceMaster, "
+                           "18+ channels with **⚡ Flash n Dash** (posts vanish after 30s, 1m, 5m or 1h; access by an "
+                           "NSFW ticket, 13-17 can't ask), tickets, protection and a member counter. Nothing changes "
+                           "until you press Apply, and running it again reuses what's there.",
             "bumpreminder": "DISBOARD bump reminders — `bumpreminder on @Bumpers #bump`. SYKE thanks whoever bumps "
                             "and pings the role two hours later. `bumpreminder top`, `bumpreminder off`.",
             "counter": "Channel names with a live count — `counter add members`, `counter add boosts 💎 {count} "
@@ -351,7 +356,11 @@ CATALOG: list[Category] = [
             "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
                       "**Open a ticket** button. Members get a private thread with staff; **Claim** and **Close** "
                       "buttons inside. Closing saves an HTML transcript to the log channel and DMs it to the member. "
-                      "In a ticket: `ticket close [reason]`, `ticket add @member`, `ticket remove @member`.",
+                      "In a ticket: `ticket close [reason]`, `ticket add @member`, `ticket remove @member`. "
+                      "**Ticket types:** `ticket type verify @Verified [@Unverified]` adds a **Verify me** button "
+                      "(staff press **Approve** to give the role), `ticket type nsfw @NSFW [@13-17]` adds **NSFW "
+                      "access** (staff check age, then Approve; the 13-17 role can't ask and loses NSFW if they pick "
+                      "it), `ticket type support off`, then `ticket panel` to repost.",
             "quote": "Reply to any message with `quote` (or right-click it → **Apps** → **Make a quote**) and SYKE turns "
                      "it into a black-and-white quote card with the member's avatar. Buttons switch colour on, flip "
                      "it, or delete it. Admins: `quote channel #quotes` also posts every card there.",
@@ -722,7 +731,7 @@ BRIEF = {
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Guided setup", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "striplive": "\"Come join\" posts", "stripphotos": "Outfit photos in the feed", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "striplive": "\"Come join\" posts", "stripphotos": "Outfit photos in the feed", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",

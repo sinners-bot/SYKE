@@ -478,3 +478,48 @@ async def test_sticky_and_rolemenu_commands(tmp_path):
     assert item == {"role": 101, "emoji": None, "label": "Redstone"}
     edited = channel.partials[menus.menu(GID, 1)["message"]].edits[-1]
     assert edited["view"].children[0].item.label == "Redstone"
+
+
+def test_ticket_types_rules_and_panel():
+    cfg = {"channel": 10, "kinds": {"support": {"on": True}, "verify": {"on": True, "role": 5, "remove": 6},
+                                    "nsfw": {"on": True, "role": 7, "block": [13]}}}
+    assert tickets.kinds_on({}) == ["support"] and tickets.kinds_on(cfg) == ["support", "verify", "nsfw"]
+    minor, adult, verified = Member(1, roles=[NS(id=13)]), Member(2, roles=[]), Member(3, roles=[NS(id=5)])
+    assert "18+" in tickets.why_not(cfg, "nsfw", minor) and tickets.why_not(cfg, "nsfw", adult) is None
+    assert "already verified" in tickets.why_not(cfg, "verify", verified)
+    assert tickets.thread_name(3, NS(name="Ada"), "nsfw") == "nsfw-0003-ada"
+    card = tickets.panel_card(NS(), cfg)
+    ids = [getattr(getattr(i, "item", i), "custom_id", None) for i in card.walk_children()]
+    assert [x for x in ids if x] == [tickets.OPEN_ID, "syke:ticket:open:verify", "syke:ticket:open:nsfw"]
+    old = tickets.panel_card(NS(), {"channel": 10})                          # servers from before types
+    assert [x for x in (getattr(getattr(i, "item", i), "custom_id", None) for i in old.walk_children()) if x] == \
+        [tickets.OPEN_ID]
+
+
+async def test_verification_and_nsfw_tickets_approve_and_deny(tmp_path):
+    bot = make_bot(tmp_path)
+    cog = tickets.Tickets(bot)
+    desk = Channel(10, "tickets")
+    verified, unverified, nsfw, minor_role = Role(5, "Verified"), Role(6, "Unverified"), Role(7, "NSFW"), Role(13, "13-17")
+    newbie = Member(20, "newbie", roles=[unverified])
+    kid = Member(21, "kid", roles=[minor_role])
+    staff = Member(30, "mod", perms=discord.Permissions(manage_threads=True))
+    guild = Guild([desk], [verified, unverified, nsfw, minor_role], [newbie, kid, staff])
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=None, log=None,
+                              kinds={"support": {"on": True}, "verify": {"on": True, "role": 5, "remove": 6},
+                                     "nsfw": {"on": True, "role": 7, "block": [13]}})
+    ok, _ = await cog.open_ticket(guild, newbie, "found you on disboard", "verify")
+    thread = desk.threads[0]
+    assert ok and thread.kwargs["name"].startswith("verify-0001")
+    labels = [getattr(i, "label", None) for i in thread.sent[0].kwargs["view"].walk_children()]
+    assert {"Approve", "Deny", "Close"} <= set(labels)
+    assert "Only staff" in await cog.decide(thread, newbie, True)                  # can't approve yourself
+    said = await cog.decide(thread, staff, True)
+    assert "Approved" in said and verified in newbie.roles and unverified not in newbie.roles
+    assert cog.config(GID)["open"] == {}                                          # closed after approval
+
+    assert (await cog.open_ticket(guild, kid, "let me in", "nsfw"))[1] == "NSFW access is for adults (18+) only."
+    ok, _ = await cog.open_ticket(guild, newbie, "18 now", "nsfw")
+    nsfw_thread = desk.threads[-1]
+    assert await cog.decide(nsfw_thread, staff, False) == "Denied and closed."
+    assert nsfw not in newbie.roles

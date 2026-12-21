@@ -100,10 +100,12 @@ async def test_wizard_pages_and_toggles():
 
     def buttons(v):
         return [i for i in v.walk_children() if isinstance(i, discord.ui.Button)]
-    assert view.page().title == "🧙 SYKE setup" and [b.label for b in buttons(view)] == ["Start", "Cancel"]
-    for _ in range(4):
+    assert view.page().title == "🧙 SYKE setup"
+    assert [b.label for b in buttons(view)] == ["Start", "Use the defaults", "Cancel"]
+    total = len(view.STEPS) - 2
+    for _ in range(view.STEPS.index("protect")):
         await view.next(interaction())
-    assert view.page().title == "Step 4/4 · Protection" and "▰▰▰▰  Step 4 of 4" in words(edits[-1])
+    assert view.page().title == f"Step {total}/{total} · Protection" and f"Step {total} of {total}" in words(edits[-1])
     switch = next(b for b in buttons(view) if getattr(b, "toggle_key", None) == "antiinvite")
     assert switch.label == "Off"
     await switch.callback(interaction())

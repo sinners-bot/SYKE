@@ -156,6 +156,57 @@ def menu_view(number: int, menu: dict, guild) -> discord.ui.View | None:
     return view
 
 
+COLOUR_TITLE = "🎨 Pick your colour"
+COLOUR_TEXT = "Your name shows in the colour you pick."
+
+
+async def post_menu(storage, guild, channel, title: str, text: str, items: list[tuple], *, style: str = "buttons",
+                    exclusive: bool = False, colour: str | None = None) -> int | None:
+    """Post a ready-made menu (items = [(role, emoji)]) and save it, exactly like `rolemenu create` + `add`.
+    Returns its number (edit it later with `rolemenu edit/add/remove <number>`), or None if it couldn't post."""
+    data = storage.get_config(guild.id, CONFIG)
+    data.setdefault("menus", {})
+    if len(data["menus"]) >= MAX_MENUS:
+        return None
+    number = int(data.get("next") or 1)
+    menu = {"channel": channel.id, "title": title[:200], "text": text[:1500], "style": style, "exclusive": exclusive,
+            "items": [{"role": r.id, "emoji": e, "label": r.name} for r, e in items][:MAX_ITEMS]}
+    if colour:
+        menu["colour"] = colour
+    try:
+        sent = await channel.send(embed=menu_embed(menu), view=menu_view(number, menu, guild))
+        if style == "reactions":
+            for _, e in items:
+                if e:
+                    with contextlib.suppress(discord.HTTPException):
+                        await sent.add_reaction(e)
+    except discord.HTTPException:
+        return None
+    menu["message"] = sent.id
+    data["menus"][str(number)] = menu
+    data["next"] = number + 1
+    storage.set_config(guild.id, CONFIG, data)
+    return number
+
+
+async def colour_roles(guild) -> tuple[list[tuple], int]:
+    """Make (or find) the colour roles and move them under SYKE's role. Returns ([(role, emoji)], how many new)."""
+    roles, made = [], 0
+    for name, hex_value, icon in COLOURS:
+        role = discord.utils.get(guild.roles, name=name)
+        if role is None:
+            role = await guild.create_role(name=name, colour=discord.Colour.from_str(hex_value),
+                                           permissions=discord.Permissions.none(), reason="SYKE colour roles")
+            made += 1
+        if role_issue(role, guild):
+            continue
+        roles.append((role, icon))
+    target = guild.me.top_role.position - 1
+    with contextlib.suppress(discord.HTTPException):
+        await guild.edit_role_positions({r: max(1, target) for r, _ in roles}, reason="Colour roles show above others")
+    return roles, made
+
+
 class RoleMenus(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
@@ -470,39 +521,17 @@ class RoleMenus(commands.Cog):
             return
         if ctx.interaction:
             await ctx.defer(ephemeral=True)
-        roles = []
-        made = 0
-        for name, hex_value, icon in COLOURS:
-            role = discord.utils.get(guild.roles, name=name)
-            if role is None:
-                try:
-                    role = await guild.create_role(name=name, colour=discord.Colour.from_str(hex_value),
-                                                   permissions=discord.Permissions.none(), reason="SYKE colour roles")
-                    made += 1
-                except discord.HTTPException:
-                    await ctx.reply(embed=problem("Couldn't make the roles", "Discord refused. Check SYKE has "
-                                                                             "**Manage Roles**."), ephemeral=True)
-                    return
-            if role_issue(role, guild):
-                continue
-            roles.append((role, icon))
-        target = guild.me.top_role.position - 1
-        with contextlib.suppress(discord.HTTPException):
-            await guild.edit_role_positions({r: max(1, target) for r, _ in roles}, reason="Colour roles show above others")
-        data = self.data(guild.id)
-        number = int(data.get("next") or 1)
-        menu = {"channel": channel.id, "title": "🎨 Pick your colour", "text": "Your name shows in the colour you pick.",
-                "style": "dropdown", "exclusive": True, "colour": "#8B5CF6",
-                "items": [{"role": r.id, "emoji": icon, "label": r.name} for r, icon in roles]}
         try:
-            sent = await channel.send(embed=menu_embed(menu), view=menu_view(number, menu, guild))
+            roles, made = await colour_roles(guild)
         except discord.HTTPException:
+            await ctx.reply(embed=problem("Couldn't make the roles", "Discord refused. Check SYKE has "
+                                                                     "**Manage Roles**."), ephemeral=True)
+            return
+        number = await post_menu(self.bot.storage, guild, channel, COLOUR_TITLE, COLOUR_TEXT, roles,
+                                 style="dropdown", exclusive=True, colour="#8B5CF6")
+        if number is None:
             await ctx.reply(embed=problem("Couldn't post it", f"Check SYKE can post in {channel.mention}."), ephemeral=True)
             return
-        menu["message"] = sent.id
-        data["menus"][str(number)] = menu
-        data["next"] = number + 1
-        self.save(guild.id, data)
         await ctx.reply(embed=embed(f"Colour menu #{number} posted 🎨",
                                     f"In {channel.mention}, with {len(roles)} colours ({made} new roles). "
                                     f"Colours show when the colour roles sit above members' other coloured roles; "

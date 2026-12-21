@@ -7,6 +7,12 @@ Flow:
 3. Staff press "Claim" to take it. "Close" (or `ticket close [reason]`) saves an HTML transcript to
    the log channel, DMs a copy to the member, and locks and archives the thread.
 
+Ticket types: besides support, a server can have **verification** tickets (staff check a newcomer, then
+press Approve to give them the verified role) and **NSFW access** tickets (staff check the member is 18+,
+then Approve gives the NSFW role; anyone holding an under-18 age role can't open one). Each type gets its own
+button on the panel. `ticket type verify @Verified [@Unverified]`, `ticket type nsfw @NSFW [@13-17]`,
+`ticket type support on|off`, `ticket type <type> off`.
+
 The buttons use fixed custom ids and are registered as persistent views, so they keep working after
 a restart. Open tickets live in the server's "tickets" config.
 """
@@ -36,6 +42,18 @@ CONFIG = "tickets"
 OPEN_ID = "syke:ticket:open"
 CLAIM_ID = "syke:ticket:claim"
 CLOSE_ID = "syke:ticket:close"
+APPROVE_ID = "syke:ticket:approve"
+DENY_ID = "syke:ticket:deny"
+# type: (button label, emoji, style, form title, form question, placeholder, thread prefix, card heading)
+KINDS = {
+    "support": ("Open a ticket", "🎫", discord.ButtonStyle.primary, "Open a ticket", "What do you need help with?",
+                "A few words so staff know what it's about", "ticket", "needs help with"),
+    "verify": ("Verify me", "✅", discord.ButtonStyle.success, "Get verified", "Tell staff a little about yourself",
+               "How you found the server, what you're into…", "verify", "wants to be verified"),
+    "nsfw": ("NSFW access", "🔞", discord.ButtonStyle.danger, "NSFW access (18+ only)",
+             "Why do you want access? You must be 18+",
+             "Staff may ask you to confirm your age before approving", "nsfw", "is asking for NSFW access"),
+}
 DEFAULT_TITLE = "Need help?"
 DEFAULT_TEXT = ("Press **Open a ticket** and tell us what's up. You'll get a private thread with the staff team, "
                 "nobody else can see it.")
@@ -59,10 +77,36 @@ def is_staff(member, config: dict) -> bool:
     return bool(staff_ids(config) & roles)
 
 
-def thread_name(number: int, member) -> str:
+def thread_name(number: int, member, kind: str = "support") -> str:
     raw = (getattr(member, "name", "") or "member").lower()
     clean = re.sub(r"[^a-z0-9_-]+", "", raw)[:40] or "member"
-    return f"ticket-{number:04d}-{clean}"
+    return f"{KINDS.get(kind, KINDS['support'])[6]}-{number:04d}-{clean}"
+
+
+def kinds_on(config: dict) -> list[str]:
+    """The ticket types this server offers. Servers set up before types existed have support only."""
+    kinds = config.get("kinds")
+    if not kinds:
+        return ["support"]
+    return [k for k in KINDS if (kinds.get(k) or {}).get("on")]
+
+
+def kind_role(config: dict, kind: str) -> int | None:
+    return ((config.get("kinds") or {}).get(kind) or {}).get("role")
+
+
+def why_not(config: dict, kind: str, member) -> str | None:
+    """Why this member can't open this type of ticket (None when they can)."""
+    if kind not in kinds_on(config):
+        return "That kind of ticket is switched off here."
+    held = {getattr(r, "id", None) for r in getattr(member, "roles", []) or []}
+    settings = (config.get("kinds") or {}).get(kind) or {}
+    if kind == "nsfw" and held & {int(r) for r in settings.get("block") or []}:
+        return "NSFW access is for adults (18+) only."
+    role = settings.get("role")
+    if kind in ("verify", "nsfw") and role and int(role) in held:
+        return "You already have access. 🙂" if kind == "nsfw" else "You're already verified. 🙂"
+    return None
 
 
 def open_for(config: dict, user_id: int) -> list[str]:
@@ -177,18 +221,18 @@ def transcript_html(title: str, subtitle: str, records: list[dict]) -> str:
 
 # Views
 
-class TopicModal(discord.ui.Modal, title="Open a ticket"):
-    topic = discord.ui.TextInput(label="What do you need help with?", style=discord.TextStyle.paragraph,
-                                 max_length=TOPIC_MAX, required=True,
-                                 placeholder="A few words so staff know what it's about")
-
-    def __init__(self, cog: "Tickets") -> None:
-        super().__init__()
-        self.cog = cog
+class TopicModal(discord.ui.Modal):
+    def __init__(self, cog: "Tickets", kind: str = "support") -> None:
+        meta = KINDS.get(kind, KINDS["support"])
+        super().__init__(title=meta[3][:45])
+        self.cog, self.kind = cog, kind
+        self.topic = discord.ui.TextInput(label=meta[4][:45], style=discord.TextStyle.paragraph,
+                                          max_length=TOPIC_MAX, required=True, placeholder=meta[5][:100])
+        self.add_item(self.topic)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        ok, text = await self.cog.open_ticket(interaction.guild, interaction.user, str(self.topic.value))
+        ok, text = await self.cog.open_ticket(interaction.guild, interaction.user, str(self.topic.value), self.kind)
         await interaction.followup.send(embed=embed("Ticket opened 🎫", text, OK) if ok else problem("No ticket", text),
                                         ephemeral=True)
 
@@ -203,16 +247,40 @@ class PanelView(discord.ui.View):
         await open_clicked(self.cog, interaction)
 
 
-async def open_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+async def open_clicked(cog: "Tickets", interaction: discord.Interaction, kind: str = "support") -> None:
     config = cog.config(interaction.guild.id)
     if not config.get("channel"):
         await interaction.response.send_message("Tickets are switched off here.", ephemeral=True)
+        return
+    refusal = why_not(config, kind, interaction.user)
+    if refusal:
+        await interaction.response.send_message(refusal, ephemeral=True)
         return
     existing = open_for(config, interaction.user.id)
     if len(existing) >= int(config.get("limit") or DEFAULT_LIMIT):
         await interaction.response.send_message(f"You already have a ticket open: <#{existing[0]}>", ephemeral=True)
         return
-    await interaction.response.send_modal(TopicModal(cog))
+    await interaction.response.send_modal(TopicModal(cog, kind))
+
+
+class KindButton(discord.ui.DynamicItem[discord.ui.Button], template=r"syke:ticket:open:(?P<kind>verify|nsfw)"):
+    """The panel's Verify me / NSFW access buttons (support keeps the original Open a ticket id)."""
+
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+        label, emoji, style = KINDS[kind][:3]
+        super().__init__(discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=f"syke:ticket:open:{kind}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match: re.Match):
+        return cls(match["kind"])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        cog = interaction.client.get_cog("Tickets")
+        if cog is None:
+            await interaction.response.send_message("Tickets are offline right now.", ephemeral=True)
+            return
+        await open_clicked(cog, interaction, self.kind)
 
 
 class ConfirmClose(discord.ui.View):
@@ -243,6 +311,26 @@ class ControlView(discord.ui.View):
     async def close_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await close_clicked(self.cog, interaction)
 
+    @discord.ui.button(label="Approve", emoji="✅", style=discord.ButtonStyle.success, custom_id=APPROVE_ID)
+    async def approve_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await approve_clicked(self.cog, interaction)
+
+    @discord.ui.button(label="Deny", emoji="✖️", style=discord.ButtonStyle.secondary, custom_id=DENY_ID)
+    async def deny_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await deny_clicked(self.cog, interaction)
+
+
+async def approve_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    said = await cog.decide(interaction.channel, interaction.user, True)
+    await interaction.followup.send(said, ephemeral=True)
+
+
+async def deny_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    said = await cog.decide(interaction.channel, interaction.user, False)
+    await interaction.followup.send(said, ephemeral=True)
+
 
 async def claim_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
     text = await cog.claim(interaction.channel, interaction.user)
@@ -267,32 +355,53 @@ def _button(label: str, emoji: str, style: discord.ButtonStyle, custom_id: str, 
     return button
 
 
+PANEL_LINES = {"support": "🎫 **Open a ticket** — questions, reports, anything you need staff for",
+               "verify": "✅ **Verify me** — get verified by staff to unlock the server",
+               "nsfw": "🔞 **NSFW access** — ask for the 18+ channels (staff check your age first)"}
+
+
 def panel_card(cog: "Tickets", config: dict) -> discord.ui.LayoutView:
-    """The public "Open a ticket" panel."""
+    """The public panel: one button per ticket type this server offers."""
     view = discord.ui.LayoutView(timeout=None)
-    title = config.get("title") or DEFAULT_TITLE
-    body = config.get("text") or DEFAULT_TEXT
-    view.add_item(panel(
-        text(f"## 🎫 {title}\n{body}"),
-        line(),
-        controls(_button("Open a ticket", "🎫", discord.ButtonStyle.primary, OPEN_ID, open_clicked, cog)),
-        text(subtext("🔒 Private: only you and staff can see your ticket")),
-        colour=BRAND))
+    kinds = kinds_on(config) or ["support"]
+    title = config.get("title") or (DEFAULT_TITLE if kinds == ["support"] else "Talk to staff")
+    body = config.get("text") or (DEFAULT_TEXT if kinds == ["support"] else
+                                  "Pick what you need below. You'll get a private thread with the staff team.")
+    buttons = []
+    for kind in kinds:
+        if kind == "support":
+            buttons.append(_button("Open a ticket", "🎫", discord.ButtonStyle.primary, OPEN_ID, open_clicked, cog))
+        else:
+            buttons.append(KindButton(kind))
+    items = [text(f"## 🎫 {title}\n{body}")]
+    if len(kinds) > 1:
+        items.append(text("\n".join(PANEL_LINES[k] for k in kinds)))
+    items += [line(), controls(*buttons), text(subtext("🔒 Private: only you and staff can see your ticket"))]
+    view.add_item(panel(*items, colour=BRAND))
     return view
 
 
-def ticket_card(cog: "Tickets", number: int, member, topic: str, staff) -> discord.ui.LayoutView:
+def ticket_card(cog: "Tickets", number: int, member, topic: str, staff, kind: str = "support",
+                role=None) -> discord.ui.LayoutView:
     """The first message inside a ticket: who, what, and the staff controls. Mentions in it ping."""
+    meta = KINDS.get(kind, KINDS["support"])
     view = discord.ui.LayoutView(timeout=None)
     who = f"{member.mention}" + (f" {DOT} {staff.mention}" if staff else "")
-    view.add_item(panel(
-        text(f"-# {who}\n## 🎫 Ticket #{number:04d}\n"
-             f"**{getattr(member, 'display_name', member.name)}** needs help with:\n>>> {topic[:TOPIC_MAX]}"),
-        line(),
-        controls(_button("Claim", "🙋", discord.ButtonStyle.success, CLAIM_ID, claim_clicked, cog),
-                 _button("Close", "🔒", discord.ButtonStyle.danger, CLOSE_ID, close_clicked, cog)),
-        text(subtext("Staff: press Claim to take it · anyone here can press Close when it's sorted")),
-        colour=BRAND))
+    name = getattr(member, "display_name", member.name)
+    head = (f"-# {who}\n## {meta[1]} Ticket #{number:04d}\n**{name}** {meta[7]}:\n>>> {topic[:TOPIC_MAX]}")
+    if kind == "support":
+        buttons = [_button("Claim", "🙋", discord.ButtonStyle.success, CLAIM_ID, claim_clicked, cog),
+                   _button("Close", "🔒", discord.ButtonStyle.danger, CLOSE_ID, close_clicked, cog)]
+        hint = "Staff: press Claim to take it · anyone here can press Close when it's sorted"
+    else:
+        gives = f" (gives {role.mention})" if role is not None else ""
+        buttons = [_button("Approve", "✅", discord.ButtonStyle.success, APPROVE_ID, approve_clicked, cog),
+                   _button("Deny", "✖️", discord.ButtonStyle.secondary, DENY_ID, deny_clicked, cog),
+                   _button("Claim", "🙋", discord.ButtonStyle.secondary, CLAIM_ID, claim_clicked, cog),
+                   _button("Close", "🔒", discord.ButtonStyle.danger, CLOSE_ID, close_clicked, cog)]
+        hint = (f"Staff: check they're 18+, then Approve{gives} · Deny closes it" if kind == "nsfw"
+                else f"Staff: say hi, then Approve{gives} · Deny closes it")
+    view.add_item(panel(text(head), line(), controls(*buttons), text(subtext(hint)), colour=BRAND))
     return view
 
 
@@ -306,6 +415,7 @@ class Tickets(commands.Cog):
     async def cog_load(self) -> None:
         self.bot.add_view(PanelView(self))
         self.bot.add_view(ControlView(self))
+        self.bot.add_dynamic_items(KindButton)
 
     def config(self, guild_id: int) -> dict:
         return self.bot.storage.get_config(guild_id, CONFIG)
@@ -320,17 +430,21 @@ class Tickets(commands.Cog):
         config = self.config(guild.id)
         return config, (config.get("open") or {}).get(str(getattr(channel, "id", 0)))
 
-    async def open_ticket(self, guild, member, topic: str) -> tuple[bool, str]:
+    async def open_ticket(self, guild, member, topic: str, kind: str = "support") -> tuple[bool, str]:
         config = self.config(guild.id)
         channel = guild.get_channel(config.get("channel") or 0)
         if channel is None:
             return False, "Tickets aren't set up here. An admin can run `ticket setup`."
+        refusal = why_not(config, kind, member)
+        if refusal:
+            return False, refusal
         existing = open_for(config, member.id)
         if len(existing) >= int(config.get("limit") or DEFAULT_LIMIT):
             return False, f"You already have a ticket open: <#{existing[0]}>"
         number = int(config.get("counter") or 0) + 1
         try:
-            thread = await channel.create_thread(name=thread_name(number, member), type=discord.ChannelType.private_thread,
+            thread = await channel.create_thread(name=thread_name(number, member, kind),
+                                                 type=discord.ChannelType.private_thread,
                                                  invitable=False, auto_archive_duration=10080,
                                                  reason=f"Ticket #{number} for {member}")
             await thread.add_user(member)
@@ -340,11 +454,12 @@ class Tickets(commands.Cog):
                            f"and **Send Messages in Threads** in {channel.mention}.")
         tickets = dict(config.get("open") or {})
         tickets[str(thread.id)] = {"user": member.id, "n": number, "at": time.time(), "topic": topic[:TOPIC_MAX],
-                                   "claimed": None}
+                                   "claimed": None, "kind": kind}
         self.bot.storage.update_config(guild.id, CONFIG, counter=number, open=tickets)
         staff = guild.get_role(config.get("staff") or 0)
+        role = guild.get_role(kind_role(config, kind) or 0)
         with contextlib.suppress(discord.HTTPException):
-            await thread.send(view=ticket_card(self, number, member, topic, staff),
+            await thread.send(view=ticket_card(self, number, member, topic, staff, kind, role),
                               allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False))
         return True, f"Your ticket is open: {thread.mention}"
 
@@ -368,6 +483,79 @@ class Tickets(commands.Cog):
         tickets[str(channel.id)] = {**ticket, "claimed": user.id}
         self.bot.storage.update_config(channel.guild.id, CONFIG, open=tickets)
         return f"🙋 {user.mention} has claimed this ticket and will help you out."
+
+    @commands.Cog.listener()
+    async def on_member_update(self, before, after) -> None:
+        """Someone with NSFW access picks an under-18 age role: take the NSFW role away."""
+        if getattr(before, "roles", None) == getattr(after, "roles", None):
+            return
+        gained = {r.id for r in after.roles} - {r.id for r in before.roles}
+        if not gained:
+            return
+        nsfw = (self.config(after.guild.id).get("kinds") or {}).get("nsfw") or {}
+        role = after.guild.get_role(nsfw.get("role") or 0)
+        if role is None or role not in after.roles or not gained & {int(r) for r in nsfw.get("block") or []}:
+            return
+        with contextlib.suppress(discord.HTTPException):
+            await after.remove_roles(role, reason="Picked an under-18 age role")
+
+    async def repost_panel(self, guild):
+        """Replace the panel in the ticket channel with one showing the current types. Returns the message."""
+        config = self.config(guild.id)
+        channel = guild.get_channel(config.get("channel") or 0)
+        if channel is None:
+            return None
+        old = config.get("panel")
+        if old:
+            with contextlib.suppress(discord.HTTPException):
+                await channel.get_partial_message(old).delete()
+        panel = await channel.send(view=panel_card(self, config))
+        self.bot.storage.update_config(guild.id, CONFIG, panel=panel.id)
+        return panel
+
+    async def decide(self, thread, staff_member, approve: bool) -> str:
+        """Approve (give the type's role) or deny a verification / NSFW ticket, then close it."""
+        config, ticket = self.ticket_of(thread)
+        if ticket is None:
+            return "This isn't an open ticket."
+        if not is_staff(staff_member, config):
+            return "Only staff can approve or deny."
+        kind = ticket.get("kind") or "support"
+        if kind == "support":
+            return "Support tickets don't need approving. Close it when it's sorted."
+        guild = thread.guild
+        member = guild.get_member(ticket.get("user") or 0)
+        if not approve:
+            with contextlib.suppress(discord.HTTPException):
+                await thread.send(embed=embed("✖️ Not approved", f"{staff_member.mention} closed this request.", WARN))
+            await self.close_ticket(thread, staff_member, "Not approved")
+            return "Denied and closed."
+        if member is None:
+            return "They've left the server."
+        refusal = why_not(config, kind, member)
+        if refusal and kind == "nsfw" and "18+" in refusal:
+            return f"Can't approve: {member.mention} has an under-18 age role."
+        settings = (config.get("kinds") or {}).get(kind) or {}
+        role = guild.get_role(settings.get("role") or 0)
+        if role is None:
+            return f"The {kind} role is missing. Set it again with `ticket type {kind} @role`."
+        try:
+            await member.add_roles(role, reason=f"Ticket approved by {staff_member}")
+            remove = guild.get_role(settings.get("remove") or 0)
+            if remove is not None and remove in getattr(member, "roles", []):
+                await member.remove_roles(remove, reason=f"Ticket approved by {staff_member}")
+        except discord.HTTPException:
+            return f"SYKE couldn't give {role.mention}. Move SYKE's role above it and check **Manage Roles**."
+        with contextlib.suppress(discord.HTTPException):
+            await thread.send(embed=embed("✅ Approved", f"{staff_member.mention} approved {member.mention}: "
+                                                        f"they now have {role.mention}.", OK),
+                              allowed_mentions=discord.AllowedMentions.none())
+        if kind == "verify":                                  # welcome cards listen for this, like the Verify button
+            dispatch = getattr(self.bot, "dispatch", None)
+            if dispatch is not None:
+                dispatch("syke_verified", member)
+        await self.close_ticket(thread, staff_member, f"Approved: gave {role.name}")
+        return f"Approved: {member.display_name} has {role.name} now."
 
     async def transcript(self, thread, ticket: dict) -> tuple[discord.File, int]:
         records = []
@@ -490,14 +678,9 @@ class Tickets(commands.Cog):
         if channel is None:
             await ctx.reply(embed=problem("Not set up", f"Run `{self.p(ctx)}ticket setup #channel` first."), ephemeral=True)
             return
-        config = self.bot.storage.update_config(ctx.guild.id, CONFIG, title=title[:200] or None,
-                                                text=text.replace("\\n", "\n")[:2000] or None)
-        old = config.get("panel")
-        if old:
-            with contextlib.suppress(discord.HTTPException):
-                await channel.get_partial_message(old).delete()
-        panel = await channel.send(view=panel_card(self, config))
-        self.bot.storage.update_config(ctx.guild.id, CONFIG, panel=panel.id)
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, title=title[:200] or None,
+                                       text=text.replace("\\n", "\n")[:2000] or None)
+        await self.repost_panel(ctx.guild)
         await ctx.reply(embed=embed("Panel reposted", f"In {channel.mention}.", OK), ephemeral=True)
 
     @ticket.command(name="settings", description="How tickets are set up here")
@@ -514,6 +697,54 @@ class Tickets(commands.Cog):
                  f"**Open now:** {len(config.get('open') or {})}",
                  f"**Tickets so far:** {config.get('counter') or 0}"]
         await ctx.reply(embed=embed("🎫 Tickets", "\n".join(lines)), ephemeral=True)
+
+    @ticket.command(name="type", aliases=["kind", "types"], description="Turn a ticket type on or off")
+    @app_commands.describe(kind="support, verify or nsfw", setting="on / off, or the role Approve gives (@role)",
+                           extra="verify: role taken away on approval · nsfw: an under-18 role that can't apply")
+    @moderator("manage_guild")
+    async def ticket_type(self, ctx: commands.Context, kind: str = "", setting: str = "",
+                          extra: Optional[discord.Role] = None) -> None:
+        config = self.config(ctx.guild.id)
+        kind, setting = kind.lower().strip(), setting.strip()
+        if kind not in KINDS:
+            on = ", ".join(kinds_on(config)) or "none"
+            await ctx.reply(embed=embed("🎫 Ticket types", f"On here: **{on}**\n\n"
+                                        f"`{self.p(ctx)}ticket type verify @Verified [@Unverified]`\n"
+                                        f"`{self.p(ctx)}ticket type nsfw @NSFW [@13-17]`\n"
+                                        f"`{self.p(ctx)}ticket type support on|off` · `ticket type <type> off`"),
+                            ephemeral=True)
+            return
+        kinds = {k: dict(v) for k, v in (config.get("kinds") or {"support": {"on": True}}).items()}
+        if setting.lower() == "off":
+            kinds.setdefault(kind, {})["on"] = False
+            said = f"**{kind}** tickets are off."
+        elif kind == "support":
+            kinds.setdefault("support", {})["on"] = True
+            said = "**Support** tickets are on."
+        else:
+            role = None
+            if setting and setting.lower() != "on":
+                with contextlib.suppress(commands.BadArgument):
+                    role = await commands.RoleConverter().convert(ctx, setting)
+            role = role or ctx.guild.get_role(kind_role(config, kind) or 0)
+            if role is None:
+                await ctx.reply(embed=problem("Which role?", f"Approve gives a role: `{self.p(ctx)}ticket type "
+                                                             f"{kind} @role`."), ephemeral=True)
+                return
+            entry = {**kinds.get(kind, {}), "on": True, "role": role.id}
+            if kind == "verify" and extra is not None:
+                entry["remove"] = extra.id
+            if kind == "nsfw" and extra is not None:
+                entry["block"] = [extra.id]
+            kinds[kind] = entry
+            said = f"**{kind}** tickets are on. Approve gives {role.mention}" + (
+                f" and takes {extra.mention}." if kind == "verify" and extra else
+                f"; {extra.mention} can't apply." if extra else ".")
+        if not any(v.get("on") for v in kinds.values()):
+            kinds["support"] = {"on": True}
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, kinds=kinds)
+        await ctx.reply(embed=embed("🎫 Saved", said + f"\nRepost the panel to show it: `{self.p(ctx)}ticket panel`",
+                                    OK), ephemeral=True)
 
     @ticket.command(name="off", description="Switch tickets off (open tickets stay until closed)")
     @moderator("manage_guild")
