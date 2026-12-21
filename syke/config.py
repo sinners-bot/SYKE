@@ -46,6 +46,7 @@ class Settings:
     web_secret: str = ""
     # THE STRIP game API (off unless a secret is set). The game server sends it as a bearer token.
     strip_api_secret: str = ""
+    dashboard_url: str = ""          # the public dashboard website (SYKE_DASHBOARD_URL), e.g. https://x.vercel.app
     # THE STRIP game server (for !marry, !divorce, !partner, !gift). Uses the same secret, sent the other way.
     strip_game_url: str = ""
 
@@ -112,4 +113,5 @@ def load_settings() -> Settings:
         web_secret=web_secret,
         strip_api_secret=os.getenv("SYKE_STRIP_API_SECRET", "").strip(),
         strip_game_url=os.getenv("SYKE_STRIP_GAME_URL", "").strip().rstrip("/"),
+        dashboard_url=os.getenv("SYKE_DASHBOARD_URL", "").strip().rstrip("/"),
     )

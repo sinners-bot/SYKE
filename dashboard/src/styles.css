@@ -1,0 +1,473 @@
+/* SYKE dashboard. One loud thing: the switchboard of lit lamps. Everything else stays quiet.
+   Ink violet, not black: SYKE's brand purple pushed into the background. Mint only means "on". */
+
+:root {
+  --ink: #150c24;
+  --plum: #21153a;
+  --plum-2: #2b1d4a;
+  --violet: #8b5cf6;
+  --lilac: #cdbdff;
+  --bone: #f4efff;
+  --muted: #a597c6;
+  --dim: #5b4d7a;
+  --signal: #5ef0c8;
+  --danger: #ff7a93;
+
+  --display: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", system-ui, sans-serif;
+
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-2: 1.6rem;
+  --step-3: 2.4rem;
+  --step-4: clamp(2.6rem, 8.5vw, 5.4rem);
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ink);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--bone);
+  font: 400 var(--step-0) / 1.55 var(--body);
+  background:
+    radial-gradient(60rem 36rem at -10% -15%, rgb(139 92 246 / 0.28), transparent 60%),
+    var(--ink);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--lilac);
+  text-underline-offset: 0.18em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+code {
+  font: 700 0.95em var(--body);
+  color: var(--bone);
+  background: var(--plum-2);
+  padding: 0.1em 0.4em;
+  border-radius: 6px;
+}
+
+.shell {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+/* header */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 0;
+}
+
+.mark {
+  position: relative;
+  font: 800 1.6rem / 1 var(--display);
+  font-variation-settings: "wdth" 75;
+  letter-spacing: 0.02em;
+  color: var(--bone);
+  text-decoration: none;
+}
+
+.eye {
+  position: absolute;
+  top: -0.15rem;
+  right: -0.65rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 0.6rem var(--signal);
+}
+
+.top-nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.95rem;
+}
+
+.top-nav > a {
+  color: var(--bone);
+  text-decoration: none;
+}
+
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+}
+
+.who img {
+  border-radius: 50%;
+}
+
+.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--lilac);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+/* type */
+
+.page {
+  padding: 2.5rem 0 4rem;
+}
+
+.hero {
+  margin: 0.5rem 0 1.5rem;
+  font: 800 var(--step-4) / 0.92 var(--display);
+  font-variation-settings: "wdth" 75;
+  letter-spacing: -0.01em;
+  max-width: 14ch;
+  text-wrap: balance;
+}
+
+.title {
+  margin: 0;
+  font: 800 var(--step-3) / 1.05 var(--display);
+  font-variation-settings: "wdth" 80;
+  text-wrap: balance;
+}
+
+.sub {
+  margin: 3rem 0 1rem;
+  font: 700 var(--step-1) / 1.2 var(--display);
+}
+
+.lede {
+  max-width: 38rem;
+  margin: 1rem 0 1.75rem;
+  color: var(--muted);
+  font-size: 1.1rem;
+}
+
+.fine {
+  max-width: 38rem;
+  margin-top: 2.5rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.loading {
+  color: var(--muted);
+}
+
+.banner {
+  max-width: 38rem;
+  margin: 0 0 1.5rem;
+  padding: 0.85rem 1rem;
+  border-left: 3px solid var(--danger);
+  background: rgb(255 122 147 / 0.08);
+  color: var(--bone);
+}
+
+/* buttons */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0 1.35rem;
+  border-radius: 999px;
+  background: var(--violet);
+  color: #fff;
+  font: 700 1rem var(--body);
+  text-decoration: none;
+  border: 2px solid var(--violet);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btn:hover {
+  background: #7c48f2;
+  border-color: #7c48f2;
+}
+
+.btn.ghost {
+  background: transparent;
+  color: var(--bone);
+  border-color: var(--dim);
+}
+
+.btn.ghost:hover {
+  border-color: var(--lilac);
+}
+
+.btn.small {
+  min-height: 2.4rem;
+  padding: 0 1rem;
+  font-size: 0.92rem;
+}
+
+/* what's here (home) */
+
+.offers {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 44rem;
+  margin: 4rem 0 0;
+}
+
+.offers dt {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font: 700 var(--step-1) / 1.2 var(--display);
+}
+
+.offers dd {
+  margin: 0.35rem 0 0 1.45rem;
+  color: var(--muted);
+}
+
+/* lamps: the switchboard's lights */
+
+.lamp {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  border: 2px solid var(--dim);
+}
+
+.lamp.on {
+  border-color: var(--signal);
+  background: var(--signal);
+  box-shadow: 0 0 0.35rem var(--signal), 0 0 1.1rem rgb(94 240 200 / 0.55);
+}
+
+/* server rows */
+
+.rows {
+  list-style: none;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--plum-2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 0.5rem;
+  border-bottom: 1px solid var(--plum-2);
+  color: var(--bone);
+  text-decoration: none;
+}
+
+a.row:hover {
+  background: var(--plum);
+}
+
+.row-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.row-name {
+  overflow: hidden;
+  font: 700 1.1rem / 1.3 var(--display);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row-sub {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.tag {
+  flex: none;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--dim);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.tag.admin {
+  border-color: var(--violet);
+  color: var(--lilac);
+}
+
+.gicon {
+  flex: none;
+  border-radius: 30%;
+  object-fit: cover;
+}
+
+.gicon.blank {
+  display: inline-grid;
+  place-items: center;
+  background: var(--plum-2);
+  color: var(--lilac);
+  font: 700 0.85rem var(--display);
+}
+
+/* server page */
+
+.back {
+  display: inline-block;
+  margin-bottom: 1.5rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.back::before {
+  content: "‹ ";
+}
+
+.server-head {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+}
+
+.board {
+  display: grid;
+  gap: 2.25rem;
+  margin-top: 2rem;
+}
+
+.group-name {
+  margin: 0 0 0.6rem;
+  color: var(--muted);
+  font: 700 1rem var(--display);
+}
+
+.group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 18px;
+  background: var(--plum);
+  overflow: hidden;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.95rem 1.1rem;
+  border-bottom: 1px solid var(--ink);
+  color: var(--muted);
+}
+
+.switch:last-child {
+  border-bottom: 0;
+}
+
+.switch.is-on {
+  color: var(--bone);
+}
+
+.switch-icon {
+  width: 1.5rem;
+  text-align: center;
+  filter: grayscale(1) opacity(0.5);
+}
+
+.is-on .switch-icon {
+  filter: none;
+}
+
+.switch-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.switch-name {
+  font-weight: 700;
+}
+
+.switch-detail {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.88rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.state {
+  flex: none;
+  font: 700 0.85rem var(--display);
+  color: var(--dim);
+}
+
+.is-on .state {
+  color: var(--signal);
+}
+
+/* footer */
+
+.foot {
+  padding: 2rem 0 3rem;
+  border-top: 1px solid var(--plum-2);
+  color: var(--dim);
+  font-size: 0.85rem;
+}
+
+@media (min-width: 46rem) {
+  .board {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+  .offers {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .offers dd {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 30rem) {
+  .who span {
+    display: none;
+  }
+  .top-nav {
+    gap: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

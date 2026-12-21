@@ -540,6 +540,7 @@ class Syke(commands.Bot):
                 from .web import WebDashboard
                 self.web = WebDashboard(self)
                 self._attach_strip_api(self.web.app)
+                self._attach_public_api(self.web.app)
                 await self.web.start()
             except Exception:
                 log.exception("Owner web dashboard failed to start; the bot keeps running")
@@ -567,6 +568,15 @@ class Syke(commands.Bot):
                 log.info("Synced %d global slash commands (may take a while to appear)", len(synced))
         except discord.HTTPException:
             log.exception("Slash command sync failed; prefix commands still work")
+
+    def _attach_public_api(self, app) -> None:
+        """The API behind the public dashboard website (any Discord user, scoped to their own servers)."""
+        try:
+            from .api import PublicAPI
+            PublicAPI(self).add_routes(app)
+            log.info("Dashboard API at /api/v1 for %s", self.settings.dashboard_url or "(SYKE_DASHBOARD_URL not set)")
+        except Exception:
+            log.exception("Dashboard API failed to load; the owner dashboard keeps running")
 
     def _attach_strip_api(self, app) -> None:
         """Serve THE STRIP game API from the dashboard's web server (if a secret is configured)."""

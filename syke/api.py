@@ -1,0 +1,320 @@
+"""The API behind SYKE's public dashboard website, for any Discord user, scoped to their own servers.
+
+The website (dashboard/ in this repo, hosted on Vercel) proxies `/api/*` to `/api/v1/*` here, so the browser only
+ever talks to the website's own address and the login cookie is first-party. Nothing here shows chats or DMs; that
+stays in the owner dashboard (web.py), which has its own login and cookie.
+
+Login is "Log in with Discord" (scopes identify + guilds). The callback keeps a snapshot of the person's server list
+(ids, names, icons, their permission bits) so the site can show mutual servers and servers they could add SYKE to;
+no Discord token is stored. Anything an admin can change is re-checked against Discord through the bot itself.
+
+    GET  /api/v1/auth/login      → Discord          GET /api/v1/auth/callback → sets the session, back to /servers
+    POST /api/v1/auth/logout                        GET /api/v1/me
+    GET  /api/v1/servers                            GET /api/v1/servers/{id}
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import secrets
+import time
+from collections import defaultdict, deque
+from urllib.parse import urlencode
+
+import discord
+import httpx
+from aiohttp import web
+
+from . import web_auth as auth
+
+log = logging.getLogger("syke.api")
+
+PREFIX = "/api/v1"
+SESSION_COOKIE = "syke_member"
+STATE_COOKIE = "syke_oauth"
+SESSION_TTL = 14 * 24 * 3600
+SCOPE = "identify guilds"
+OAUTH_GUILDS = "https://discord.com/api/users/@me/guilds"
+ADMIN_BITS = 0x8 | 0x20                         # Administrator, Manage Server
+RATE = (120, 60)                                # requests per window, seconds
+CDN = "https://cdn.discordapp.com"
+
+
+def avatar_url(user_id: int, avatar: str | None) -> str:
+    if avatar:
+        return f"{CDN}/avatars/{user_id}/{avatar}.{'gif' if avatar.startswith('a_') else 'png'}?size=128"
+    return f"{CDN}/embed/avatars/{(int(user_id) >> 22) % 6}.png"
+
+
+def icon_url(guild_id: int, icon: str | None) -> str | None:
+    return f"{CDN}/icons/{guild_id}/{icon}.png?size=128" if icon else None
+
+
+def is_admin_bits(entry: dict) -> bool:
+    try:
+        bits = int(entry.get("permissions") or 0)
+    except (TypeError, ValueError):
+        bits = 0
+    return bool(entry.get("owner")) or bool(bits & ADMIN_BITS)
+
+
+# --- what's switched on in a server --------------------------------------------------------------------------------
+
+def _name(guild, channel_id) -> str | None:
+    channel = guild.get_channel(int(channel_id)) if channel_id else None
+    return f"#{channel.name}" if channel is not None else None
+
+
+def systems(storage, guild) -> list[dict]:
+    """Every SYKE system and whether it's on here, with a one-line detail. Read-only, no member data."""
+    gid = guild.id
+    cfg = lambda key: storage.get_config(gid, key)          # noqa: E731
+    out = []
+
+    def add(key, icon, name, on, detail="", group="Community"):
+        out.append({"key": key, "icon": icon, "name": name, "on": bool(on), "detail": detail if on else "",
+                    "group": group})
+
+    welcome = cfg("welcome")
+    add("welcome", "👋", "Welcome cards", welcome.get("channel"), _name(guild, welcome.get("channel")) or "",
+        "Members")
+    role_id, _, verify_channel, *_ = storage.verification(gid)
+    add("verify", "✅", "Verification", role_id, _name(guild, verify_channel) or "", "Members")
+    autorole = cfg("autorole")
+    add("autorole", "🎭", "Auto-role", autorole.get("humans"), f"{len(autorole.get('humans') or [])} role(s)",
+        "Members")
+    tickets = cfg("tickets")
+    kinds = tickets.get("kinds") or {"support": {"on": True}}
+    on_kinds = [k for k, v in kinds.items() if (v or {}).get("on")]
+    add("tickets", "🎫", "Tickets", tickets.get("channel"),
+        " · ".join(filter(None, [_name(guild, tickets.get("channel")), ", ".join(on_kinds)])))
+    menus = (cfg("rolemenus").get("menus") or {})
+    add("rolemenus", "🏷️", "Role menus", menus, f"{len(menus)} menu(s)")
+    colors = cfg("colors")
+    add("colors", "🎨", "Colours", colors.get("roles"),
+        " · ".join(filter(None, [f"{len(colors.get('roles') or [])} colours", _name(guild, colors.get("channel"))])))
+    confess = cfg("confessions")
+    add("confessions", "💭", "Confessions", confess.get("channel"), _name(guild, confess.get("channel")) or "", "Fun")
+    counting = cfg("counting")
+    add("counting", "🔢", "Counting", counting.get("channel"),
+        " · ".join(filter(None, [_name(guild, counting.get("channel")), f"best {int(counting.get('best') or 0)}"])),
+        "Fun")
+    chain = cfg("wordchain")
+    add("wordchain", "🔤", "Word chain", chain.get("channel"),
+        " · ".join(filter(None, [_name(guild, chain.get("channel")), f"best {int(chain.get('best') or 0)}"])), "Fun")
+    media = cfg("mediaonly").get("channels") or {}
+    add("mediaonly", "📸", "Media-only channels", media, f"{len(media)} channel(s)")
+    vm = cfg("voicemaster")
+    add("voicemaster", "🔊", "VoiceMaster", vm.get("hub"), _name(guild, vm.get("hub")) or "")
+    logs = cfg("logs")
+    add("logs", "📜", "Logs", logs.get("messages"), _name(guild, logs.get("messages")) or "", "Safety")
+    automod = cfg("automod")
+    parts = [n for n, k in (("word filter", "filter_on"), ("anti-spam", "antispam"), ("invite block", "antiinvite"))
+             if automod.get(k)]
+    add("automod", "🧹", "Automod", parts, ", ".join(parts), "Safety")
+    security = cfg("security")
+    parts = [n for n, k in (("anti-nuke", "antinuke"), ("anti-raid", "antiraid")) if security.get(k)]
+    add("security", "🛡️", "Protection", parts, ", ".join(parts), "Safety")
+    add("backups", "💾", "Daily backups", cfg("serverbackup").get("auto"), "", "Safety")
+    return out
+
+
+# --- the API -------------------------------------------------------------------------------------------------------
+
+class PublicAPI:
+    def __init__(self, bot) -> None:
+        self.bot = bot
+        self.settings = bot.settings
+        base = self.settings.web_secret or ""
+        # A separate key from the owner dashboard's, so the two kinds of session can never be swapped.
+        self.secret = hmac.new(base.encode(), b"syke-public-dashboard", hashlib.sha256).hexdigest() if base else ""
+        self.hits: dict[str, deque] = defaultdict(deque)
+        self.perms: dict[tuple[int, int], tuple[float, bool]] = {}
+
+    def add_routes(self, app: web.Application) -> None:
+        g, p = app.router.add_get, app.router.add_post
+        g(f"{PREFIX}/auth/login", self.login)
+        g(f"{PREFIX}/auth/callback", self.callback)
+        p(f"{PREFIX}/auth/logout", self.logout)
+        g(f"{PREFIX}/me", self.me)
+        g(f"{PREFIX}/servers", self.servers)
+        g(f"{PREFIX}/servers/{{gid}}", self.server)
+        g(f"{PREFIX}/health", self.health)
+
+    # helpers
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.secret and self.settings.dashboard_url and self.settings.web_client_id)
+
+    def redirect_uri(self) -> str:
+        return f"{self.settings.dashboard_url}/api/auth/callback"
+
+    @staticmethod
+    def json(data, status: int = 200) -> web.Response:
+        return web.json_response(data, status=status, headers={"Cache-Control": "no-store"})
+
+    def limited(self, request: web.Request) -> bool:
+        key = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote or "?")
+        now, window = time.monotonic(), self.hits[key]
+        while window and now - window[0] > RATE[1]:
+            window.popleft()
+        window.append(now)
+        return len(window) > RATE[0]
+
+    def user(self, request: web.Request) -> dict | None:
+        data = auth.unsign(self.secret, request.cookies.get(SESSION_COOKIE, ""), max_age=SESSION_TTL)
+        if not data or not isinstance(data.get("u"), int):
+            return None
+        return data
+
+    def snapshot(self, user_id: int) -> list[dict]:
+        return list(self.bot.storage.get_config(0, f"dashuser:{user_id}").get("guilds") or [])
+
+    async def is_admin(self, guild, user_id: int) -> bool:
+        """Checked against Discord through the bot (cached a minute), never trusted from the browser."""
+        if user_id in self.settings.owner_ids or guild.owner_id == user_id:
+            return True
+        key, now = (guild.id, user_id), time.monotonic()
+        cached = self.perms.get(key)
+        if cached and now - cached[0] < 60:
+            return cached[1]
+        member = guild.get_member(user_id)
+        if member is None:
+            try:
+                member = await guild.fetch_member(user_id)
+            except discord.HTTPException:
+                member = None
+        perms = getattr(member, "guild_permissions", None)
+        ok = bool(perms and (perms.administrator or perms.manage_guild))
+        self.perms[key] = (now, ok)
+        return ok
+
+    def invite(self, guild_id: int | None = None) -> str:
+        url = self.bot.invite_url() if hasattr(self.bot, "invite_url") else ""
+        return f"{url}&guild_id={guild_id}&disable_guild_select=true" if guild_id and url else url
+
+    # auth
+
+    async def login(self, request: web.Request) -> web.Response:
+        if not self.ready:
+            return self.json({"error": "The dashboard isn't set up yet."}, 503)
+        nonce = secrets.token_urlsafe(16)
+        state = auth.sign(self.secret, {"n": nonce, "t": int(time.time())})
+        url = auth.OAUTH_AUTHORIZE + "?" + urlencode({
+            "client_id": self.settings.web_client_id, "redirect_uri": self.redirect_uri(), "response_type": "code",
+            "scope": SCOPE, "state": state, "prompt": "none"})
+        response = web.HTTPFound(url)
+        response.set_cookie(STATE_COOKIE, nonce, max_age=auth.STATE_TTL, httponly=True, secure=True,
+                            samesite="Lax", path="/")
+        raise response
+
+    async def callback(self, request: web.Request) -> web.Response:
+        if not self.ready:
+            return self.json({"error": "The dashboard isn't set up yet."}, 503)
+        state = auth.unsign(self.secret, request.query.get("state", ""), max_age=auth.STATE_TTL)
+        nonce = request.cookies.get(STATE_COOKIE, "")
+        if not state or not nonce or not hmac.compare_digest(str(state.get("n", "")), nonce):
+            raise web.HTTPFound("/?login=expired")
+        code = request.query.get("code", "")
+        if not code:
+            raise web.HTTPFound("/?login=cancelled")
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                token = await client.post(auth.OAUTH_TOKEN, data=auth.token_request(
+                    self.settings.web_client_id, self.settings.web_client_secret, code, self.redirect_uri()),
+                    headers={"Content-Type": "application/x-www-form-urlencoded"})
+                token.raise_for_status()
+                headers = {"Authorization": f"Bearer {token.json().get('access_token', '')}"}
+                who = (await client.get(auth.OAUTH_USER, headers=headers)).raise_for_status().json()
+                guilds = (await client.get(OAUTH_GUILDS, headers=headers)).raise_for_status().json()
+        except (httpx.HTTPError, ValueError):
+            log.warning("Dashboard login failed", exc_info=True)
+            raise web.HTTPFound("/?login=failed")
+        uid = int(who.get("id", 0))
+        keep = [{"id": str(g.get("id")), "name": str(g.get("name", ""))[:100], "icon": g.get("icon"),
+                 "owner": bool(g.get("owner")), "permissions": str(g.get("permissions") or "0")}
+                for g in guilds if isinstance(g, dict)][:200]
+        self.bot.storage.set_config(0, f"dashuser:{uid}", {"guilds": keep, "at": int(time.time())})
+        session = auth.sign(self.secret, {"u": uid, "n": (who.get("global_name") or who.get("username") or "")[:80],
+                                          "a": who.get("avatar"), "t": int(time.time())})
+        response = web.HTTPFound("/servers")
+        response.set_cookie(SESSION_COOKIE, session, max_age=SESSION_TTL, httponly=True, secure=True,
+                            samesite="Lax", path="/")
+        response.del_cookie(STATE_COOKIE, path="/")
+        raise response
+
+    def same_site(self, request: web.Request) -> bool:
+        """Changes need our header (cross-site forms can't send it) and, when the browser says, our own origin."""
+        origin = request.headers.get("Origin")
+        return request.headers.get("X-Syke-Request") == "1" and (origin is None or origin == self.settings.dashboard_url)
+
+    async def logout(self, request: web.Request) -> web.Response:
+        if not self.same_site(request):
+            return self.json({"error": "Bad request."}, 400)
+        response = self.json({"ok": True})
+        response.del_cookie(SESSION_COOKIE, path="/")
+        return response
+
+    # data
+
+    async def health(self, request: web.Request) -> web.Response:
+        return self.json({"ok": True, "ready": self.ready})
+
+    async def me(self, request: web.Request) -> web.Response:
+        if self.limited(request):
+            return self.json({"error": "Slow down."}, 429)
+        user = self.user(request)
+        if user is None:
+            return self.json({"user": None, "invite": self.invite()})
+        return self.json({"user": {"id": str(user["u"]), "name": user.get("n") or "you",
+                                   "avatar": avatar_url(user["u"], user.get("a"))}, "invite": self.invite()})
+
+    async def servers(self, request: web.Request) -> web.Response:
+        if self.limited(request):
+            return self.json({"error": "Slow down."}, 429)
+        user = self.user(request)
+        if user is None:
+            return self.json({"error": "Log in first."}, 401)
+        mutual, addable = [], []
+        for entry in self.snapshot(user["u"]):
+            try:
+                gid = int(entry["id"])
+            except (KeyError, ValueError):
+                continue
+            guild = self.bot.get_guild(gid)
+            card = {"id": str(gid), "name": entry.get("name"), "icon": icon_url(gid, entry.get("icon")),
+                    "admin": is_admin_bits(entry)}
+            if guild is not None:
+                card.update(name=guild.name, icon=icon_url(gid, getattr(guild.icon, "key", None)) or card["icon"],
+                            members=guild.member_count)
+                mutual.append(card)
+            elif card["admin"]:
+                addable.append({**card, "invite": self.invite(gid)})
+        mutual.sort(key=lambda c: (not c["admin"], (c["name"] or "").lower()))
+        addable.sort(key=lambda c: (c["name"] or "").lower())
+        return self.json({"servers": mutual, "addable": addable})
+
+    async def server(self, request: web.Request) -> web.Response:
+        if self.limited(request):
+            return self.json({"error": "Slow down."}, 429)
+        user = self.user(request)
+        if user is None:
+            return self.json({"error": "Log in first."}, 401)
+        try:
+            gid = int(request.match_info["gid"])
+        except (KeyError, ValueError):
+            return self.json({"error": "Not found."}, 404)
+        guild = self.bot.get_guild(gid)
+        if guild is None or not any(str(gid) == e.get("id") for e in self.snapshot(user["u"])):
+            return self.json({"error": "SYKE isn't in that server, or you aren't."}, 404)
+        admin = await self.is_admin(guild, user["u"])
+        found = systems(self.bot.storage, guild)
+        if not admin:                                      # members see what the server offers, not the setup
+            found = [{k: s[k] for k in ("key", "icon", "name", "on", "group")} for s in found if s["on"]]
+        prefix = self.bot.prefix_for(gid) if hasattr(self.bot, "prefix_for") else "!"
+        return self.json({"server": {"id": str(gid), "name": guild.name, "members": guild.member_count,
+                                     "icon": icon_url(gid, getattr(guild.icon, "key", None)), "prefix": prefix},
+                          "admin": admin, "systems": found})
