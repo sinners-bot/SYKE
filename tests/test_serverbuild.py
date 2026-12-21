@@ -190,11 +190,12 @@ async def test_builds_a_whole_community_server():
 
     menus = st.get_config(GID, "rolemenus")["menus"]
     titles = sorted(m["title"] for m in menus.values())
-    assert titles == ["🎂 Age", "🎨 Pick your colour", "🏷️ Pronouns", "🔔 Pings"]
+    assert titles == ["🎂 Age", "🏷️ Pronouns", "🔔 Pings"]
     age = next(m for m in menus.values() if m["title"] == "🎂 Age")
     assert age["exclusive"] and age["channel"] == ch("🎭・roles").id and len(age["items"]) == 3
-    colours = next(m for m in menus.values() if m["title"] == "🎨 Pick your colour")
-    assert colours["channel"] == ch("🎨・colors").id and len(colours["items"]) == 11
+    palette = st.get_config(GID, "colors")
+    assert palette["channel"] == ch("🎨・colors").id and len(palette["roles"]) == 24
+    assert ch("🎨・colors").sent[-1].id == palette["message"]                       # the Color-Chan style panel
 
     config = st.get_config(GID, tickets.CONFIG)
     minor = sb.find_role(guild, "-18")
@@ -367,7 +368,8 @@ async def test_a_freshly_invited_syke_at_the_bottom_still_fills_the_menus():
     await sw.build_server(bot, guild, NS(id=7), full_plan(guild))
     menus = bot.storage.get_config(GID, "rolemenus")["menus"]
     counts = {m["title"]: len(m["items"]) for m in menus.values()}
-    assert counts == {"🏷️ Pronouns": 4, "🎂 Age": 3, "🔔 Pings": 4, "🎨 Pick your colour": 11}
+    assert counts == {"🏷️ Pronouns": 4, "🎂 Age": 3, "🔔 Pings": 4}
+    assert len(bot.storage.get_config(GID, "colors")["roles"]) == 24
 
 
 async def test_a_rerun_fills_a_menu_that_came_out_empty():
@@ -395,4 +397,5 @@ async def test_roles_sharing_syke_s_position_count_as_below_it():
     guild.fetch_roles = tied
     await sw.build_server(bot, guild, NS(id=7), full_plan(guild))
     menus = bot.storage.get_config(GID, "rolemenus")["menus"]
-    assert sorted(len(m["items"]) for m in menus.values()) == [3, 4, 4, 11]
+    assert sorted(len(m["items"]) for m in menus.values()) == [3, 4, 4]
+    assert len(bot.storage.get_config(GID, "colors")["roles"]) == 24

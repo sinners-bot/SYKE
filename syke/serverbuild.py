@@ -363,18 +363,39 @@ async def step_colors(b: Build) -> None:
     if channel is None:
         return
     b.made["colors"] = channel
-    from .rolemenus import COLOUR_TEXT, COLOUR_TITLE, colour_roles
-    roles, _ = await colour_roles(b.guild)
+    from . import colors
+    roles, _ = await colors.make_defaults(b.bot, b.guild)
     if not roles:
         b.report.warn("Made the colour roles but couldn't use them: drag SYKE's role above them, then run "
-                      "`rolemenu colors` in that channel")
+                      "`color setup` in that channel")
         return
-    number = await role_menu(b.bot, b.guild, channel, "colors", COLOUR_TITLE, COLOUR_TEXT, roles, exclusive=True,
-                             style="dropdown", colour="#8B5CF6")
-    if number:
-        b.report.ok(f"Colour menu in {channel.mention} with {len(roles)} colours (#{number})")
+    await retire_old_colour_menu(b)
+    prefix = b.bot.prefix_for(b.guild.id) if hasattr(b.bot, "prefix_for") else "!"
+    cfg = colors.config(b.storage, b.guild.id)
+    if cfg.get("channel") == channel.id and cfg.get("message") and await colors.refresh_panel(b.bot, b.guild, prefix):
+        b.report.ok(f"Colour menu in {channel.mention} redrawn with {len(roles)} colours")
+    elif await colors.post_panel(b.bot, b.guild, channel, prefix):
+        b.report.ok(f"Colour menu in {channel.mention}: {len(roles)} colours in a dropdown. Add your own with "
+                    "`color add #hex name`")
     else:
         b.report.warn(f"Couldn't post the colour menu in {channel.mention}")
+
+
+async def retire_old_colour_menu(b: Build) -> None:
+    """The first wizard posted colours as a plain role menu; the colour panel replaces it."""
+    posted = dict(b.storage.get_config(b.guild.id, "wizard").get("menus") or {})
+    number = posted.pop("colors", None)
+    if number is None:
+        return
+    data = b.storage.get_config(b.guild.id, "rolemenus")
+    menu = (data.get("menus") or {}).pop(str(number), None)
+    if menu is not None:
+        old = b.guild.get_channel(menu.get("channel") or 0)
+        if old is not None and menu.get("message"):
+            with contextlib.suppress(discord.HTTPException):
+                await old.get_partial_message(menu["message"]).delete()
+        b.storage.set_config(b.guild.id, "rolemenus", data)
+    b.storage.update_config(b.guild.id, "wizard", menus=posted)
 
 
 async def step_media(b: Build) -> None:

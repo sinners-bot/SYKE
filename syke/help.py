@@ -335,7 +335,7 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole", "embed", "autoresponder", "reactiontrigger", "autoreact"],
+        ["ticket", "quote", "color", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole", "embed", "autoresponder", "reactiontrigger", "autoreact"],
         {
             "embed": "Embed scripts — `{embed}$v{title: Hi}$v{description: …}$v{color: #8b5cf6}$v{button: Rules && "
                      "https://…}`. `embed preview <script>`, `embed send #ch <script>`, `embed variables`. Works in "
@@ -404,12 +404,18 @@ CATALOG: list[Category] = [
                            "(e.g. unverified) completely unable to see or join the created channels.",
             "voice": "Control your own Join-to-Create channel: `voice lock`, `unlock`, `hide`, `reveal`, "
                      "`limit <n>`, `name <text>`, `permit/reject @user`, `kick @user`, `claim`, `transfer @user`.",
+            "color": "Name colours, like Color-Chan. The colour channel shows the list as a picture (numbered, "
+                     "with names and hex codes) and a dropdown with a swatch beside every colour, plus 🎲 Random and "
+                     "✖️ Remove. Or type `color red`, `color 7`, `color random`, `color remove`, and `color` alone "
+                     "to see the list. Admins: `color setup [#channel]` makes 24 colours and posts the menu, "
+                     "`color add #ff8800 Tangerine`, `color delete <name|number>`, `color refresh` after editing "
+                     "the roles in server settings.",
             "rolemenu": "Self-roles. `rolemenu create <title> [buttons|dropdown|reactions] [exclusive]`, then "
                         "`rolemenu add <number> @role 🎮 [label]`. Exclusive menus allow one role at a time. "
-                        "`rolemenu colors` makes 11 colour roles and a pick-one menu in one go. "
+                        "`rolemenu colors` sets up the colour list (same as `color setup`). "
                         "Also `rolemenu remove`, `edit`, `delete`.",
         },
-        sections=[("Everyone", ["ticket", "quote", "boostrole"]),
+        sections=[("Everyone", ["ticket", "quote", "color", "boostrole"]),
                   ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "embed", "autoresponder", "reactiontrigger", "autoreact"]),
                   ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
@@ -732,7 +738,7 @@ BRIEF = {
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
     "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "striplive": "\"Come join\" posts", "stripphotos": "Outfit photos in the feed", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
-    "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles and colours",
+    "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles", "color": "Pick a name colour",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",
     "queue": "What's next", "nowplaying": "The song playing now", "pause": "Pause", "resume": "Resume",
     "stop": "Stop and clear", "leave": "Leave voice", "join": "Join your voice channel", "volume": "Volume 0-200",

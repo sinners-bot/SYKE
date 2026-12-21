@@ -104,7 +104,8 @@ STEP_INFO = {  # step: (icon, title, explanation)
     "verify": ("✅", "Verification", "How new people get in.\n**Button:** they press Verify. "
                                     "**Ticket:** they open a ticket and staff press Approve."),
     "roles": ("🎭", "Roles channel", "Self-roles, ready to use. Change the buttons later with `rolemenu`."),
-    "colors": ("🎨", "Colours channel", "A pick-one menu of 11 name colours, in its own channel."),
+    "colors": ("🎨", "Colours channel", "24 name colours: a colour list picture and a dropdown with a swatch beside each one, plus "
+                                      "Random and Remove. Add your own later with `color add`."),
     "media": ("📸", "Media channels", "Picture and video only: text gets removed, and every post gets a thread for "
                                      "comments. Pick the ones to make, and any you already have."),
     "voice": ("🔊", "VoiceMaster", "A **➕ Join to Create** channel: everyone who joins gets their own voice channel "

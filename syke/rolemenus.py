@@ -34,11 +34,6 @@ STYLES = ("buttons", "dropdown", "reactions")
 DANGEROUS = ("administrator", "manage_guild", "manage_roles", "manage_channels", "manage_messages", "ban_members",
              "kick_members", "moderate_members", "mention_everyone", "manage_webhooks", "manage_threads",
              "manage_expressions", "manage_events", "view_audit_log", "manage_nicknames")
-COLOURS = [
-    ("Red", "#EF4444", "🔴"), ("Orange", "#F97316", "🟠"), ("Yellow", "#FACC15", "🟡"), ("Green", "#22C55E", "🟢"),
-    ("Mint", "#5EEAD4", "🩵"), ("Blue", "#3B82F6", "🔵"), ("Purple", "#8B5CF6", "🟣"), ("Pink", "#EC4899", "🩷"),
-    ("Brown", "#A16207", "🟤"), ("White", "#F4F4F5", "⚪"), ("Black", "#18181B", "⚫"),
-]
 
 
 async def live_positions(guild) -> dict[int, int]:
@@ -173,10 +168,6 @@ def menu_view(number: int, menu: dict, guild) -> discord.ui.View | None:
     return view
 
 
-COLOUR_TITLE = "🎨 Pick your colour"
-COLOUR_TEXT = "Your name shows in the colour you pick."
-
-
 async def post_menu(storage, guild, channel, title: str, text: str, items: list[tuple], *, style: str = "buttons",
                     exclusive: bool = False, colour: str | None = None) -> int | None:
     """Post a ready-made menu (items = [(role, emoji)]) and save it, exactly like `rolemenu create` + `add`.
@@ -204,25 +195,6 @@ async def post_menu(storage, guild, channel, title: str, text: str, items: list[
     data["next"] = number + 1
     storage.set_config(guild.id, CONFIG, data)
     return number
-
-
-async def colour_roles(guild) -> tuple[list[tuple], int]:
-    """Make (or find) the colour roles and move them under SYKE's role. Returns ([(role, emoji)], how many new)."""
-    found, made = [], 0
-    for name, hex_value, icon in COLOURS:
-        role = discord.utils.get(guild.roles, name=name)
-        if role is None:
-            role = await guild.create_role(name=name, colour=discord.Colour.from_str(hex_value),
-                                           permissions=discord.Permissions.none(), reason="SYKE colour roles")
-            made += 1
-        found.append((role, icon))
-    positions = await live_positions(guild)
-    roles = [(role, icon) for role, icon in found if not role_issue(role, guild, positions=positions)]
-    top = guild.me.top_role
-    target = positions.get(top.id, top.position) - 1
-    with contextlib.suppress(discord.HTTPException):
-        await guild.edit_role_positions({r: max(1, target) for r, _ in roles}, reason="Colour roles show above others")
-    return roles, made
 
 
 class RoleMenus(commands.Cog):
@@ -532,25 +504,8 @@ class RoleMenus(commands.Cog):
     @moderator("manage_roles")
     async def rolemenu_colors(self, ctx: commands.Context, channel: Optional[discord.TextChannel] = None) -> None:
         channel = channel or ctx.channel
-        guild = ctx.guild
-        if not guild.me.guild_permissions.manage_roles:
-            await ctx.reply(embed=problem("SYKE needs Manage Roles", "Give SYKE's role **Manage Roles** first."),
-                            ephemeral=True)
+        colours = self.bot.get_cog("Colours")
+        if colours is None:
+            await ctx.reply(embed=problem("Colours are offline", "Try again in a moment."), ephemeral=True)
             return
-        if ctx.interaction:
-            await ctx.defer(ephemeral=True)
-        try:
-            roles, made = await colour_roles(guild)
-        except discord.HTTPException:
-            await ctx.reply(embed=problem("Couldn't make the roles", "Discord refused. Check SYKE has "
-                                                                     "**Manage Roles**."), ephemeral=True)
-            return
-        number = await post_menu(self.bot.storage, guild, channel, COLOUR_TITLE, COLOUR_TEXT, roles,
-                                 style="dropdown", exclusive=True, colour="#8B5CF6")
-        if number is None:
-            await ctx.reply(embed=problem("Couldn't post it", f"Check SYKE can post in {channel.mention}."), ephemeral=True)
-            return
-        await ctx.reply(embed=embed(f"Colour menu #{number} posted 🎨",
-                                    f"In {channel.mention}, with {len(roles)} colours ({made} new roles). "
-                                    f"Colours show when the colour roles sit above members' other coloured roles; "
-                                    f"SYKE moved them right under its own role.", OK), ephemeral=True)
+        await colours.color_setup.callback(colours, ctx, channel)   # the colour list with its dropdown menu
