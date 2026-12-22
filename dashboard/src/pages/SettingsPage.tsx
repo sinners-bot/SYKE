@@ -337,7 +337,7 @@ function Control({
     input = (
       <div className="checks" id={id}>
         {roles
-          .filter((r) => r.assignable)
+          .filter((r) => r.assignable || field.anyRole)
           .map((r) => (
             <label key={r.id} className="check">
               <input

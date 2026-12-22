@@ -186,10 +186,10 @@ async def test_ticket_open_limit_and_close(tmp_path):
     assert ok and "<#5000>" in text
     thread = panel.threads[0]
     assert thread.kwargs["type"] == discord.ChannelType.private_thread and thread.users == [member]
-    card = thread.sent[0].kwargs["view"]
-    words = "".join(i.content for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay))
-    assert "<@&77>" in words and "<@5>" in words and "my bet didn't pay" in words       # mentions ping from the card
-    ids = {getattr(i, "custom_id", None) for i in card.walk_children()}
+    first = thread.sent[0].kwargs
+    assert first["content"] == "<@5> <@&77>" and "my bet didn't pay" in first["embed"].description  # pings as text
+    assert first["allowed_mentions"].roles is True
+    ids = {getattr(i, "custom_id", None) for i in first["view"].children}
     assert {tickets.CLAIM_ID, tickets.CLOSE_ID} <= ids                                   # same IDs as before restarts
     assert (await cog.open_ticket(guild, member, "again"))[0] is False  # one open ticket each
 
@@ -520,7 +520,7 @@ async def test_verification_and_nsfw_tickets_approve_and_deny(tmp_path):
     ok, _ = await cog.open_ticket(guild, newbie, "found you on disboard", "verify")
     thread = desk.threads[0]
     assert ok and thread.kwargs["name"].startswith("verify-0001")
-    labels = [getattr(i, "label", None) for i in thread.sent[0].kwargs["view"].walk_children()]
+    labels = [getattr(i, "label", None) for i in thread.sent[0].kwargs["view"].children]
     assert {"Approve", "Deny", "Close"} <= set(labels)
     assert "Only staff" in await cog.decide(thread, newbie, True)                  # can't approve yourself
     said = await cog.decide(thread, staff, True)
@@ -548,6 +548,9 @@ class TicketChannel(Channel):
             self.overwrites.pop(target, None)
         else:
             self.overwrites[target] = overwrite
+
+    def overwrites_for(self, target):
+        return self.overwrites.get(target, discord.PermissionOverwrite())
 
     async def edit(self, name=None, reason=None, **kwargs):
         if name:
@@ -593,8 +596,7 @@ async def test_channel_tickets_like_ticketmaster(tmp_path):
     assert ticket.overwrites[guild.default_role].view_channel is False              # hidden from everyone
     assert ticket.overwrites[member].send_messages and ticket.overwrites[staff_role].view_channel
     assert ticket.category.overwrites[guild.default_role].view_channel is False
-    card = ticket.sent[0].kwargs["view"]
-    assert "<@&77>" in "".join(i.content for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert ticket.sent[0].kwargs["content"] == "<@5> <@&77>"
     assert "Ticket #0001 opened" in logs.sent[-1].kwargs["embed"].title
     second_ok, _ = await cog.open_ticket(guild, Member(6, "bo"), "hi")
     assert second_ok and made[1].category is ticket.category                         # one category, reused
@@ -655,8 +657,7 @@ async def test_panel_button_opens_a_ticket_without_questions(tmp_path):
     thread = panel_ch.threads[0]
     assert "Ticket opened" in followups[0]["embed"].title
     assert followups[0]["view"].children[0].url.endswith(f"/{GID}/{thread.id}")    # a link straight to it
-    card = thread.sent[0].kwargs["view"]
-    words = "".join(i.content for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    words = thread.sent[0].kwargs["embed"].description
     assert "opened a ticket" in words and "Tell us what you need" in words and ">>>" not in words
     assert cog.config(GID)["open"][str(thread.id)]["topic"] == ""
 
@@ -753,3 +754,54 @@ async def test_closed_thread_tickets_are_deleted_too(tmp_path):
     await cog.close_ticket(thread, member, None)
     await asyncio.gather(*cog._tasks)
     assert deleted and cog.config(GID)["open"] == {}
+
+
+async def test_every_ticket_role_sees_and_is_pinged_and_the_opener_always_gets_in(tmp_path):
+    bot = make_bot(tmp_path)
+    cog = tickets.Tickets(bot)
+    panel_ch = Channel(10, "support")
+    member = Member(5, "lu")
+    mods, support, gone = Role(77, "Mods", position=9), Role(78, "Support", position=4), 79
+    guild = Guild([panel_ch], [mods, support], [member])
+    guild.default_role = Role(GID, "@everyone")
+    guild.me = Member(999, "syke", perms=discord.Permissions.all(), top=50)
+    guild.categories, made = [], []
+
+    async def create_category(name, overwrites=None, reason=None):
+        category = NS(id=600, name=name, overwrites=overwrites, channels=[])
+        guild.categories.append(category)
+        return category
+
+    async def create_text_channel(name, category=None, overwrites=None, topic="", reason=None):
+        overwrites = {k: v for k, v in overwrites.items() if k is not member}     # another bot strips it
+        channel = TicketChannel(700 + len(made), name, guild, category, overwrites, topic)
+        made.append(channel)
+        guild.channels[channel.id] = channel
+        return channel
+    guild.create_category, guild.create_text_channel = create_category, create_text_channel
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff_roles=[78, gone], staff=77)
+
+    assert [r.id for r in tickets.staff_roles(guild, cog.config(GID))] == [77, 78]   # highest first, gone skipped
+    ok, _ = await cog.open_ticket(guild, member, "")
+    ticket = made[0]
+    assert ok and ticket.overwrites[member].view_channel and ticket.overwrites[member].send_messages  # put back
+    assert ticket.overwrites[mods].view_channel and ticket.overwrites[support].view_channel
+    assert ticket.category.overwrites[mods].view_channel and ticket.category.overwrites[support].view_channel
+    assert ticket.sent[0].kwargs["content"] == "<@5> <@&77> <@&78>"
+    assert tickets.is_staff(Member(8, roles=[support]), cog.config(GID))
+
+
+def test_picking_ticket_roles_and_who_gets_pinged():
+    mods, support, everyone = Role(111111111111111111, "Mods"), Role(222222222222222222, "Support Team"), Role(GID)
+    everyone.is_default = lambda: True
+    guild = Guild([], [mods, support, everyone], [])
+    guild.roles = [mods, support, everyone]
+    picked = tickets.pick_roles(guild, "<@&222222222222222222> 111111111111111111")
+    assert picked == [support, mods]
+    assert tickets.pick_roles(guild, "support team, @Mods") == [support, mods]
+    assert tickets.pick_roles(guild, f"<@&{GID}>") == []                          # never @everyone
+    mods.mentionable, support.mentionable = True, False
+    guild.me = NS(guild_permissions=discord.Permissions(manage_roles=True))
+    assert tickets.unpingable(guild, [mods, support]) == [support]
+    guild.me = NS(guild_permissions=discord.Permissions(mention_everyone=True))
+    assert tickets.unpingable(guild, [mods, support]) == []

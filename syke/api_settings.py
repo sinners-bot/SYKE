@@ -42,6 +42,7 @@ class Field:
     min: int = 0
     placeholder: str = ""
     options: tuple[tuple[str, str], ...] = ()     # (value, label) for select
+    any_role: bool = False        # roles SYKE only points at (never hands out): any role, mod powers or not
 
 
 @dataclass
@@ -80,6 +81,15 @@ def _kind(name: str):
             entry.update(on=bool(v), role=v) if v else entry.update(on=False, role=None)
         st.update_config(g.id, "tickets", kinds=kinds)
     return get, put
+
+
+def _ticket_roles_get(st, g) -> list[int]:
+    from .tickets import staff_ids
+    return sorted(staff_ids(st.get_config(g.id, "tickets")))
+
+
+def _ticket_roles_set(st, g, value) -> None:
+    st.update_config(g.id, "tickets", staff=None, staff_roles=list(value or [])[:10])
 
 
 def _one_ticket_kind(st, g) -> None:
@@ -245,8 +255,9 @@ SECTIONS: list[Section] = [
               "stays for staff to Reopen or Delete."),
         Field("category", "category", "Ticket category", cfg_get("tickets", "category"), cfg_set("tickets", "category"),
               "Where ticket channels go. Empty: SYKE makes 🎫 Tickets with the first ticket."),
-        Field("staff", "role", "Staff role", cfg_get("tickets", "staff"), cfg_set("tickets", "staff"),
-              "Pinged in new tickets and allowed to approve."),
+        Field("staff_roles", "roles", "Ticket roles", _ticket_roles_get, _ticket_roles_set,
+              "Every role here sees all tickets, is pinged when one opens, and can claim, approve and close.",
+              any_role=True),
         Field("log", "channel", "Transcripts", cfg_get("tickets", "log"), cfg_set("tickets", "log"),
               "Where closed tickets are saved."),
         Field("support", "bool", "Support tickets", *_kind("support")),
@@ -337,7 +348,8 @@ def section_json(storage, guild, section: Section) -> dict:
             value = [str(v) for v in value or []]
         fields.append({"key": f.key, "type": f.type, "label": f.label, "help": f.help, "value": value,
                        "max": f.max or None, "min": f.min, "placeholder": f.placeholder,
-                       "options": [{"value": v, "label": label} for v, label in f.options] or None})
+                       "options": [{"value": v, "label": label} for v, label in f.options] or None,
+                       **({"anyRole": True} if f.any_role else {})})
     return {"key": section.key, "icon": section.icon, "name": section.name, "blurb": section.blurb,
             "fields": fields, "action": section.action or None}
 
@@ -480,6 +492,11 @@ def clean(guild, member, f: Field, raw):
             role = guild.get_role(int(value)) if str(value).isdigit() else None
             if role is None:
                 raise Invalid(f.key, "Pick a role from this server.")
+            if role.is_default():
+                raise Invalid(f.key, "Pick a role, not @everyone.")
+            if f.any_role:
+                out.append(role.id)
+                continue
             issue = role_issue(role, guild, author=member)
             if issue:
                 raise Invalid(f.key, issue.replace("**", ""))

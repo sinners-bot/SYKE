@@ -295,6 +295,24 @@ async def test_ticket_types_from_the_dashboard():
     assert kinds["support"]["on"] is True                                           # never left with nothing on
 
 
+async def test_ticket_roles_can_be_any_role():
+    a, bot, guild, *_ = admin_setup()
+    bot.storage.update_config(GID, "tickets", channel=201, staff=999)              # from an older setup
+    mods = await guild.create_role("Mods")
+    mods.permissions = discord.Permissions(ban_members=True)                       # mod powers are fine here
+    boss = await guild.create_role("Owners")
+    boss.position = 60                                                             # above SYKE is fine too
+    response = await patch(a, "tickets", {"staff_roles": [str(mods.id), str(boss.id)]})
+    assert response.status == 200
+    config = bot.storage.get_config(GID, "tickets")
+    assert config["staff_roles"] == [mods.id, boss.id] and config.get("staff") is None
+    field = next(f for f in body(response)["section"]["fields"] if f["key"] == "staff_roles")
+    assert field["anyRole"] is True and set(field["value"]) == {str(mods.id), str(boss.id)}
+    guild_role = guild.get_role(GID)
+    if guild_role is not None and guild_role.is_default():
+        assert (await patch(a, "tickets", {"staff_roles": [str(GID)]})).status == 422
+
+
 async def test_members_and_strangers_cannot_change_anything():
     a, bot, guild, *_ = admin_setup()
     guild.get_member = lambda uid: NS(id=5, guild_permissions=discord.Permissions.none(), top_role=NS(position=1))

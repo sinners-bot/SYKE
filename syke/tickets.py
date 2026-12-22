@@ -85,8 +85,46 @@ TOPIC_MAX = 300
 
 
 def staff_ids(config: dict) -> set[int]:
-    role = config.get("staff")
-    return {int(role)} if role else set()
+    """Every role that handles tickets: the list admins pick, plus the single role from older setups."""
+    ids = {int(r) for r in config.get("staff_roles") or [] if str(r).isdigit()}
+    if config.get("staff"):
+        ids.add(int(config["staff"]))
+    return ids
+
+
+def staff_roles(guild, config: dict) -> list:
+    """The ticket roles that still exist, highest first."""
+    found = [r for r in (guild.get_role(i) for i in staff_ids(config)) if r is not None]
+    return sorted(found, key=lambda r: -getattr(r, "position", 0))
+
+
+def pick_roles(guild, text: str) -> list:
+    """Roles from @mentions, IDs or names (comma or space separated), in order, without @everyone."""
+    found = []
+    for ident in re.findall(r"<@&(\d+)>|\b(\d{15,21})\b", text or ""):
+        role = guild.get_role(int(ident[0] or ident[1]))
+        if role is not None and role not in found:
+            found.append(role)
+    rest = re.sub(r"<@&\d+>|\b\d{15,21}\b", " ", text or "")
+    for name in [n.strip().lstrip("@") for n in re.split(r",", rest) if n.strip()]:
+        role = discord.utils.find(lambda r: r.name.lower() == name.lower(), getattr(guild, "roles", []) or [])
+        if role is None and " " in name:                    # space-separated single-word names
+            for word in name.split():
+                match = discord.utils.find(lambda r: r.name.lower() == word.lower(), getattr(guild, "roles", []) or [])
+                if match is not None and match not in found:
+                    found.append(match)
+            continue
+        if role is not None and role not in found:
+            found.append(role)
+    return [r for r in found if not (getattr(r, "is_default", lambda: False)())]
+
+
+def unpingable(guild, roles) -> list:
+    """Roles SYKE's mention won't notify: not mentionable, and SYKE can't mention everyone."""
+    perms = getattr(getattr(guild, "me", None), "guild_permissions", None)
+    if perms is not None and (perms.administrator or perms.mention_everyone):
+        return []
+    return [r for r in roles if not getattr(r, "mentionable", False)]
 
 
 def is_staff(member, config: dict) -> bool:
@@ -502,29 +540,39 @@ def panel_view(cog: "Tickets", config: dict) -> discord.ui.View:
     return view
 
 
-def ticket_card(cog: "Tickets", number: int, member, topic: str, staff, kind: str = "support",
-                role=None) -> discord.ui.LayoutView:
-    """The first message inside a ticket: who, what, and the staff controls. Mentions in it ping."""
+KIND_COLOURS = {"support": BRAND, "verify": OK, "nsfw": DANGER}
+
+
+def ticket_message(cog: "Tickets", number: int, member, topic: str, staff, kind: str = "support",
+                   role=None) -> dict:
+    """The first message inside a ticket: the pings (member and every ticket role) as plain text so they
+    notify, the details as an embed, and the staff buttons."""
     meta = KINDS.get(kind, KINDS["support"])
-    view = discord.ui.LayoutView(timeout=None)
-    who = f"{member.mention}" + (f" {DOT} {staff.mention}" if staff else "")
+    roles = list(staff or [])
+    content = f"{member.mention}" + (" " + " ".join(r.mention for r in roles) if roles else "")
     name = getattr(member, "display_name", member.name)
-    head = f"-# {who}\n## {meta[1]} Ticket #{number:04d}\n**{name}** {meta[7]}."
-    head += f"\n>>> {topic[:TOPIC_MAX]}" if topic else f"\n{meta[5]}"
+    card = discord.Embed(title=f"{meta[1]} Ticket #{number:04d}", colour=KIND_COLOURS.get(kind, BRAND),
+                         description=f"**{name}** {meta[7]}.\n" + (f">>> {topic[:TOPIC_MAX]}" if topic else meta[5]))
+    avatar = getattr(getattr(member, "display_avatar", None), "url", None)
+    if avatar:
+        card.set_thumbnail(url=avatar)
+    view = discord.ui.View(timeout=None)
     if kind == "support":
         buttons = [_button("Claim", "🙋", discord.ButtonStyle.success, CLAIM_ID, claim_clicked, cog),
                    _button("Close", "🔒", discord.ButtonStyle.danger, CLOSE_ID, close_clicked, cog)]
         hint = "Staff: press Claim to take it · anyone here can press Close when it's sorted"
     else:
-        gives = f" (gives {role.mention})" if role is not None else ""
+        gives = f" (gives @{role.name})" if role is not None else ""
         buttons = [_button("Approve", "✅", discord.ButtonStyle.success, APPROVE_ID, approve_clicked, cog),
                    _button("Deny", "✖️", discord.ButtonStyle.secondary, DENY_ID, deny_clicked, cog),
                    _button("Claim", "🙋", discord.ButtonStyle.secondary, CLAIM_ID, claim_clicked, cog),
                    _button("Close", "🔒", discord.ButtonStyle.danger, CLOSE_ID, close_clicked, cog)]
         hint = (f"Staff: check they're 18+, then Approve{gives} · Deny closes it" if kind == "nsfw"
                 else f"Staff: say hi, then Approve{gives} · Deny closes it")
-    view.add_item(panel(text(head), line(), controls(*buttons), text(subtext(hint)), colour=BRAND))
-    return view
+    for button in buttons:
+        view.add_item(button)
+    card.set_footer(text=hint)
+    return {"content": content, "embed": card, "view": view}
 
 
 # The cog
@@ -600,9 +648,8 @@ class Tickets(commands.Cog):
 
     async def _new_category(self, guild, config: dict, name: str):
         overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False), guild.me: bot_overwrite()}
-        staff = guild.get_role(config.get("staff") or 0)
-        if staff is not None:
-            overwrites[staff] = staff_overwrite()
+        for role in staff_roles(guild, config):
+            overwrites[role] = staff_overwrite()
         return await guild.create_category(name, overwrites=overwrites, reason="SYKE tickets")
 
     async def log_event(self, guild, config: dict, card: discord.Embed) -> None:
@@ -623,7 +670,7 @@ class Tickets(commands.Cog):
         if len(existing) >= int(config.get("limit") or DEFAULT_LIMIT):
             return False, f"You already have a ticket open: <#{existing[0]}>"
         number = int(config.get("counter") or 0) + 1
-        staff = guild.get_role(config.get("staff") or 0)
+        staff = staff_roles(guild, config)
         try:
             if uses_threads(config):
                 thread = await channel.create_thread(name=thread_name(number, member, kind),
@@ -634,9 +681,10 @@ class Tickets(commands.Cog):
             else:
                 category = await self.ticket_category(guild, config)
                 overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False),
-                              guild.me: bot_overwrite(), member: member_overwrite()}
-                if staff is not None:
-                    overwrites[staff] = staff_overwrite()
+                              guild.me: bot_overwrite()}
+                for role in staff:
+                    overwrites[role] = staff_overwrite()
+                overwrites[member] = member_overwrite()      # last, so nothing above can replace it
                 thread = await guild.create_text_channel(
                     thread_name(number, member, kind), category=category, overwrites=overwrites,
                     topic=f"{KINDS.get(kind, KINDS['support'])[3]} ticket #{number} for {member}"
@@ -647,18 +695,30 @@ class Tickets(commands.Cog):
                            if uses_threads(config) else
                            "SYKE couldn't make the ticket channel. It needs **Manage Channels** and **Manage Roles**, "
                            f"and the {CATEGORY_NAME} category may be full: staff can delete closed tickets.")
+        if not is_thread(thread):
+            await self.let_in(thread, member)
         tickets = dict(config.get("open") or {})
         tickets[str(thread.id)] = {"user": member.id, "n": number, "at": time.time(), "topic": topic[:TOPIC_MAX],
                                    "claimed": None, "kind": kind}
         self.bot.storage.update_config(guild.id, CONFIG, counter=number, open=tickets)
         role = guild.get_role(kind_role(config, kind) or 0)
         with contextlib.suppress(discord.HTTPException):
-            await thread.send(view=ticket_card(self, number, member, topic, staff, kind, role),
+            await thread.send(**ticket_message(self, number, member, topic, staff, kind, role),
                               allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False))
         opened = embed(f"🎫 Ticket #{number:04d} opened", f"{member.mention} {DOT} {thread.mention} {DOT} "
                        f"{KINDS.get(kind, KINDS['support'])[3]}" + (f"\n>>> {topic[:300]}" if topic else ""), BRAND)
         await self.log_event(guild, config, opened)
         return True, f"Your ticket is open: {thread.mention}"
+
+    async def let_in(self, channel, member) -> None:
+        """Make sure the member who opened a channel ticket can see it, whatever the category or other bots do."""
+        current = channel.overwrites_for(member) if hasattr(channel, "overwrites_for") else None
+        if current is not None and current.view_channel and current.send_messages:
+            return
+        try:
+            await channel.set_permissions(member, overwrite=member_overwrite(), reason="Ticket opener")
+        except discord.HTTPException:
+            log.warning("Couldn't let %s into ticket %s", getattr(member, "id", "?"), channel.id, exc_info=True)
 
     def can_close(self, channel, user) -> str | None:
         config, ticket = self.ticket_of(channel)
@@ -940,7 +1000,8 @@ class Tickets(commands.Cog):
                 f"In a ticket: `{p}ticket close [reason]`, `{p}ticket add @member`, `{p}ticket remove @member`.\n"
                 f"Staff: `{p}ticket claim`, `{p}ticket unclaim`, `{p}ticket rename <name>`, `{p}ticket reopen`, "
                 f"`{p}ticket delete`.\n"
-                f"Admins: `{p}ticket setup #channel @staff #logs`, `{p}ticket panel title|text|colour|image`, "
+                f"Admins: `{p}ticket setup #channel @staff #logs`, `{p}ticket staff @role @role`, "
+                f"`{p}ticket panel title|text|colour|image`, "
                 f"`{p}ticket settings`, "
                 f"`{p}ticket autodelete on|off`, `{p}ticket mode channels|threads`, `{p}ticket off`.")
 
@@ -965,8 +1026,10 @@ class Tickets(commands.Cog):
                                           f"Give SYKE {', '.join(f'**{m}**' for m in missing)} in {channel.mention}."),
                             ephemeral=True)
             return
-        config = self.bot.storage.update_config(ctx.guild.id, CONFIG, channel=channel.id,
-                                                staff=staff.id if staff else None, log=logs.id if logs else None)
+        change = {"channel": channel.id, "log": logs.id if logs else None}
+        if staff is not None:
+            change.update(staff=None, staff_roles=[staff.id])
+        config = self.bot.storage.update_config(ctx.guild.id, CONFIG, **change)
         try:
             await self.repost_panel(ctx.guild, fresh=True)
         except discord.HTTPException:
@@ -976,7 +1039,10 @@ class Tickets(commands.Cog):
         body = f"Panel posted in {channel.mention}. Members press a button and the ticket opens right away. " + (
             "Tickets open as private threads there." if uses_threads(config)
             else f"Each ticket gets its own private channel in **{CATEGORY_NAME}**.")
-        body += f"\nStaff role: {staff.mention}" if staff else "\nNo staff role: only people with Manage Threads see tickets."
+        roles = staff_roles(ctx.guild, config)
+        body += (f"\nTicket roles (see and get pinged for every ticket): {' '.join(r.mention for r in roles)}"
+                 f"\nAdd more with `{self.p(ctx)}ticket staff @role @role`." if roles else
+                 f"\nNo ticket roles yet: pick them with `{self.p(ctx)}ticket staff @role @role`.")
         body += f"\nTranscripts go to {logs.mention}" if logs else "\nNo log channel: transcripts only go to the member."
         await ctx.reply(embed=embed("Tickets on 🎫", body, OK), ephemeral=True)
 
@@ -1032,12 +1098,17 @@ class Tickets(commands.Cog):
             await ctx.reply(embed=embed("🎫 Tickets are off", f"Turn them on with `{self.p(ctx)}ticket setup #channel "
                                                              f"@staff #logs`."), ephemeral=True)
             return
-        staff = f"<@&{config['staff']}>" if config.get("staff") else "Manage Threads only"
+        roles = staff_roles(ctx.guild, config)
+        staff = " ".join(r.mention for r in roles) if roles else "none yet (admins only)"
+        quiet = unpingable(ctx.guild, roles)
+        if quiet:
+            staff += f"\n⚠️ {' '.join(r.mention for r in quiet)} won't be pinged: make them mentionable, or give SYKE " \
+                     "**Mention @everyone, @here and All Roles**."
         logs = f"<#{config['log']}>" if config.get("log") else "DM only"
         where = ("private threads in the panel's channel" if uses_threads(config) else
                  f"private channels in <#{config['category']}>" if config.get("category") else
                  f"private channels in {CATEGORY_NAME} (made with the first ticket)")
-        lines = [f"**Panel:** <#{config['channel']}>", f"**Tickets open as:** {where}", f"**Staff:** {staff}",
+        lines = [f"**Panel:** <#{config['channel']}>", f"**Tickets open as:** {where}", f"**Ticket roles:** {staff}",
                  f"**Transcripts:** {logs}", f"**Open now:** {len(config.get('open') or {})}",
                  "**Closed tickets:** " + ("kept for staff" if keeps_closed(config) else
                                            f"deleted {self.delete_after}s after closing"),
@@ -1225,6 +1296,32 @@ class Tickets(commands.Cog):
             return
         await ctx.reply("⛔ Deleting this ticket in 5 seconds…")
         await self.delete_ticket(ctx.channel, ctx.author, delay=5)
+
+    @ticket.command(name="staff", aliases=["roles", "team"], description="Pick the roles that handle tickets")
+    @app_commands.describe(roles="The roles that see every ticket and get pinged, or off")
+    @moderator("manage_guild")
+    async def ticket_staff(self, ctx: commands.Context, *, roles: str = "") -> None:
+        p, said = self.p(ctx), roles.strip()
+        roles = pick_roles(ctx.guild, said)
+        if not roles and said.lower() in ("off", "none", "clear"):
+            self.bot.storage.update_config(ctx.guild.id, CONFIG, staff=None, staff_roles=[])
+            await ctx.reply(embed=embed("🎫 Saved", "No ticket roles: only admins see tickets now.", OK), ephemeral=True)
+            return
+        if not roles:
+            current = staff_roles(ctx.guild, self.config(ctx.guild.id))
+            await ctx.reply(embed=embed("🎫 Ticket roles", (" ".join(r.mention for r in current) or "None yet.") +
+                                        f"\n\n`{p}ticket staff @Mods @Support` sets them: each sees every ticket and "
+                                        f"is pinged when one opens. `{p}ticket staff off` clears them."), ephemeral=True)
+            return
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, staff=None, staff_roles=[r.id for r in roles][:10])
+        body = (f"{' '.join(r.mention for r in roles[:10])} now see every new ticket and get pinged when one opens. "
+                "Tickets already open keep who could see them.")
+        quiet = unpingable(ctx.guild, roles)
+        if quiet:
+            body += (f"\n⚠️ {' '.join(r.mention for r in quiet)} won't be pinged: make them mentionable, or give SYKE "
+                     "**Mention @everyone, @here and All Roles**.")
+        await ctx.reply(embed=embed("🎫 Saved", body, OK), ephemeral=True,
+                        allowed_mentions=discord.AllowedMentions.none())
 
     @ticket.command(name="autodelete", aliases=["keep"], description="Delete tickets when they're closed, or keep them")
     @app_commands.describe(setting="on: delete closed tickets (default) · off: keep them for staff to review")

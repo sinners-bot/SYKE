@@ -23,6 +23,7 @@ export type System = {
 export type FieldValue = string | number | boolean | string[] | null;
 export type Field = {
   key: string;
+  anyRole?: boolean;
   type:
     | "channel" | "channels" | "voice" | "category" | "role" | "roles" | "bool" | "text" | "longtext" | "number"
     | "words" | "timezone" | "colour" | "select" | "url" | "emoji";
