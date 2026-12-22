@@ -1,0 +1,382 @@
+"""Server settings the dashboard can change: one declared list of sections and fields, so reading, checking,
+saving and the audit post all follow the same rules.
+
+Each field reads and writes the same storage the Discord commands use, so the bot and the website always agree.
+Every value is checked here before it's saved: channels must be text channels SYKE can post in, roles must be ones
+SYKE can hand out and that sit below the admin's own top role, numbers stay in range. Each save is posted to the
+server's log channel with who changed what.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from dataclasses import dataclass, field
+from typing import Any, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
+
+import discord
+
+TEXT_KINDS = (discord.ChannelType.text, discord.ChannelType.news)
+MAX_WORDS = 200
+
+
+class Invalid(ValueError):
+    """A value the dashboard sent that can't be saved; the message is shown next to the field."""
+
+    def __init__(self, field_key: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field_key
+
+
+@dataclass
+class Field:
+    key: str
+    type: str                     # channel, role, roles, bool, text, longtext, number, words, timezone
+    label: str
+    get: Callable[[Any, Any], Any]
+    set: Callable[[Any, Any, Any], None]
+    help: str = ""
+    max: int = 0                  # text length, or number maximum
+    min: int = 0
+    placeholder: str = ""
+
+
+@dataclass
+class Section:
+    key: str
+    icon: str
+    name: str
+    blurb: str
+    fields: list[Field] = field(default_factory=list)
+    systems: tuple[str, ...] = ()  # switchboard rows that open this section
+    action: str = ""               # an optional "post the panel again" button
+    after: Callable[[Any, Any], None] | None = None   # tidy-up once every change in a save is written
+
+
+def cfg_get(key: str, name: str, default=None):
+    return lambda st, g: st.get_config(g.id, key).get(name, default)
+
+
+def cfg_set(key: str, name: str):
+    return lambda st, g, v: st.update_config(g.id, key, **{name: v})
+
+
+def _kind(name: str):
+    def get(st, g):
+        return bool(((st.get_config(g.id, "tickets").get("kinds") or {"support": {"on": True}}).get(name) or {})
+                    .get("on")) if name == "support" else \
+            (((st.get_config(g.id, "tickets").get("kinds") or {}).get(name) or {}).get("role"))
+
+    def put(st, g, v):
+        kinds = {k: dict(x) for k, x in (st.get_config(g.id, "tickets").get("kinds") or
+                                         {"support": {"on": True}}).items()}
+        entry = kinds.setdefault(name, {})
+        if name == "support":
+            entry["on"] = bool(v)
+        else:
+            entry.update(on=bool(v), role=v) if v else entry.update(on=False, role=None)
+        st.update_config(g.id, "tickets", kinds=kinds)
+    return get, put
+
+
+def _one_ticket_kind(st, g) -> None:
+    """A panel with no buttons is useless: if every ticket type ended up off, support comes back on."""
+    kinds = st.get_config(g.id, "tickets").get("kinds") or {}
+    if kinds and not any((x or {}).get("on") for x in kinds.values()):
+        st.update_config(g.id, "tickets", kinds={**kinds, "support": {"on": True}})
+
+
+def _kind_extra(name: str, slot: str, many: bool = False):
+    def get(st, g):
+        value = (((st.get_config(g.id, "tickets").get("kinds") or {}).get(name) or {}).get(slot))
+        return (value or [None])[0] if many else value
+
+    def put(st, g, v):
+        kinds = {k: dict(x) for k, x in (st.get_config(g.id, "tickets").get("kinds") or
+                                         {"support": {"on": True}}).items()}
+        kinds.setdefault(name, {})[slot] = ([v] if v else []) if many else v
+        st.update_config(g.id, "tickets", kinds=kinds)
+    return get, put
+
+
+def _verify(slot: str):
+    index = {"role_id": 0, "remove_role_id": 1, "channel_id": 2}[slot]
+    return (lambda st, g: st.verification(g.id)[index],
+            lambda st, g, v: st.update_verification(g.id, **{slot: v}))
+
+
+SECTIONS: list[Section] = [
+    Section("general", "⚙️", "General", "How SYKE answers in this server.", [
+        Field("prefix", "text", "Command prefix", lambda st, g: st.prefix(g.id) or "",
+              lambda st, g, v: st.set_prefix(g.id, v or None), "What goes before commands, like ! in !help.", max=5,
+              placeholder="!"),
+        Field("timezone", "timezone", "Timezone", lambda st, g: st.timezone(g.id) or "",
+              lambda st, g, v: st.set_timezone(g.id, v or "UTC"), "Used for birthdays, awards and reminders.",
+              placeholder="Europe/Vienna"),
+    ]),
+    Section("welcome", "👋", "Welcome cards", "The card SYKE posts when someone is verified.", [
+        Field("channel", "channel", "Channel", cfg_get("welcome", "channel"), cfg_set("welcome", "channel"),
+              "Leave empty to switch welcome cards off."),
+        Field("title", "text", "Title", cfg_get("welcome", "title", ""), cfg_set("welcome", "title"),
+              "{name} and {server} are filled in.", max=200, placeholder="Welcome to {server}, {name} 👋"),
+        Field("text", "longtext", "Message", cfg_get("welcome", "text", ""), cfg_set("welcome", "text"),
+              "{mention}, {name}, {server}, {count} and {roast} are filled in.", max=2000),
+        Field("ping", "bool", "Ping the new member", cfg_get("welcome", "ping", True), cfg_set("welcome", "ping")),
+    ], systems=("welcome",)),
+    Section("verify", "✅", "Verification", "The Verify button: which role it gives and where it lives.", [
+        Field("role_id", "role", "Verified role", *_verify("role_id"), help="Leave empty to switch the button off."),
+        Field("remove_role_id", "role", "Role to take away", *_verify("remove_role_id"),
+              help="Optional, like an Unverified role."),
+        Field("channel_id", "channel", "Verify channel", *_verify("channel_id"),
+              help="Where the button is. Empty means any channel."),
+    ], systems=("verify",), action="verify_panel"),
+    Section("joinleave", "🚪", "Joins and leaves", "Announcements when people join or leave.", [
+        Field("join_channel", "channel", "Joins", cfg_get("memberlog", "join_channel"),
+              cfg_set("memberlog", "join_channel")),
+        Field("leave_channel", "channel", "Leaves", cfg_get("memberlog", "leave_channel"),
+              cfg_set("memberlog", "leave_channel")),
+    ]),
+    Section("autorole", "🎭", "Auto-role", "Roles every new member gets.", [
+        Field("humans", "roles", "Roles for new members", cfg_get("autorole", "humans", []),
+              cfg_set("autorole", "humans"), "Plain member roles only, nothing with mod powers."),
+    ], systems=("autorole",)),
+    Section("tickets", "🎫", "Tickets", "Private threads with staff, and the panel members open them from.", [
+        Field("channel", "channel", "Ticket channel", cfg_get("tickets", "channel"), cfg_set("tickets", "channel"),
+              "Tickets open as private threads here, and the panel is posted here."),
+        Field("staff", "role", "Staff role", cfg_get("tickets", "staff"), cfg_set("tickets", "staff"),
+              "Pinged in new tickets and allowed to approve."),
+        Field("log", "channel", "Transcripts", cfg_get("tickets", "log"), cfg_set("tickets", "log"),
+              "Where closed tickets are saved."),
+        Field("support", "bool", "Support tickets", *_kind("support")),
+        Field("verify_role", "role", "Verification tickets give", *_kind("verify"),
+              help="Empty switches verification tickets off."),
+        Field("verify_remove", "role", "…and take away", *_kind_extra("verify", "remove")),
+        Field("nsfw_role", "role", "NSFW tickets give", *_kind("nsfw"), help="Empty switches NSFW tickets off."),
+        Field("nsfw_block", "role", "Can't ask for NSFW", *_kind_extra("nsfw", "block", many=True),
+              help="Your -18 role."),
+    ], systems=("tickets",), action="tickets_panel", after=_one_ticket_kind),
+    Section("confessions", "💭", "Confessions", "Anonymous posts. Staff can always see who wrote what.", [
+        Field("channel", "channel", "Confessions channel", cfg_get("confessions", "channel"),
+              cfg_set("confessions", "channel"), "Leave empty to switch confessions off."),
+        Field("log", "channel", "Staff log", cfg_get("confessions", "log"), cfg_set("confessions", "log"),
+              "Who wrote each confession goes here. Empty uses the message log."),
+        Field("images", "bool", "Allow a picture", cfg_get("confessions", "images", False),
+              cfg_set("confessions", "images")),
+        Field("cooldown", "number", "Seconds between posts", cfg_get("confessions", "cooldown", 60),
+              cfg_set("confessions", "cooldown"), "Per member.", max=86400),
+    ], systems=("confessions",), action="confess_panel"),
+    Section("games", "🔢", "Counting and word chain", "The two chat games.", [
+        Field("counting", "channel", "Counting channel", cfg_get("counting", "channel"),
+              cfg_set("counting", "channel"), "Empty switches counting off."),
+        Field("wordchain", "channel", "Word-chain channel", cfg_get("wordchain", "channel"),
+              cfg_set("wordchain", "channel"), "Empty switches the word chain off."),
+        Field("dictionary", "bool", "Only real words in the word chain", cfg_get("wordchain", "dictionary", True),
+              cfg_set("wordchain", "dictionary")),
+    ], systems=("counting", "wordchain")),
+    Section("logs", "📜", "Logs", "Where SYKE reports what happens.", [
+        Field("messages", "channel", "Deleted and edited messages", cfg_get("logs", "messages"),
+              cfg_set("logs", "messages")),
+        Field("members", "channel", "Member changes", cfg_get("logs", "members"), cfg_set("logs", "members"),
+              "Nicknames, roles, avatars."),
+        Field("modlog", "channel", "Moderation log", lambda st, g: st.modlog_channel(g.id),
+              lambda st, g, v: st.set_modlog_channel(g.id, v), "Warns, timeouts, bans."),
+    ], systems=("logs",)),
+    Section("automod", "🧹", "Automod", "What SYKE deletes on sight.", [
+        Field("filter_on", "bool", "Blocked words", cfg_get("automod", "filter_on", False),
+              cfg_set("automod", "filter_on")),
+        Field("words", "words", "Words to block", cfg_get("automod", "words", []), cfg_set("automod", "words"),
+              "One per line. Catches spaced-out and look-alike spellings too."),
+        Field("antispam", "bool", "Anti-spam", cfg_get("automod", "antispam", False), cfg_set("automod", "antispam"),
+              "Floods, repeats and mass mentions."),
+        Field("antiinvite", "bool", "Block invite links", cfg_get("automod", "antiinvite", False),
+              cfg_set("automod", "antiinvite")),
+    ], systems=("automod",)),
+    Section("protection", "🛡️", "Protection", "Stops nukes and raids.", [
+        Field("antinuke", "bool", "Anti-nuke", cfg_get("security", "antinuke", False), cfg_set("security", "antinuke"),
+              "Stops anyone mass-deleting channels or roles, or mass-banning."),
+        Field("antiraid", "bool", "Anti-raid", cfg_get("security", "antiraid", False), cfg_set("security", "antiraid"),
+              "Kicks waves of accounts that join at once."),
+        Field("backups", "bool", "Daily backups", cfg_get("serverbackup", "auto", False),
+              cfg_set("serverbackup", "auto"), "A snapshot of roles and channels every day."),
+    ], systems=("security", "backups")),
+]
+BY_KEY = {s.key: s for s in SECTIONS}
+SYSTEM_SECTION = {system: s.key for s in SECTIONS for system in s.systems}
+ZONES = sorted(available_timezones())
+
+
+# --- reading ---------------------------------------------------------------------------------------------------------
+
+def _id(value) -> str | None:
+    return str(value) if value else None
+
+
+def section_json(storage, guild, section: Section) -> dict:
+    fields = []
+    for f in section.fields:
+        value = f.get(storage, guild)
+        if f.type in ("channel", "role"):
+            value = _id(value)
+        elif f.type == "roles":
+            value = [str(v) for v in value or []]
+        fields.append({"key": f.key, "type": f.type, "label": f.label, "help": f.help, "value": value,
+                       "max": f.max or None, "min": f.min, "placeholder": f.placeholder})
+    return {"key": section.key, "icon": section.icon, "name": section.name, "blurb": section.blurb,
+            "fields": fields, "action": section.action or None}
+
+
+def choices(guild) -> dict:
+    """The channels and roles the pickers offer."""
+    from .verify import outranks
+    me = guild.me
+    top_role = getattr(me, "top_role", None)
+    top, top_id = getattr(top_role, "position", 0), getattr(top_role, "id", None)
+    channels = []
+    for channel in sorted(getattr(guild, "text_channels", []) or [c for c in guild.channels
+                                                                    if c.type in TEXT_KINDS],
+                          key=lambda c: (getattr(getattr(c, "category", None), "position", -1), c.position)):
+        perms = channel.permissions_for(me)
+        channels.append({"id": str(channel.id), "name": channel.name,
+                         "category": getattr(getattr(channel, "category", None), "name", None),
+                         "postable": bool(perms.send_messages and perms.embed_links)})
+    roles = []
+    for role in sorted(guild.roles, key=lambda r: -r.position):
+        if role.is_default() or role.managed:
+            continue
+        value = getattr(getattr(role, "colour", None), "value", 0) or 0
+        roles.append({"id": str(role.id), "name": role.name, "colour": f"#{value:06x}" if value else None,
+                      "assignable": not outranks(role.position, role.id, top, top_id)})
+    return {"channels": channels, "roles": roles}
+
+
+# --- checking and saving -----------------------------------------------------------------------------------------------
+
+def clean(guild, member, f: Field, raw):
+    """The value to store, or Invalid with what's wrong."""
+    from .autorole import dangerous_perms
+    from .rolemenus import role_issue
+    if f.type == "bool":
+        if not isinstance(raw, bool):
+            raise Invalid(f.key, "Pick on or off.")
+        return raw
+    if f.type in ("text", "longtext"):
+        text = ("" if raw is None else str(raw)).strip()
+        if f.max and len(text) > f.max:
+            raise Invalid(f.key, f"Keep it under {f.max} characters.")
+        if "@everyone" in text or "@here" in text:
+            raise Invalid(f.key, "@everyone and @here aren't allowed here.")
+        return text or None
+    if f.type == "number":
+        try:
+            number = int(raw)
+        except (TypeError, ValueError):
+            raise Invalid(f.key, "That has to be a whole number.") from None
+        if number < f.min or (f.max and number > f.max):
+            raise Invalid(f.key, f"Pick a number from {f.min} to {f.max}.")
+        return number
+    if f.type == "words":
+        items = raw if isinstance(raw, list) else str(raw or "").splitlines()
+        words = []
+        for word in items:
+            word = str(word).strip().lower()
+            if word and word not in words:
+                if len(word) > 50:
+                    raise Invalid(f.key, "Each word or phrase can be 50 characters at most.")
+                words.append(word)
+        if len(words) > MAX_WORDS:
+            raise Invalid(f.key, f"{MAX_WORDS} words at most.")
+        return words
+    if f.type == "timezone":
+        name = str(raw or "").strip()
+        if not name:
+            return None
+        try:
+            ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise Invalid(f.key, "That isn't a timezone SYKE knows, like Europe/Vienna or America/New_York.") from None
+        return name
+    if f.type == "channel":
+        if not raw:
+            return None
+        channel = guild.get_channel(int(raw)) if str(raw).isdigit() else None
+        if channel is None or channel.type not in TEXT_KINDS:
+            raise Invalid(f.key, "Pick a text channel from this server.")
+        perms = channel.permissions_for(guild.me)
+        if not (perms.send_messages and perms.embed_links):
+            raise Invalid(f.key, f"SYKE can't post in #{channel.name}. Give it Send Messages and Embed Links there.")
+        return channel.id
+    if f.type in ("role", "roles"):
+        values = raw if f.type == "roles" else [raw]
+        if f.type == "roles" and not isinstance(values, list):
+            raise Invalid(f.key, "Pick some roles.")
+        out = []
+        for value in values:
+            if not value:
+                continue
+            role = guild.get_role(int(value)) if str(value).isdigit() else None
+            if role is None:
+                raise Invalid(f.key, "Pick a role from this server.")
+            issue = role_issue(role, guild, author=member)
+            if issue:
+                raise Invalid(f.key, issue.replace("**", ""))
+            if f.type == "roles" and dangerous_perms(role):
+                raise Invalid(f.key, f"{role.name} has moderator powers, so new members can't get it.")
+            out.append(role.id)
+        if f.type == "roles":
+            return out[:10]
+        return out[0] if out else None
+    raise Invalid(f.key, "SYKE doesn't know that kind of setting.")
+
+
+def shown(guild, f: Field, value) -> str:
+    """A value as words for the audit post."""
+    if value in (None, "", []):
+        return "nothing"
+    if f.type == "bool":
+        return "on" if value else "off"
+    if f.type == "channel":
+        return f"<#{value}>"
+    if f.type == "role":
+        return f"<@&{value}>"
+    if f.type == "roles":
+        return ", ".join(f"<@&{v}>" for v in value)
+    if f.type == "words":
+        return f"{len(value)} word(s)"
+    text = str(value)
+    return text if len(text) <= 80 else text[:79] + "…"
+
+
+def save(storage, guild, member, section: Section, changes: dict) -> list[str]:
+    """Check every change first, then save them all. Returns one line per change for the audit post."""
+    fields = {f.key: f for f in section.fields}
+    unknown = [k for k in changes if k not in fields]
+    if unknown:
+        raise Invalid(unknown[0], "That setting doesn't exist.")
+    cleaned = {k: clean(guild, member, fields[k], v) for k, v in changes.items()}
+    lines = []
+    for key, value in cleaned.items():
+        f = fields[key]
+        before = f.get(storage, guild)
+        if f.type in ("channel", "role") and before:
+            before = int(before)
+        if before == value or (before in (None, "", []) and value in (None, "", [])):
+            continue
+        f.set(storage, guild, value)
+        lines.append(f"**{f.label}**: {shown(guild, f, before)} → {shown(guild, f, value)}")
+    if lines and section.after is not None:
+        section.after(storage, guild)
+    return lines
+
+
+async def audit(storage, guild, user_id: int, section: Section, lines: list[str]) -> None:
+    """Tell the server's staff what changed and who did it."""
+    if not lines:
+        return
+    channel_id = storage.get_config(guild.id, "logs").get("messages") or storage.modlog_channel(guild.id)
+    channel = guild.get_channel(channel_id) if channel_id else None
+    if channel is None:
+        return
+    from .moderation import embed
+    card = embed(f"⚙️ {section.name} changed on the dashboard", f"By <@{user_id}>\n" + "\n".join(lines)[:3800])
+    with contextlib.suppress(discord.HTTPException):
+        await channel.send(embed=card, allowed_mentions=discord.AllowedMentions.none())

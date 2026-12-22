@@ -178,3 +178,125 @@ async def test_callback_saves_the_server_list_and_logs_in(monkeypatch):
     assert auth.unsign(a.secret, token)["u"] == 5
     assert bot.storage.get_config(0, "dashuser:5")["guilds"][0]["name"] == "A"
     assert "tok" not in str(bot.storage.get_config(0, "dashuser:5"))            # no Discord token kept
+
+
+# --- admin settings ---------------------------------------------------------------------------------------------
+
+import json as _json
+
+from syke import api_settings as sa
+
+
+class Chan:
+    def __init__(self, ident, name, postable=True):
+        self.id, self.name, self.type, self.position, self.category = ident, name, discord.ChannelType.text, ident, None
+        self.postable = postable
+        self.mention = f"<#{ident}>"
+        self.sent = []
+
+    def permissions_for(self, who):
+        return discord.Permissions(send_messages=self.postable, embed_links=self.postable)
+
+    async def send(self, **kwargs):
+        self.sent.append(kwargs)
+
+
+def admin_setup():
+    a, bot, guild = make_api()
+    bot.storage.set_config(0, "dashuser:5", {"guilds": [{"id": str(GID), "name": "Cafe", "permissions": "0"}]})
+    general, logs, closed = Chan(201, "general"), Chan(202, "logs"), Chan(203, "staff-only", postable=False)
+    guild.channels += [general, logs, closed]
+    top = NS(position=20)
+    admin = NS(id=5, guild_permissions=discord.Permissions(manage_guild=True), top_role=top, roles=[])
+    guild.get_member = lambda uid: admin if uid == 5 else None
+    guild.owner_id = 7
+    return a, bot, guild, general, logs, closed
+
+
+def patch(a, section, payload, origin="https://syke-dash.vercel.app"):
+    req = make_mocked_request("PATCH", f"/api/v1/servers/{GID}/settings/{section}",
+                              headers={"Cookie": f"{api.SESSION_COOKIE}=" + session(a)[api.SESSION_COOKIE],
+                                       "X-Syke-Request": "1", "Origin": origin, "Content-Type": "application/json"},
+                              match_info={"gid": str(GID), "section": section})
+
+    async def read_json():
+        return payload
+    req.json = read_json
+    return a.settings_save(req)
+
+
+async def test_settings_lists_sections_and_pickers():
+    a, bot, guild, *_ = admin_setup()
+    data = body(await a.settings_get(request(f"/api/v1/servers/{GID}/settings", cookies=session(a),
+                                             match={"gid": str(GID)})))
+    keys = [s["key"] for s in data["sections"]]
+    assert keys[:3] == ["general", "welcome", "verify"] and "tickets" in keys and "protection" in keys
+    names = {c["name"]: c["postable"] for c in data["channels"]}
+    assert names["general"] and names["staff-only"] is False
+    assert all(r["id"] != str(GID) for r in data["roles"])                       # never @everyone
+
+
+async def test_saving_checks_values_and_posts_an_audit():
+    a, bot, guild, general, logs, closed = admin_setup()
+    bot.storage.update_config(GID, "logs", messages=202)
+    response = await patch(a, "welcome", {"channel": "201", "title": "Hi {name}", "ping": False})
+    data = body(response)
+    assert response.status == 200 and data["changed"] == 3
+    assert bot.storage.get_config(GID, "welcome") == {"channel": 201, "title": "Hi {name}", "ping": False}
+    audit = logs.sent[-1]["embed"]
+    assert "Welcome cards changed" in audit.title and "<@5>" in audit.description and "<#201>" in audit.description
+    bad = await patch(a, "welcome", {"channel": "203"})
+    assert bad.status == 422 and body(bad)["field"] == "channel" and "can't post" in body(bad)["error"]
+    assert (await patch(a, "welcome", {"title": "hey @everyone"})).status == 422
+    assert (await patch(a, "welcome", {"nope": 1})).status == 422
+    assert (await patch(a, "confessions", {"cooldown": 999999})).status == 422
+
+
+async def test_roles_must_be_below_syke_and_the_admin():
+    a, bot, guild, *_ = admin_setup()
+    low = await guild.create_role("Member")
+    high = await guild.create_role("Boss")
+    high.position = 60                                                             # above SYKE (50)
+    mod = await guild.create_role("Mods")
+    mod.permissions = discord.Permissions(ban_members=True)
+    assert (await patch(a, "autorole", {"humans": [str(low.id)]})).status == 200
+    assert bot.storage.get_config(GID, "autorole")["humans"] == [low.id]
+    assert "above" in body(await patch(a, "autorole", {"humans": [str(high.id)]}))["error"]
+    assert "moderator" in body(await patch(a, "autorole", {"humans": [str(mod.id)]}))["error"]
+
+
+async def test_ticket_types_from_the_dashboard():
+    a, bot, guild, *_ = admin_setup()
+    verified = await guild.create_role("Verified")
+    await patch(a, "tickets", {"channel": "201", "support": False, "verify_role": str(verified.id)})
+    kinds = bot.storage.get_config(GID, "tickets")["kinds"]
+    assert kinds["support"]["on"] is False and kinds["verify"] == {"on": True, "role": verified.id}
+    await patch(a, "tickets", {"verify_role": None})
+    kinds = bot.storage.get_config(GID, "tickets")["kinds"]
+    assert kinds["support"]["on"] is True                                           # never left with nothing on
+
+
+async def test_members_and_strangers_cannot_change_anything():
+    a, bot, guild, *_ = admin_setup()
+    guild.get_member = lambda uid: NS(id=5, guild_permissions=discord.Permissions.none(), top_role=NS(position=1))
+    assert (await patch(a, "welcome", {"ping": False})).status == 403
+    a.perms.clear()
+    assert (await patch(a, "welcome", {"ping": False}, origin="https://evil.example")).status == 400
+    response = await a.settings_get(request(f"/api/v1/servers/{GID}/settings", cookies=session(a),
+                                            match={"gid": str(GID)}))
+    assert response.status == 403
+
+
+async def test_general_section_clears_the_prefix_cache():
+    a, bot, guild, *_ = admin_setup()
+    bot._prefixes = {GID: "!"}
+    assert (await patch(a, "general", {"prefix": "?", "timezone": "Europe/Vienna"})).status == 200
+    assert bot.storage.prefix(GID) == "?" and bot.storage.timezone(GID) == "Europe/Vienna" and GID not in bot._prefixes
+    assert "timezone" in body(await patch(a, "general", {"timezone": "Mars/Base"}))["error"]
+
+
+async def test_every_field_reads_on_an_empty_server():
+    a, bot, guild, *_ = admin_setup()
+    for section in sa.SECTIONS:
+        sa.section_json(bot.storage, guild, section)                                # no crashes on defaults
+    assert set(sa.SYSTEM_SECTION) >= {"welcome", "tickets", "logs", "automod", "security", "counting"}

@@ -11,7 +11,30 @@ export type ServerCard = {
   invite?: string;
 };
 export type ServerList = { servers: ServerCard[]; addable: ServerCard[] };
-export type System = { key: string; icon: string; name: string; on: boolean; detail?: string; group: string };
+export type System = {
+  key: string;
+  icon: string;
+  name: string;
+  on: boolean;
+  detail?: string;
+  group: string;
+  section?: string;
+};
+export type FieldValue = string | number | boolean | string[] | null;
+export type Field = {
+  key: string;
+  type: "channel" | "role" | "roles" | "bool" | "text" | "longtext" | "number" | "words" | "timezone";
+  label: string;
+  help: string;
+  value: FieldValue;
+  max: number | null;
+  min: number;
+  placeholder: string;
+};
+export type Section = { key: string; icon: string; name: string; blurb: string; fields: Field[]; action: string | null };
+export type ChannelChoice = { id: string; name: string; category: string | null; postable: boolean };
+export type RoleChoice = { id: string; name: string; colour: string | null; assignable: boolean };
+export type Settings = { sections: Section[]; channels: ChannelChoice[]; roles: RoleChoice[] };
 export type ServerDetail = {
   server: { id: string; name: string; members: number; icon: string | null; prefix: string };
   admin: boolean;
@@ -19,22 +42,41 @@ export type ServerDetail = {
 };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+    public field?: string,
+  ) {
     super(message);
   }
 }
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`/api${path}`, { credentials: "same-origin", headers: { Accept: "application/json" } });
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    ...init,
+    headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(init.method && init.method !== "GET" ? { "X-Syke-Request": "1" } : {}) },
+  });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error || "SYKE didn't answer. Try again in a moment.");
+  if (!res.ok) throw new ApiError(res.status, data.error || "SYKE didn't answer. Try again in a moment.", data.field);
   return data as T;
 }
+
+const get = <T,>(path: string) => call<T>(path);
 
 export const api = {
   me: () => get<Me>("/me"),
   servers: () => get<ServerList>("/servers"),
   server: (id: string) => get<ServerDetail>(`/servers/${encodeURIComponent(id)}`),
+  settings: (id: string) => get<Settings>(`/servers/${encodeURIComponent(id)}/settings`),
+  save: (id: string, section: string, changes: Record<string, FieldValue>) =>
+    call<{ section: Section; changed: number }>(`/servers/${encodeURIComponent(id)}/settings/${section}`, {
+      method: "PATCH",
+      body: JSON.stringify(changes),
+    }),
+  action: (id: string, name: string) =>
+    call<{ ok: boolean }>(`/servers/${encodeURIComponent(id)}/actions/${name}`, { method: "POST" }),
   logout: () =>
     fetch("/api/auth/logout", { method: "POST", credentials: "same-origin", headers: { "X-Syke-Request": "1" } }),
   loginUrl: "/api/auth/login",

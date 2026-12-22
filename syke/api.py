@@ -11,6 +11,8 @@ no Discord token is stored. Anything an admin can change is re-checked against D
     GET  /api/v1/auth/login      → Discord          GET /api/v1/auth/callback → sets the session, back to /servers
     POST /api/v1/auth/logout                        GET /api/v1/me
     GET  /api/v1/servers                            GET /api/v1/servers/{id}
+    GET  /api/v1/servers/{id}/settings              PATCH /api/v1/servers/{id}/settings/{section}   (admins)
+    POST /api/v1/servers/{id}/actions/{name}        post a panel again (admins)
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ import discord
 import httpx
 from aiohttp import web
 
+from . import api_settings as settings_api
 from . import web_auth as auth
 
 log = logging.getLogger("syke.api")
@@ -141,6 +144,9 @@ class PublicAPI:
         g(f"{PREFIX}/me", self.me)
         g(f"{PREFIX}/servers", self.servers)
         g(f"{PREFIX}/servers/{{gid}}", self.server)
+        g(f"{PREFIX}/servers/{{gid}}/settings", self.settings_get)
+        app.router.add_patch(f"{PREFIX}/servers/{{gid}}/settings/{{section}}", self.settings_save)
+        p(f"{PREFIX}/servers/{{gid}}/actions/{{name}}", self.action)
         g(f"{PREFIX}/health", self.health)
 
     # helpers
@@ -173,6 +179,15 @@ class PublicAPI:
     def snapshot(self, user_id: int) -> list[dict]:
         return list(self.bot.storage.get_config(0, f"dashuser:{user_id}").get("guilds") or [])
 
+    async def member(self, guild, user_id: int):
+        member = guild.get_member(user_id)
+        if member is None:
+            try:
+                member = await guild.fetch_member(user_id)
+            except discord.HTTPException:
+                member = None
+        return member
+
     async def is_admin(self, guild, user_id: int) -> bool:
         """Checked against Discord through the bot (cached a minute), never trusted from the browser."""
         if user_id in self.settings.owner_ids or guild.owner_id == user_id:
@@ -181,12 +196,7 @@ class PublicAPI:
         cached = self.perms.get(key)
         if cached and now - cached[0] < 60:
             return cached[1]
-        member = guild.get_member(user_id)
-        if member is None:
-            try:
-                member = await guild.fetch_member(user_id)
-            except discord.HTTPException:
-                member = None
+        member = await self.member(guild, user_id)
         perms = getattr(member, "guild_permissions", None)
         ok = bool(perms and (perms.administrator or perms.manage_guild))
         self.perms[key] = (now, ok)
@@ -312,9 +322,101 @@ class PublicAPI:
             return self.json({"error": "SYKE isn't in that server, or you aren't."}, 404)
         admin = await self.is_admin(guild, user["u"])
         found = systems(self.bot.storage, guild)
+        for system in found:
+            if admin and system["key"] in settings_api.SYSTEM_SECTION:
+                system["section"] = settings_api.SYSTEM_SECTION[system["key"]]
         if not admin:                                      # members see what the server offers, not the setup
             found = [{k: s[k] for k in ("key", "icon", "name", "on", "group")} for s in found if s["on"]]
         prefix = self.bot.prefix_for(gid) if hasattr(self.bot, "prefix_for") else "!"
         return self.json({"server": {"id": str(gid), "name": guild.name, "members": guild.member_count,
                                      "icon": icon_url(gid, getattr(guild.icon, "key", None)), "prefix": prefix},
                           "admin": admin, "systems": found})
+
+    # admin settings
+
+    async def admin_guild(self, request: web.Request, *, changing: bool = False):
+        """(guild, user id) for an admin of the server in the URL, or a JSON error response to return."""
+        if self.limited(request):
+            return self.json({"error": "Slow down."}, 429)
+        user = self.user(request)
+        if user is None:
+            return self.json({"error": "Log in first."}, 401)
+        if changing and not self.same_site(request):
+            return self.json({"error": "Bad request."}, 400)
+        try:
+            gid = int(request.match_info["gid"])
+        except (KeyError, ValueError):
+            return self.json({"error": "Not found."}, 404)
+        guild = self.bot.get_guild(gid)
+        if guild is None:
+            return self.json({"error": "SYKE isn't in that server."}, 404)
+        if not await self.is_admin(guild, user["u"]):
+            return self.json({"error": "Only people with Manage Server can change SYKE's settings."}, 403)
+        return guild, user["u"]
+
+    async def settings_get(self, request: web.Request) -> web.Response:
+        checked = await self.admin_guild(request)
+        if isinstance(checked, web.Response):
+            return checked
+        guild, _ = checked
+        storage = self.bot.storage
+        return self.json({"sections": [settings_api.section_json(storage, guild, s) for s in settings_api.SECTIONS],
+                          **settings_api.choices(guild)})
+
+    async def settings_save(self, request: web.Request) -> web.Response:
+        checked = await self.admin_guild(request, changing=True)
+        if isinstance(checked, web.Response):
+            return checked
+        guild, uid = checked
+        section = settings_api.BY_KEY.get(request.match_info.get("section", ""))
+        if section is None:
+            return self.json({"error": "Not found."}, 404)
+        try:
+            changes = await request.json()
+        except ValueError:
+            return self.json({"error": "Bad request."}, 400)
+        if not isinstance(changes, dict) or len(changes) > 20:
+            return self.json({"error": "Bad request."}, 400)
+        member = await self.member(guild, uid)
+        try:
+            lines = settings_api.save(self.bot.storage, guild, member, section, changes)
+        except settings_api.Invalid as problem:
+            return self.json({"error": str(problem), "field": problem.field}, 422)
+        if section.key == "general":
+            getattr(self.bot, "_prefixes", {}).pop(guild.id, None)    # the bot caches prefixes
+        await settings_api.audit(self.bot.storage, guild, uid, section, lines)
+        return self.json({"section": settings_api.section_json(self.bot.storage, guild, section),
+                          "changed": len(lines)})
+
+    async def action(self, request: web.Request) -> web.Response:
+        checked = await self.admin_guild(request, changing=True)
+        if isinstance(checked, web.Response):
+            return checked
+        guild, _ = checked
+        name = request.match_info.get("name", "")
+        get_cog = getattr(self.bot, "get_cog", lambda _: None)
+        prefix = self.bot.prefix_for(guild.id) if hasattr(self.bot, "prefix_for") else "!"
+        try:
+            if name == "tickets_panel":
+                cog = get_cog("Tickets")
+                done = cog is not None and await cog.repost_panel(guild) is not None
+                missing = "Pick a ticket channel first."
+            elif name == "confess_panel":
+                cog = get_cog("Confessions")
+                done = cog is not None and await cog.post_panel(guild) is not None
+                missing = "Pick a confessions channel first."
+            elif name == "verify_panel":
+                from .verify import VerifySettings, post_panel
+                current = VerifySettings.load(self.bot, guild.id)
+                where = guild.get_channel(current.channel_id or current.panel_channel_id or 0)
+                done = bool(current.role_id and where is not None)
+                if done:
+                    await post_panel(self.bot, guild, where, prefix)
+                missing = "Pick a verified role and a verify channel first."
+            else:
+                return self.json({"error": "Not found."}, 404)
+        except discord.HTTPException:
+            return self.json({"error": "Discord refused. Check SYKE can post in that channel."}, 502)
+        if not done:
+            return self.json({"error": missing}, 409)
+        return self.json({"ok": True})

@@ -62,15 +62,20 @@ export default function Server({ me }: { me: Me | null }) {
       {admin ? (
         <>
           <p className="lede">
-            {on} of {systems.length} SYKE systems are on here. Changing them from this page comes in the next update;
-            for now, run <code>{server.prefix}setupwizard</code> in the server.
+            {on} of {systems.length} SYKE systems are on here. Open one to change it. Every change shows up in your
+            staff log with your name on it.
           </p>
           <div className="board">
             {GROUPS.map((group) => {
               const items = systems.filter((s) => s.group === group);
-              return items.length ? <Group key={group} name={group} items={items} /> : null;
+              return items.length ? <Group key={group} name={group} items={items} serverId={server.id} /> : null;
             })}
           </div>
+          <p className="more">
+            Also: <Link to={`/servers/${server.id}/settings/general`}>prefix and timezone</Link>,{" "}
+            <Link to={`/servers/${server.id}/settings/joinleave`}>join and leave messages</Link>. For things this page
+            can't change yet, run <code>{server.prefix}setupwizard</code> in the server.
+          </p>
         </>
       ) : (
         <>
@@ -91,24 +96,38 @@ export default function Server({ me }: { me: Me | null }) {
   );
 }
 
-function Group({ name, items }: { name: string; items: System[] }) {
+function Group({ name, items, serverId }: { name: string; items: System[]; serverId?: string }) {
   return (
     <section className="group" aria-label={name}>
       <h2 className="group-name">{name}</h2>
       <ul>
-        {items.map((s) => (
-          <li key={s.key} className={s.on ? "switch is-on" : "switch"}>
-            <span className={s.on ? "lamp on" : "lamp"} aria-hidden="true" />
-            <span className="switch-icon" aria-hidden="true">
-              {s.icon}
-            </span>
-            <span className="switch-main">
-              <span className="switch-name">{s.name}</span>
-              {s.detail ? <span className="switch-detail">{s.detail}</span> : null}
-            </span>
-            <span className="state">{s.on ? "On" : "Off"}</span>
-          </li>
-        ))}
+        {items.map((s) => {
+          const inside = (
+            <>
+              <span className={s.on ? "lamp on" : "lamp"} aria-hidden="true" />
+              <span className="switch-icon" aria-hidden="true">
+                {s.icon}
+              </span>
+              <span className="switch-main">
+                <span className="switch-name">{s.name}</span>
+                {s.detail ? <span className="switch-detail">{s.detail}</span> : null}
+              </span>
+              <span className="state">{s.on ? "On" : "Off"}</span>
+              {serverId && s.section ? <span className="chev" aria-hidden="true">›</span> : null}
+            </>
+          );
+          return (
+            <li key={s.key} className={s.on ? "is-on" : undefined}>
+              {serverId && s.section ? (
+                <Link className="switch" to={`/servers/${serverId}/settings/${s.section}`}>
+                  {inside}
+                </Link>
+              ) : (
+                <div className="switch">{inside}</div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
