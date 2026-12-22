@@ -200,6 +200,25 @@ class Chan:
     async def send(self, **kwargs):
         self.sent.append(kwargs)
 
+        async def add_reaction(emoji):
+            pass
+
+        async def edit(**kw):
+            pass
+
+        async def delete():
+            pass
+        return NS(id=9000 + len(self.sent), jump_url=f"https://discord.com/channels/1/{self.id}/{len(self.sent)}",
+                  add_reaction=add_reaction, edit=edit, delete=delete)
+
+    def get_partial_message(self, ident):
+        async def edit(**kw):
+            self.sent.append({"edited": ident, **kw})
+
+        async def delete():
+            self.sent.append({"deleted": ident})
+        return NS(id=ident, edit=edit, delete=delete)
+
 
 def admin_setup():
     a, bot, guild = make_api()
@@ -394,3 +413,24 @@ async def test_leaderboards_only_when_public_and_without_opted_out_members():
     counting = next(b for b in data["boards"] if b["title"] == "Top counters")
     assert [(r["rank"], r["name"], r["value"]) for r in counting["rows"]] == [(1, "Bo", 90), (2, "Ada", 40)]
     assert "id" not in counting["rows"][0]                                                # no user IDs exposed
+
+
+async def test_new_field_types_validate():
+    a, bot, guild, general, logs, closed = admin_setup()
+    voice = NS(id=301, name="Lounge", type=discord.ChannelType.voice, position=1, category=None)
+    guild.channels.append(voice)
+    ok = await patch(a, "voicemaster", {"hub": "301"})
+    assert ok.status == 200 and bot.storage.get_config(GID, "voicemaster")["hub"] == 301
+    assert (await patch(a, "voicemaster", {"hub": "201"})).status == 422            # a text channel isn't voice
+    assert (await patch(a, "channels", {"mediaonly": ["201"]})).status == 200
+    assert bot.storage.get_config(GID, "mediaonly")["channels"] == {"201": {"links": False, "warn": True}}
+    assert (await patch(a, "welcome", {"colour": "#ff8800", "image": "https://x.y/a.gif"})).status == 200
+    assert bot.storage.get_config(GID, "welcome")["colour"] == 0xFF8800
+    assert (await patch(a, "welcome", {"image": "javascript:alert(1)"})).status == 422
+    assert (await patch(a, "automod", {"filter_action": "explode"})).status == 422
+    assert (await patch(a, "starboard", {"emoji": "not an emoji"})).status == 422
+    assert (await patch(a, "starboard", {"emoji": "🔥", "threshold": 5})).status == 200
+    data = body(await a.settings_get(request(f"/api/v1/servers/{GID}/settings", cookies=session(a),
+                                             match={"gid": str(GID)})))
+    welcome = next(s for s in data["sections"] if s["key"] == "welcome")
+    assert next(f for f in welcome["fields"] if f["key"] == "colour")["value"] == "#ff8800"

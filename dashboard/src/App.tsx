@@ -7,6 +7,10 @@ import Server from "./pages/Server";
 import SettingsPage from "./pages/SettingsPage";
 import MyPage from "./pages/MyPage";
 import Leaderboards from "./pages/Leaderboards";
+import ColoursPage from "./pages/ColoursPage";
+import RoleMenusPage from "./pages/RoleMenusPage";
+import EmbedsPage from "./pages/EmbedsPage";
+import TicketsPage from "./pages/TicketsPage";
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -63,6 +67,10 @@ export default function App() {
           <Route path="/servers/:id/settings/:section" element={<SettingsPage me={me} />} />
           <Route path="/servers/:id/me" element={<MyPage me={me} />} />
           <Route path="/leaderboards/:id" element={<Leaderboards />} />
+          <Route path="/servers/:id/colours" element={<ColoursPage me={me} />} />
+          <Route path="/servers/:id/rolemenus" element={<RoleMenusPage me={me} />} />
+          <Route path="/servers/:id/embeds" element={<EmbedsPage me={me} />} />
+          <Route path="/servers/:id/tickets" element={<TicketsPage me={me} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

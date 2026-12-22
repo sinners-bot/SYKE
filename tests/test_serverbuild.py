@@ -41,6 +41,9 @@ class Role:
     def is_default(self):
         return self.id == GID
 
+    async def delete(self, reason=None):
+        self.guild.roles = [r for r in self.guild.roles if r is not self]
+
     async def edit(self, permissions=None, name=None, reason=None):
         self.permissions = permissions if permissions is not None else self.permissions
         self.name = name or self.name

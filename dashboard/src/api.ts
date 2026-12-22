@@ -23,13 +23,16 @@ export type System = {
 export type FieldValue = string | number | boolean | string[] | null;
 export type Field = {
   key: string;
-  type: "channel" | "role" | "roles" | "bool" | "text" | "longtext" | "number" | "words" | "timezone";
+  type:
+    | "channel" | "channels" | "voice" | "category" | "role" | "roles" | "bool" | "text" | "longtext" | "number"
+    | "words" | "timezone" | "colour" | "select" | "url" | "emoji";
   label: string;
   help: string;
   value: FieldValue;
   max: number | null;
   min: number;
   placeholder: string;
+  options: { value: string; label: string }[] | null;
 };
 export type Section = { key: string; icon: string; name: string; blurb: string; fields: Field[]; action: string | null };
 export type ChannelChoice = { id: string; name: string; category: string | null; postable: boolean };
@@ -46,7 +49,38 @@ export type MyPage = {
 };
 export type Board = { title: string; unit: string; rows: { rank: number; name: string; avatar: string; value: number }[] };
 export type Boards = { server: { id: string; name: string; members: number; icon: string | null }; boards: Board[] };
-export type Settings = { sections: Section[]; channels: ChannelChoice[]; roles: RoleChoice[] };
+export type PlaceChoice = { id: string; name: string; category?: string | null };
+export type Settings = {
+  sections: Section[];
+  channels: ChannelChoice[];
+  roles: RoleChoice[];
+  voices: PlaceChoice[];
+  categories: PlaceChoice[];
+};
+export type Palette = { palette: Colour[]; channel: string | null; gradients: boolean; max: number };
+export type MenuItem = { role: string; emoji: string; label: string };
+export type RoleMenu = {
+  number: number;
+  channel: string;
+  title: string;
+  text: string;
+  style: "buttons" | "dropdown" | "reactions";
+  exclusive: boolean;
+  items: MenuItem[];
+  posted: boolean;
+};
+export type Menus = { menus: RoleMenu[]; maxMenus: number; maxItems: number; warning?: string };
+export type EmbedField = { name: string; value: string; inline: boolean };
+export type EmbedSpec = {
+  title?: string; description?: string; colour?: string; url?: string; author?: string; footer?: string;
+  image?: string; thumbnail?: string; fields?: EmbedField[]; timestamp?: boolean;
+};
+export type EmbedDraft = { content?: string; embed: EmbedSpec; buttons: { label: string; url: string }[] };
+export type Ticket = {
+  thread: string; number: number; kind: string; topic: string; at: number; member: string; claimed: string | null;
+  url: string;
+};
+export type Tickets = { open: Ticket[]; channel: string | null; counter: number; said?: string };
 export type ServerDetail = {
   server: { id: string; name: string; members: number; icon: string | null; prefix: string; public: boolean };
   admin: boolean;
@@ -93,6 +127,35 @@ export const api = {
     call<MyPage>(`/servers/${encodeURIComponent(id)}/me/colour`, { method: "POST", body: JSON.stringify(choice) }),
   myBirthday: (id: string, value: { month: number; day: number } | { clear: true }) =>
     call<MyPage>(`/servers/${encodeURIComponent(id)}/me/birthday`, { method: "PUT", body: JSON.stringify(value) }),
+  palette: (id: string) => get<Palette>(`/servers/${id}/colours`),
+  addColour: (id: string, body: { colour?: string; colour2?: string; holographic?: boolean; name: string }) =>
+    call<Palette>(`/servers/${id}/colours`, { method: "POST", body: JSON.stringify(body) }),
+  deleteColour: (id: string, role: string) => call<Palette>(`/servers/${id}/colours/${role}`, { method: "DELETE" }),
+  defaultColours: (id: string) => call<Palette>(`/servers/${id}/colours/defaults`, { method: "POST" }),
+  postColours: (id: string, channel: string) =>
+    call<Palette>(`/servers/${id}/colours/panel`, { method: "POST", body: JSON.stringify({ channel }) }),
+  menus: (id: string) => get<Menus>(`/servers/${id}/rolemenus`),
+  createMenu: (id: string, body: Partial<RoleMenu> & { channel: string }) =>
+    call<Menus>(`/servers/${id}/rolemenus`, { method: "POST", body: JSON.stringify(body) }),
+  saveMenu: (id: string, n: number, body: Partial<RoleMenu>) =>
+    call<Menus>(`/servers/${id}/rolemenus/${n}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteMenu: (id: string, n: number) => call<Menus>(`/servers/${id}/rolemenus/${n}`, { method: "DELETE" }),
+  sendEmbed: (id: string, body: EmbedDraft & { channel?: string; link?: string }) =>
+    call<{ ok: boolean; url: string; edited: boolean }>(`/servers/${id}/embeds/send`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  loadEmbed: (id: string, link: string) =>
+    get<EmbedDraft>(`/servers/${id}/embeds/message?link=${encodeURIComponent(link)}`),
+  savedEmbeds: (id: string) => get<{ saved: { name: string; data: EmbedDraft }[] }>(`/servers/${id}/embeds/saved`),
+  saveEmbeds: (id: string, saved: { name: string; data: EmbedDraft }[]) =>
+    call<{ saved: { name: string; data: EmbedDraft }[] }>(`/servers/${id}/embeds/saved`, {
+      method: "PUT",
+      body: JSON.stringify({ saved }),
+    }),
+  tickets: (id: string) => get<Tickets>(`/servers/${id}/tickets`),
+  closeTicket: (id: string, thread: string, reason: string) =>
+    call<Tickets>(`/servers/${id}/tickets/${thread}/close`, { method: "POST", body: JSON.stringify({ reason }) }),
   action: (id: string, name: string) =>
     call<{ ok: boolean }>(`/servers/${encodeURIComponent(id)}/actions/${name}`, { method: "POST" }),
   logout: () =>

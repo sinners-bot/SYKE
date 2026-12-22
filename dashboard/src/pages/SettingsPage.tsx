@@ -12,21 +12,21 @@ import {
   type Settings,
 } from "../api";
 import { Loading } from "./Servers";
+import { AdminNav } from "./AdminNav";
 
 const ACTION_LABELS: Record<string, string> = {
   tickets_panel: "Post the ticket panel again",
   confess_panel: "Post the confessions panel again",
   verify_panel: "Post the Verify button again",
+  voicemaster_setup: "Create a Join to Create channel",
 };
 
-// One fetch per server, reused while moving between sections.
-const cache = new Map<string, Settings>();
+// One fetch per server, reused while moving between sections and the other admin pages.
+export const cache = new Map<string, Settings>();
 
-export default function SettingsPage({ me }: { me: Me | null }) {
-  const { id = "", section = "general" } = useParams();
+export function useSettings(id: string, me: Me | null) {
   const [settings, setSettings] = useState<Settings | null>(cache.get(id) ?? null);
   const [error, setError] = useState<ApiError | null>(null);
-
   useEffect(() => {
     if (!me?.user || cache.has(id)) return;
     api
@@ -37,6 +37,12 @@ export default function SettingsPage({ me }: { me: Me | null }) {
       })
       .catch(setError);
   }, [id, me]);
+  return { settings, setSettings, error };
+}
+
+export default function SettingsPage({ me }: { me: Me | null }) {
+  const { id = "", section = "general" } = useParams();
+  const { settings, setSettings, error } = useSettings(id, me);
 
   if (me && !me.user) {
     return (
@@ -86,6 +92,7 @@ export default function SettingsPage({ me }: { me: Me | null }) {
       <Link className="back" to={`/servers/${id}`}>
         Back to the server
       </Link>
+      <AdminNav id={id} current="settings" />
       <nav className="tabs" aria-label="Settings">
         {settings.sections.map((s) => (
           <Link key={s.key} to={`/servers/${id}/settings/${s.key}`} aria-current={s.key === section ? "page" : undefined}>
@@ -162,6 +169,7 @@ function Form({
           error={status?.kind === "err" && status.field === f.key ? status.text : undefined}
           channels={settings.channels}
           roles={settings.roles}
+          settings={settings}
           onChange={(v) => setValues((old) => ({ ...old, [f.key]: v }))}
         />
       ))}
@@ -190,6 +198,7 @@ function Control({
   error,
   channels,
   roles,
+  settings,
   onChange,
 }: {
   field: Field;
@@ -197,6 +206,7 @@ function Control({
   error?: string;
   channels: ChannelChoice[];
   roles: RoleChoice[];
+  settings: Settings;
   onChange: (v: FieldValue) => void;
 }) {
   const id = `f-${field.key}`;
@@ -251,6 +261,64 @@ function Control({
           </optgroup>
         ))}
       </select>
+    );
+  } else if (field.type === "channels") {
+    const picked = new Set((value as string[]) ?? []);
+    input = (
+      <div className="checks" id={id}>
+        {channels.map((c) => (
+          <label key={c.id} className="check">
+            <input
+              type="checkbox"
+              checked={picked.has(c.id)}
+              onChange={(e) => {
+                const next = new Set(picked);
+                if (e.target.checked) next.add(c.id);
+                else next.delete(c.id);
+                onChange([...next]);
+              }}
+            />
+            <span>#{c.name}</span>
+            {c.category && <span className="help inline">{c.category}</span>}
+          </label>
+        ))}
+      </div>
+    );
+  } else if (field.type === "voice" || field.type === "category") {
+    const list = field.type === "voice" ? settings.voices : settings.categories;
+    input = (
+      <select id={id} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">None</option>
+        {list.map((c) => (
+          <option key={c.id} value={c.id}>
+            {field.type === "voice" ? "🔊 " : ""}
+            {c.name}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (field.type === "select") {
+    input = (
+      <select id={id} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)}>
+        {(field.options ?? []).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (field.type === "colour") {
+    const hex = (value as string) || "";
+    input = (
+      <div className="colour-row">
+        <input
+          type="color"
+          aria-label={`${field.label} picker`}
+          value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : "#8b5cf6"}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <input id={id} type="text" value={hex} placeholder="#8b5cf6" onChange={(e) => onChange(e.target.value || null)} />
+      </div>
     );
   } else if (field.type === "role") {
     input = (
@@ -317,7 +385,7 @@ function Control({
     input = (
       <input
         id={id}
-        type="text"
+        type={field.type === "url" ? "url" : "text"}
         maxLength={field.max ?? undefined}
         placeholder={field.placeholder}
         value={(value as string) ?? ""}

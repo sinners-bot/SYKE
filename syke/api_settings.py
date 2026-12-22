@@ -10,6 +10,7 @@ server's log channel with who changed what.
 from __future__ import annotations
 
 import contextlib
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
@@ -31,7 +32,8 @@ class Invalid(ValueError):
 @dataclass
 class Field:
     key: str
-    type: str                     # channel, role, roles, bool, text, longtext, number, words, timezone
+    type: str      # channel, channels, voice, category, role, roles, bool, text, longtext, number, words,
+                   # timezone, colour, select, url
     label: str
     get: Callable[[Any, Any], Any]
     set: Callable[[Any, Any, Any], None]
@@ -39,6 +41,7 @@ class Field:
     max: int = 0                  # text length, or number maximum
     min: int = 0
     placeholder: str = ""
+    options: tuple[tuple[str, str], ...] = ()     # (value, label) for select
 
 
 @dataclass
@@ -99,8 +102,26 @@ def _kind_extra(name: str, slot: str, many: bool = False):
     return get, put
 
 
+def _channel_map(key: str, default: dict):
+    """A config of {channel id: settings} (media-only, auto-thread) shown as a list of channels."""
+    def get(st, g):
+        return [int(c) for c in (st.get_config(g.id, key).get("channels") or {})]
+
+    def put(st, g, value):
+        old = st.get_config(g.id, key).get("channels") or {}
+        st.update_config(g.id, key, channels={str(c): old.get(str(c)) or dict(default) for c in value or []})
+    return get, put
+
+
+def _hex_get(key: str, name: str):
+    def get(st, g):
+        value = st.get_config(g.id, key).get(name)
+        return f"#{value:06x}" if isinstance(value, int) else None
+    return get
+
+
 def _verify(slot: str):
-    index = {"role_id": 0, "remove_role_id": 1, "channel_id": 2}[slot]
+    index = {"role_id": 0, "remove_role_id": 1, "channel_id": 2, "text": 3}[slot]
     return (lambda st, g: st.verification(g.id)[index],
             lambda st, g, v: st.update_verification(g.id, **{slot: v}))
 
@@ -113,6 +134,8 @@ SECTIONS: list[Section] = [
         Field("timezone", "timezone", "Timezone", lambda st, g: st.timezone(g.id) or "",
               lambda st, g, v: st.set_timezone(g.id, v or "UTC"), "Used for birthdays, awards and reminders.",
               placeholder="Europe/Vienna"),
+        Field("economy", "bool", "The Strip (economy and casino)", cfg_get("economy", "open", True),
+              cfg_set("economy", "open"), "Daily cash, jobs, the shop and the casino."),
         Field("leaderboards", "bool", "Public leaderboards", cfg_get("dashboard", "public", False),
               cfg_set("dashboard", "public"), "A page anyone with the link can open: the richest members, top "
               "counters, word chainers and badge collectors. Members who opted out of SYKE are left off."),
@@ -125,6 +148,17 @@ SECTIONS: list[Section] = [
         Field("text", "longtext", "Message", cfg_get("welcome", "text", ""), cfg_set("welcome", "text"),
               "{mention}, {name}, {server}, {count} and {roast} are filled in.", max=2000),
         Field("ping", "bool", "Ping the new member", cfg_get("welcome", "ping", True), cfg_set("welcome", "ping")),
+        Field("thumbnail", "bool", "Show their avatar", cfg_get("welcome", "thumbnail", True),
+              cfg_set("welcome", "thumbnail")),
+        Field("colour", "colour", "Card colour", _hex_get("welcome", "colour"), cfg_set("welcome", "colour")),
+        Field("image", "url", "Big picture", cfg_get("welcome", "image", ""), cfg_set("welcome", "image"),
+              "A link to an image or GIF shown under the card.", max=500, placeholder="https://"),
+        Field("footer", "text", "Footer", cfg_get("welcome", "footer", ""), cfg_set("welcome", "footer"),
+              max=200),
+        Field("roles_channel", "channel", "Roles channel", cfg_get("welcome", "roles_channel"),
+              cfg_set("welcome", "roles_channel"), "Mentioned in the card so new people find their roles."),
+        Field("colors_channel", "channel", "Colours channel", cfg_get("welcome", "colors_channel"),
+              cfg_set("welcome", "colors_channel")),
     ], systems=("welcome",)),
     Section("verify", "✅", "Verification", "The Verify button: which role it gives and where it lives.", [
         Field("role_id", "role", "Verified role", *_verify("role_id"), help="Leave empty to switch the button off."),
@@ -132,12 +166,61 @@ SECTIONS: list[Section] = [
               help="Optional, like an Unverified role."),
         Field("channel_id", "channel", "Verify channel", *_verify("channel_id"),
               help="Where the button is. Empty means any channel."),
+        Field("text", "longtext", "Panel text", *_verify("text"), help="What the Verify panel says.", max=1500),
     ], systems=("verify",), action="verify_panel"),
     Section("joinleave", "🚪", "Joins and leaves", "Announcements when people join or leave.", [
         Field("join_channel", "channel", "Joins", cfg_get("memberlog", "join_channel"),
               cfg_set("memberlog", "join_channel")),
         Field("leave_channel", "channel", "Leaves", cfg_get("memberlog", "leave_channel"),
               cfg_set("memberlog", "leave_channel")),
+        Field("join_text", "longtext", "Join message", cfg_get("memberlog", "join_text", ""),
+              cfg_set("memberlog", "join_text"), "Empty uses SYKE's card. {mention}, {name}, {server}, {count} work.",
+              max=1500),
+        Field("leave_text", "longtext", "Leave message", cfg_get("memberlog", "leave_text", ""),
+              cfg_set("memberlog", "leave_text"), max=1500),
+    ]),
+    Section("birthdays", "🎂", "Birthdays", "SYKE wishes members a happy birthday on the day.", [
+        Field("channel", "channel", "Birthday channel", cfg_get("birthdays", "channel"),
+              cfg_set("birthdays", "channel"), "Empty switches the wishes off."),
+        Field("role", "role", "Birthday role", cfg_get("birthdays", "role"), cfg_set("birthdays", "role"),
+              "Worn for 24 hours on their birthday."),
+    ]),
+    Section("boosts", "💎", "Boosts", "Thank people who boost the server.", [
+        Field("channel", "channel", "Thank-you channel", cfg_get("boosts", "channel"), cfg_set("boosts", "channel")),
+        Field("message", "longtext", "Message", cfg_get("boosts", "message", ""), cfg_set("boosts", "message"),
+              "Empty uses SYKE's card. {mention}, {name}, {server} work.", max=1500),
+    ]),
+    Section("starboard", "⭐", "Starboard", "Messages with enough stars get reposted in a hall of fame.", [
+        Field("channel", "channel", "Starboard channel", cfg_get("starboard", "channel"),
+              cfg_set("starboard", "channel"), "Empty switches the starboard off."),
+        Field("threshold", "number", "Stars needed", cfg_get("starboard", "threshold", 3),
+              cfg_set("starboard", "threshold"), min=1, max=100),
+        Field("emoji", "emoji", "Emoji", cfg_get("starboard", "emoji", "⭐"), cfg_set("starboard", "emoji"),
+              "The reaction that counts: an emoji, or a custom one like <:star:123>.", max=60, placeholder="⭐"),
+        Field("self", "bool", "Count people starring their own message", cfg_get("starboard", "self", False),
+              cfg_set("starboard", "self")),
+        Field("bots", "bool", "Allow bots' messages", cfg_get("starboard", "bots", False),
+              cfg_set("starboard", "bots")),
+    ]),
+    Section("channels", "📸", "Media and threads", "Picture-only channels, and channels where every post gets a "
+            "thread.", [
+        Field("mediaonly", "channels", "Media-only channels", *_channel_map("mediaonly", {"links": False, "warn": True}),
+              help="Text gets removed; pictures, videos and files stay."),
+        Field("autothread", "channels", "Auto-thread channels", *_channel_map("autothread", {"archive": 1440}),
+              help="Every post gets its own thread for comments."),
+    ], systems=("mediaonly",)),
+    Section("voicemaster", "🔊", "VoiceMaster", "Join to Create: everyone who joins the hub gets their own voice "
+            "channel.", [
+        Field("hub", "voice", "Join to Create channel", cfg_get("voicemaster", "hub"), cfg_set("voicemaster", "hub"),
+              "Empty switches VoiceMaster off."),
+        Field("category", "category", "Category for new channels", cfg_get("voicemaster", "category"),
+              cfg_set("voicemaster", "category")),
+    ], systems=("voicemaster",), action="voicemaster_setup"),
+    Section("bump", "📣", "Bump reminder", "Reminds people to bump the server on DISBOARD.", [
+        Field("enabled", "bool", "Bump reminders", cfg_get("bump", "enabled", False), cfg_set("bump", "enabled")),
+        Field("remind_channel", "channel", "Remind in", cfg_get("bump", "remind_channel"),
+              cfg_set("bump", "remind_channel"), "Where SYKE pings when it's time to bump."),
+        Field("role", "role", "Ping role", cfg_get("bump", "role"), cfg_set("bump", "role")),
     ]),
     Section("autorole", "🎭", "Auto-role", "Roles every new member gets.", [
         Field("humans", "roles", "Roles for new members", cfg_get("autorole", "humans", []),
@@ -184,6 +267,9 @@ SECTIONS: list[Section] = [
               "Nicknames, roles, avatars."),
         Field("modlog", "channel", "Moderation log", lambda st, g: st.modlog_channel(g.id),
               lambda st, g, v: st.set_modlog_channel(g.id, v), "Warns, timeouts, bans."),
+        Field("bots", "bool", "Log bots' messages too", cfg_get("logs", "bots", False), cfg_set("logs", "bots")),
+        Field("ignore", "channels", "Don't log these channels", cfg_get("logs", "ignore", []),
+              cfg_set("logs", "ignore")),
     ], systems=("logs",)),
     Section("automod", "🧹", "Automod", "What SYKE deletes on sight.", [
         Field("filter_on", "bool", "Blocked words", cfg_get("automod", "filter_on", False),
@@ -192,8 +278,17 @@ SECTIONS: list[Section] = [
               "One per line. Catches spaced-out and look-alike spellings too."),
         Field("antispam", "bool", "Anti-spam", cfg_get("automod", "antispam", False), cfg_set("automod", "antispam"),
               "Floods, repeats and mass mentions."),
+        Field("filter_action", "select", "When someone uses a blocked word", cfg_get("automod", "filter_action",
+              "delete"), cfg_set("automod", "filter_action"),
+              options=(("delete", "Delete it"), ("warn", "Delete and warn"), ("timeout", "Delete and time out"))),
         Field("antiinvite", "bool", "Block invite links", cfg_get("automod", "antiinvite", False),
               cfg_set("automod", "antiinvite")),
+        Field("antilink", "bool", "Block other links", cfg_get("automod", "antilink", False),
+              cfg_set("automod", "antilink")),
+        Field("allow_domains", "words", "Links that are fine", cfg_get("automod", "allow_domains", []),
+              cfg_set("automod", "allow_domains"), "One site per line, like youtube.com."),
+        Field("mention_limit", "number", "Most mentions in one message", cfg_get("automod", "mention_limit", 6),
+              cfg_set("automod", "mention_limit"), "Anti-spam deletes messages with more.", min=2, max=50),
     ], systems=("automod",)),
     Section("protection", "🛡️", "Protection", "Stops nukes and raids.", [
         Field("antinuke", "bool", "Anti-nuke", cfg_get("security", "antinuke", False), cfg_set("security", "antinuke"),
@@ -221,10 +316,13 @@ def section_json(storage, guild, section: Section) -> dict:
         value = f.get(storage, guild)
         if f.type in ("channel", "role"):
             value = _id(value)
-        elif f.type == "roles":
+        elif f.type in ("voice", "category"):
+            value = _id(value)
+        elif f.type in ("roles", "channels"):
             value = [str(v) for v in value or []]
         fields.append({"key": f.key, "type": f.type, "label": f.label, "help": f.help, "value": value,
-                       "max": f.max or None, "min": f.min, "placeholder": f.placeholder})
+                       "max": f.max or None, "min": f.min, "placeholder": f.placeholder,
+                       "options": [{"value": v, "label": label} for v, label in f.options] or None})
     return {"key": section.key, "icon": section.icon, "name": section.name, "blurb": section.blurb,
             "fields": fields, "action": section.action or None}
 
@@ -250,7 +348,10 @@ def choices(guild) -> dict:
         value = getattr(getattr(role, "colour", None), "value", 0) or 0
         roles.append({"id": str(role.id), "name": role.name, "colour": f"#{value:06x}" if value else None,
                       "assignable": not outranks(role.position, role.id, top, top_id)})
-    return {"channels": channels, "roles": roles}
+    voices = [{"id": str(c.id), "name": c.name, "category": getattr(getattr(c, "category", None), "name", None)}
+              for c in getattr(guild, "voice_channels", []) or []]
+    categories = [{"id": str(c.id), "name": c.name} for c in getattr(guild, "categories", []) or []]
+    return {"channels": channels, "roles": roles, "voices": voices, "categories": categories}
 
 
 # --- checking and saving -----------------------------------------------------------------------------------------------
@@ -299,6 +400,50 @@ def clean(guild, member, f: Field, raw):
         except (ZoneInfoNotFoundError, ValueError):
             raise Invalid(f.key, "That isn't a timezone SYKE knows, like Europe/Vienna or America/New_York.") from None
         return name
+    if f.type == "emoji":
+        from .rolemenus import parse_emoji
+        value, error = parse_emoji(str(raw or ""))
+        if error or value is None:
+            raise Invalid(f.key, "Use one emoji.")
+        return value
+    if f.type == "select":
+        if raw not in {v for v, _ in f.options}:
+            raise Invalid(f.key, "Pick one of the options.")
+        return raw
+    if f.type == "colour":
+        text = str(raw or "").strip().lstrip("#")
+        if not text:
+            return None
+        if not re.fullmatch(r"[0-9a-fA-F]{6}", text):
+            raise Invalid(f.key, "Use a hex colour like #8b5cf6.")
+        return int(text, 16)
+    if f.type == "url":
+        text = str(raw or "").strip()
+        if not text:
+            return None
+        if not re.fullmatch(r"https?://\S+", text) or len(text) > (f.max or 500):
+            raise Invalid(f.key, "Use a full link starting with https://.")
+        return text
+    if f.type in ("voice", "category"):
+        if not raw:
+            return None
+        channel = guild.get_channel(int(raw)) if str(raw).isdigit() else None
+        want = discord.ChannelType.voice if f.type == "voice" else discord.ChannelType.category
+        if channel is None or channel.type != want:
+            raise Invalid(f.key, "Pick a voice channel from this server." if f.type == "voice"
+                          else "Pick a category from this server.")
+        return channel.id
+    if f.type == "channels":
+        if not isinstance(raw, list):
+            raise Invalid(f.key, "Pick some channels.")
+        out = []
+        for value in raw[:25]:
+            channel = guild.get_channel(int(value)) if str(value).isdigit() else None
+            if channel is None or channel.type not in TEXT_KINDS:
+                raise Invalid(f.key, "Pick text channels from this server.")
+            if channel.id not in out:
+                out.append(channel.id)
+        return out
     if f.type == "channel":
         if not raw:
             return None
@@ -344,6 +489,10 @@ def shown(guild, f: Field, value) -> str:
         return f"<@&{value}>"
     if f.type == "roles":
         return ", ".join(f"<@&{v}>" for v in value)
+    if f.type in ("channels", "voice", "category"):
+        return ", ".join(f"<#{v}>" for v in (value if isinstance(value, list) else [value]))
+    if f.type == "colour" and isinstance(value, int):
+        return f"#{value:06x}"
     if f.type == "words":
         return f"{len(value)} word(s)"
     text = str(value)
@@ -361,8 +510,10 @@ def save(storage, guild, member, section: Section, changes: dict) -> list[str]:
     for key, value in cleaned.items():
         f = fields[key]
         before = f.get(storage, guild)
-        if f.type in ("channel", "role") and before:
+        if f.type in ("channel", "role", "voice", "category") and before:
             before = int(before)
+        if f.type == "colour" and isinstance(before, str):
+            before = int(before.lstrip("#"), 16)
         if before == value or (before in (None, "", []) and value in (None, "", [])):
             continue
         f.set(storage, guild, value)

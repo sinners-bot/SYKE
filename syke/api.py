@@ -157,6 +157,8 @@ class PublicAPI:
         p(f"{PREFIX}/servers/{{gid}}/me/colour", self.my_colour)
         app.router.add_put(f"{PREFIX}/servers/{{gid}}/me/birthday", self.my_birthday)
         g(f"{PREFIX}/public/{{gid}}", self.public_boards)
+        from .api_manage import add_routes as manage_routes
+        manage_routes(self, app)
         g(f"{PREFIX}/health", self.health)
 
     # helpers
@@ -417,6 +419,15 @@ class PublicAPI:
                 cog = get_cog("Confessions")
                 done = cog is not None and await cog.post_panel(guild) is not None
                 missing = "Pick a confessions channel first."
+            elif name == "voicemaster_setup":
+                config = self.bot.storage.get_config(guild.id, "voicemaster")
+                done = guild.get_channel(config.get("hub") or 0) is not None
+                if not done:
+                    category = await guild.create_category("🔊 Voice Channels", reason="VoiceMaster from the dashboard")
+                    hub = await category.create_voice_channel("➕ Join to Create", reason="VoiceMaster from the dashboard")
+                    self.bot.storage.update_config(guild.id, "voicemaster", hub=hub.id, category=category.id)
+                    done = True
+                missing = ""
             elif name == "verify_panel":
                 from .verify import VerifySettings, post_panel
                 current = VerifySettings.load(self.bot, guild.id)

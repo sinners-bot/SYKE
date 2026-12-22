@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError, type Me, type ServerDetail, type System } from "../api";
 import { Icon, Loading } from "./Servers";
+import { AdminNav } from "./AdminNav";
 
 const GROUPS = ["Members", "Community", "Fun", "Safety"];
+const PAGE: Record<string, string> = { colors: "colours", rolemenus: "rolemenus" };
 
 export default function Server({ me }: { me: Me | null }) {
   const { id = "" } = useParams();
@@ -75,6 +77,7 @@ export default function Server({ me }: { me: Me | null }) {
 
       {admin ? (
         <>
+          <AdminNav id={server.id} current="" />
           <p className="lede">
             {on} of {systems.length} SYKE systems are on here. Open one to change it. Every change shows up in your
             staff log with your name on it.
@@ -86,9 +89,8 @@ export default function Server({ me }: { me: Me | null }) {
             })}
           </div>
           <p className="more">
-            Also: <Link to={`/servers/${server.id}/settings/general`}>prefix, timezone and public leaderboards</Link>,{" "}
-            <Link to={`/servers/${server.id}/settings/joinleave`}>join and leave messages</Link>. For things this page
-            can't change yet, run <code>{server.prefix}setupwizard</code> in the server.
+            Also in <Link to={`/servers/${server.id}/settings/general`}>Settings</Link>: prefix and timezone, the
+            economy, public leaderboards, join and leave messages, birthdays, boosts, the starboard and bump reminders.
           </p>
         </>
       ) : (
@@ -127,13 +129,13 @@ function Group({ name, items, serverId }: { name: string; items: System[]; serve
                 {s.detail ? <span className="switch-detail">{s.detail}</span> : null}
               </span>
               <span className="state">{s.on ? "On" : "Off"}</span>
-              {serverId && s.section ? <span className="chev" aria-hidden="true">›</span> : null}
+              {serverId && (s.section || PAGE[s.key]) ? <span className="chev" aria-hidden="true">›</span> : null}
             </>
           );
           return (
             <li key={s.key} className={s.on ? "is-on" : undefined}>
-              {serverId && s.section ? (
-                <Link className="switch" to={`/servers/${serverId}/settings/${s.section}`}>
+              {serverId && (s.section || PAGE[s.key]) ? (
+                <Link className="switch" to={`/servers/${serverId}/${PAGE[s.key] ?? `settings/${s.section}`}`}>
                   {inside}
                 </Link>
               ) : (
