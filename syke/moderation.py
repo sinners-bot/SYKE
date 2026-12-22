@@ -944,7 +944,7 @@ class Moderation(commands.Cog, name="Moderation"):
                 setattr(overwrite, name, False)
             await channel.set_permissions(everyone, overwrite=overwrite, reason=f"SYKE lock by {ctx.author}: {reason}")
         except (discord.HTTPException, AttributeError):
-            await ctx.reply(embed=needs(["manage_roles", "manage_channels"]), ephemeral=True)
+            await ctx.reply(embed=needs(["manage_roles"]), ephemeral=True)
             return
         self.bot.storage.unlock_channel(guild.id, channel.id)
         self.bot.storage.lock_channel(guild.id, channel.id, previous)
@@ -979,7 +979,7 @@ class Moderation(commands.Cog, name="Moderation"):
         except (discord.HTTPException, AttributeError):
             if saved is not None:
                 self.bot.storage.lock_channel(guild.id, channel.id, saved)
-            await ctx.reply(embed=needs(["manage_roles", "manage_channels"]), ephemeral=True)
+            await ctx.reply(embed=needs(["manage_roles"]), ephemeral=True)
             return
         result = embed("🔓 Unlocked", f"{channel.mention} is open again.", OK)
         await ctx.reply(embed=result)
