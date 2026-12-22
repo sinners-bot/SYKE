@@ -364,8 +364,9 @@ CATALOG: list[Category] = [
                          "`br baserole @role` picks which role counts as booster (default: Server Booster), "
                          "`br position @role` places every booster role just above that role, "
                          "`br list`, `br revoke @member`, `br off`.",
-            "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts a panel with an "
-                      "**Open a ticket** button. Each ticket gets its own private channel in **🎫 Tickets**, seen only "
+            "ticket": "Private support tickets. Admins: `ticket setup #channel @staff #logs` posts the ticket panel, "
+                      "an embed with a button for each ticket type. Pressing one opens the ticket straight away, no "
+                      "questions. Each ticket gets its own private channel in **🎫 Tickets**, seen only "
                       "by the member and staff, with **Claim** and **Close** buttons. Closing asks first, saves an HTML "
                       "transcript to the log channel and DMs it to the member, then locks the member out and gives "
                       "staff **Transcript**, **Reopen** and **Delete** buttons. "
@@ -375,7 +376,8 @@ CATALOG: list[Category] = [
                       "**Ticket types:** `ticket type verify @Verified [@Unverified]` adds a **Verify me** button "
                       "(staff press **Approve** to give the role), `ticket type nsfw @NSFW [@-18]` adds **NSFW "
                       "access** (staff check age, then Approve; the -18 role can't ask and loses NSFW if they pick "
-                      "it), `ticket type support off`, then `ticket panel` to repost.",
+                      "it), `ticket type support off`. Restyle the panel with "
+                      "`ticket panel title|text|colour|image <value>` or on the dashboard.",
             "quote": "Reply to any message with `quote` (or right-click it → **Apps** → **Make a quote**) and SYKE turns "
                      "it into a black-and-white quote card with the member's avatar. Buttons switch colour on, flip "
                      "it, or delete it. Admins: `quote channel #quotes` also posts every card there.",

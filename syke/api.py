@@ -20,6 +20,7 @@ no Discord token is stored. Anything an admin can change is re-checked against D
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import logging
@@ -398,6 +399,11 @@ class PublicAPI:
             return self.json({"error": str(problem), "field": problem.field}, 422)
         if section.key == "general":
             getattr(self.bot, "_prefixes", {}).pop(guild.id, None)    # the bot caches prefixes
+        if section.key == "tickets" and lines:                       # the panel shows the new look and types
+            cog = getattr(self.bot, "get_cog", lambda _: None)("Tickets")
+            if cog is not None:
+                with contextlib.suppress(discord.HTTPException):
+                    await cog.repost_panel(guild)
         await settings_api.audit(self.bot.storage, guild, uid, section, lines)
         return self.json({"section": settings_api.section_json(self.bot.storage, guild, section),
                           "changed": len(lines)})

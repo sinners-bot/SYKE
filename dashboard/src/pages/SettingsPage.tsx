@@ -15,7 +15,7 @@ import { Loading } from "./Servers";
 import { AdminNav } from "./AdminNav";
 
 const ACTION_LABELS: Record<string, string> = {
-  tickets_panel: "Post the ticket panel again",
+  tickets_panel: "Update the ticket panel",
   confess_panel: "Post the confessions panel again",
   verify_panel: "Post the Verify button again",
   voicemaster_setup: "Create a Join to Create channel",

@@ -27,6 +27,7 @@ a restart. Open tickets live in the server's "tickets" config ("open"; closed ch
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import html
 import io
@@ -40,6 +41,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from .colors import parse_hex
 from .owners import is_owner
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator, problem
 from .style import DOT, controls, line, panel, subtext, text
@@ -52,19 +54,24 @@ CLAIM_ID = "syke:ticket:claim"
 CLOSE_ID = "syke:ticket:close"
 APPROVE_ID = "syke:ticket:approve"
 DENY_ID = "syke:ticket:deny"
-# type: (button label, emoji, style, form title, form question, placeholder, thread prefix, card heading)
+# type: (button label, emoji, style, name, panel line, first words in the ticket, channel prefix, card heading)
 KINDS = {
-    "support": ("Open a ticket", "🎫", discord.ButtonStyle.primary, "Open a ticket", "What do you need help with?",
-                "A few words so staff know what it's about", "ticket", "needs help with"),
-    "verify": ("Verify me", "✅", discord.ButtonStyle.success, "Get verified", "Tell staff a little about yourself",
-               "How you found the server, what you're into…", "verify", "wants to be verified"),
-    "nsfw": ("NSFW access", "🔞", discord.ButtonStyle.danger, "NSFW access (18+ only)",
-             "Why do you want access? You must be 18+",
-             "Staff may ask you to confirm your age before approving", "nsfw", "is asking for NSFW access"),
+    "support": ("Open a ticket", "🎫", discord.ButtonStyle.primary, "Support",
+                "Questions, reports, problems: anything you need staff for.",
+                "Tell us what you need and a staff member will be with you shortly.", "ticket", "opened a ticket"),
+    "verify": ("Verify me", "✅", discord.ButtonStyle.success, "Verification",
+               "Get verified by staff to unlock the rest of the server.",
+               "Say hi and tell staff a little about yourself: how you found the server, what you're into.",
+               "verify", "wants to be verified"),
+    "nsfw": ("NSFW access", "🔞", discord.ButtonStyle.danger, "NSFW access",
+             "Ask for the 18+ channels. Staff check your age first.",
+             "Staff will check you're 18+ before giving access. Have something ready to show them.",
+             "nsfw", "is asking for NSFW access"),
 }
 DEFAULT_TITLE = "Need help?"
-DEFAULT_TEXT = ("Press **Open a ticket** and tell us what's up. You'll get a private channel with the staff team, "
-                "nobody else can see it.")
+DEFAULT_TEXT = ("Press a button below and a private channel opens for you and the staff team. "
+                "Nobody else can see it.")
+PANEL_STYLE = 2                           # bumped when the panel's look changes; older panels get reposted once
 CATEGORY_NAME = "🎫 Tickets"
 CATEGORY_LIMIT = 50                       # Discord's channels-per-category limit
 TRANSCRIPT_ID = "syke:ticket:transcript"
@@ -260,22 +267,6 @@ def bot_overwrite() -> discord.PermissionOverwrite:
                                        manage_messages=True)
 
 
-class TopicModal(discord.ui.Modal):
-    def __init__(self, cog: "Tickets", kind: str = "support") -> None:
-        meta = KINDS.get(kind, KINDS["support"])
-        super().__init__(title=meta[3][:45])
-        self.cog, self.kind = cog, kind
-        self.topic = discord.ui.TextInput(label=meta[4][:45], style=discord.TextStyle.paragraph,
-                                          max_length=TOPIC_MAX, required=True, placeholder=meta[5][:100])
-        self.add_item(self.topic)
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        ok, text = await self.cog.open_ticket(interaction.guild, interaction.user, str(self.topic.value), self.kind)
-        await interaction.followup.send(embed=embed("Ticket opened 🎫", text, OK) if ok else problem("No ticket", text),
-                                        ephemeral=True)
-
-
 class PanelView(discord.ui.View):
     def __init__(self, cog: "Tickets") -> None:
         super().__init__(timeout=None)
@@ -299,7 +290,18 @@ async def open_clicked(cog: "Tickets", interaction: discord.Interaction, kind: s
     if len(existing) >= int(config.get("limit") or DEFAULT_LIMIT):
         await interaction.response.send_message(f"You already have a ticket open: <#{existing[0]}>", ephemeral=True)
         return
-    await interaction.response.send_modal(TopicModal(cog, kind))
+    await interaction.response.defer(ephemeral=True, thinking=True)      # no questions: the ticket opens right away
+    ok, said = await cog.open_ticket(interaction.guild, interaction.user, "", kind)
+    if not ok:
+        await interaction.followup.send(embed=problem("No ticket", said), ephemeral=True)
+        return
+    view = discord.utils.MISSING
+    channel_id = (open_for(cog.config(interaction.guild.id), interaction.user.id) or [None])[-1]
+    if channel_id:
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="Go to your ticket", emoji="🎫",
+                                        url=f"https://discord.com/channels/{interaction.guild.id}/{channel_id}"))
+    await interaction.followup.send(embed=embed("Ticket opened 🎫", said, OK), view=view, ephemeral=True)
 
 
 class KindButton(discord.ui.DynamicItem[discord.ui.Button], template=r"syke:ticket:open:(?P<kind>verify|nsfw)"):
@@ -457,29 +459,34 @@ def _button(label: str, emoji: str, style: discord.ButtonStyle, custom_id: str, 
     return button
 
 
-PANEL_LINES = {"support": "🎫 **Open a ticket** — questions, reports, anything you need staff for",
-               "verify": "✅ **Verify me** — get verified by staff to unlock the server",
-               "nsfw": "🔞 **NSFW access** — ask for the 18+ channels (staff check your age first)"}
-
-
-def panel_card(cog: "Tickets", config: dict) -> discord.ui.LayoutView:
-    """The public panel: one button per ticket type this server offers."""
-    view = discord.ui.LayoutView(timeout=None)
+def panel_embed(guild, config: dict) -> discord.Embed:
+    """The public panel: a plain embed the server can restyle (title, text, colour, banner)."""
     kinds = kinds_on(config) or ["support"]
     title = config.get("title") or (DEFAULT_TITLE if kinds == ["support"] else "Talk to staff")
-    body = config.get("text") or (DEFAULT_TEXT if kinds == ["support"] else
-                                  "Pick what you need below. You'll get a private channel with the staff team.")
-    buttons = []
-    for kind in kinds:
-        if kind == "support":
-            buttons.append(_button("Open a ticket", "🎫", discord.ButtonStyle.primary, OPEN_ID, open_clicked, cog))
-        else:
-            buttons.append(KindButton(kind))
-    items = [text(f"## 🎫 {title}\n{body}")]
+    body = config.get("text") or DEFAULT_TEXT
+    card = discord.Embed(title=f"🎫 {title}"[:256], description=body[:4000],
+                         colour=int(config.get("colour") or 0) or BRAND)
     if len(kinds) > 1:
-        items.append(text("\n".join(PANEL_LINES[k] for k in kinds)))
-    items += [line(), controls(*buttons), text(subtext("🔒 Private: only you and staff can see your ticket"))]
-    view.add_item(panel(*items, colour=BRAND))
+        for kind in kinds:
+            meta = KINDS[kind]
+            card.add_field(name=f"{meta[1]} {meta[3]}", value=meta[4], inline=False)
+    if config.get("image"):
+        card.set_image(url=config["image"])
+    icon = getattr(getattr(guild, "icon", None), "url", None)
+    if icon:
+        card.set_thumbnail(url=icon)
+    card.set_footer(text=(config.get("footer") or "🔒 Private: only you and staff can see your ticket")[:2048])
+    return card
+
+
+def panel_view(cog: "Tickets", config: dict) -> discord.ui.View:
+    """One button per ticket type. The IDs are persistent, so old panels keep working after restarts."""
+    view = discord.ui.View(timeout=None)
+    for kind in kinds_on(config) or ["support"]:
+        if kind == "support":
+            view.add_item(_button(*KINDS["support"][:3], OPEN_ID, open_clicked, cog))
+        else:
+            view.add_item(KindButton(kind))
     return view
 
 
@@ -490,7 +497,8 @@ def ticket_card(cog: "Tickets", number: int, member, topic: str, staff, kind: st
     view = discord.ui.LayoutView(timeout=None)
     who = f"{member.mention}" + (f" {DOT} {staff.mention}" if staff else "")
     name = getattr(member, "display_name", member.name)
-    head = (f"-# {who}\n## {meta[1]} Ticket #{number:04d}\n**{name}** {meta[7]}:\n>>> {topic[:TOPIC_MAX]}")
+    head = f"-# {who}\n## {meta[1]} Ticket #{number:04d}\n**{name}** {meta[7]}."
+    head += f"\n>>> {topic[:TOPIC_MAX]}" if topic else f"\n{meta[5]}"
     if kind == "support":
         buttons = [_button("Claim", "🙋", discord.ButtonStyle.success, CLAIM_ID, claim_clicked, cog),
                    _button("Close", "🔒", discord.ButtonStyle.danger, CLOSE_ID, close_clicked, cog)]
@@ -513,6 +521,7 @@ class Tickets(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.closing: set[int] = set()
+        self._restyle: asyncio.Task | None = None
 
     async def cog_load(self) -> None:
         self.bot.add_view(PanelView(self))
@@ -601,7 +610,8 @@ class Tickets(commands.Cog):
                     overwrites[staff] = staff_overwrite()
                 thread = await guild.create_text_channel(
                     thread_name(number, member, kind), category=category, overwrites=overwrites,
-                    topic=f"Ticket #{number} for {member} · {topic[:200]}", reason=f"Ticket #{number} for {member}")
+                    topic=f"{KINDS.get(kind, KINDS['support'])[3]} ticket #{number} for {member}"
+                          + (f" · {topic[:200]}" if topic else ""), reason=f"Ticket #{number} for {member}")
         except discord.HTTPException:
             log.warning("Couldn't open a ticket in %s", guild.id, exc_info=True)
             return False, ("SYKE couldn't make the ticket. It needs **Create Private Threads** and **Manage Threads**."
@@ -616,8 +626,8 @@ class Tickets(commands.Cog):
         with contextlib.suppress(discord.HTTPException):
             await thread.send(view=ticket_card(self, number, member, topic, staff, kind, role),
                               allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False))
-        opened = embed(f"🎫 Ticket #{number:04d} opened", f"{member.mention} {DOT} {thread.mention}\n>>> {topic[:300]}",
-                       BRAND)
+        opened = embed(f"🎫 Ticket #{number:04d} opened", f"{member.mention} {DOT} {thread.mention} {DOT} "
+                       f"{KINDS.get(kind, KINDS['support'])[3]}" + (f"\n>>> {topic[:300]}" if topic else ""), BRAND)
         await self.log_event(guild, config, opened)
         return True, f"Your ticket is open: {thread.mention}"
 
@@ -657,19 +667,46 @@ class Tickets(commands.Cog):
         with contextlib.suppress(discord.HTTPException):
             await after.remove_roles(role, reason="Picked an under-18 age role")
 
-    async def repost_panel(self, guild):
-        """Replace the panel in the ticket channel with one showing the current types. Returns the message."""
+    async def repost_panel(self, guild, *, fresh: bool = False):
+        """Bring the panel up to date: edit it in place, or post a new one (old card-style panels can't turn
+        into embeds, and a deleted panel can't be edited). Returns the message, or None without a channel."""
         config = self.config(guild.id)
         channel = guild.get_channel(config.get("channel") or 0)
         if channel is None:
             return None
+        card, view = panel_embed(guild, config), panel_view(self, config)
         old = config.get("panel")
+        if old and not fresh and config.get("panel_style") == PANEL_STYLE:
+            message = channel.get_partial_message(old)
+            try:
+                await message.edit(content=None, embed=card, view=view)
+                return message
+            except discord.HTTPException:
+                pass
         if old:
             with contextlib.suppress(discord.HTTPException):
                 await channel.get_partial_message(old).delete()
-        panel = await channel.send(view=panel_card(self, config))
-        self.bot.storage.update_config(guild.id, CONFIG, panel=panel.id)
+        panel = await channel.send(embed=card, view=view)
+        self.bot.storage.update_config(guild.id, CONFIG, panel=panel.id, panel_style=PANEL_STYLE)
         return panel
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        if self._restyle is None:
+            self._restyle = asyncio.create_task(self.restyle_panels())
+
+    async def restyle_panels(self) -> None:
+        """Panels posted before the embed style asked a question first: swap them for the new one, once."""
+        for guild in list(getattr(self.bot, "guilds", []) or []):
+            config = self.config(guild.id)
+            if not config.get("channel") or not config.get("panel") or config.get("panel_style") == PANEL_STYLE:
+                continue
+            try:
+                await self.repost_panel(guild)
+            except discord.HTTPException:
+                log.info("Couldn't restyle the ticket panel in %s", guild.id)
+                self.bot.storage.update_config(guild.id, CONFIG, panel_style=PANEL_STYLE)   # don't retry forever
+            await asyncio.sleep(2)
 
     async def decide(self, thread, staff_member, approve: bool) -> str:
         """Approve (give the type's role) or deny a verification / NSFW ticket, then close it."""
@@ -815,7 +852,6 @@ class Tickets(commands.Cog):
         if ticket is None:
             return "Only closed tickets can be deleted."
         if delay:
-            import asyncio
             await asyncio.sleep(delay)
         done = dict(config.get("closed") or {})
         done.pop(str(channel.id), None)
@@ -844,22 +880,23 @@ class Tickets(commands.Cog):
 
     @commands.hybrid_group(name="ticket", aliases=["tickets"], fallback="open", case_insensitive=True,
                            description="Open a private support ticket")
-    @app_commands.describe(topic="What you need help with")
+    @app_commands.describe(topic="What you need help with (optional)")
     @app_commands.guild_only()
     @commands.guild_only()
     async def ticket(self, ctx: commands.Context, *, topic: str = "") -> None:
-        if not topic:
+        if not self.config(ctx.guild.id).get("channel"):
             await ctx.reply(embed=embed("🎫 Tickets", self.help_text(self.p(ctx))), ephemeral=True)
             return
         ok, text = await self.open_ticket(ctx.guild, ctx.author, topic)
         await ctx.reply(embed=embed("Ticket opened 🎫", text, OK) if ok else problem("No ticket", text), ephemeral=True)
 
     def help_text(self, p: str) -> str:
-        return (f"`{p}ticket <what you need>` opens a private ticket, or press the button on the ticket panel.\n"
+        return (f"Press a button on the ticket panel, or run `{p}ticket` (a topic is optional).\n"
                 f"In a ticket: `{p}ticket close [reason]`, `{p}ticket add @member`, `{p}ticket remove @member`.\n"
                 f"Staff: `{p}ticket claim`, `{p}ticket unclaim`, `{p}ticket rename <name>`, `{p}ticket reopen`, "
                 f"`{p}ticket delete`.\n"
-                f"Admins: `{p}ticket setup #channel @staff #logs`, `{p}ticket panel`, `{p}ticket settings`, "
+                f"Admins: `{p}ticket setup #channel @staff #logs`, `{p}ticket panel title|text|colour|image`, "
+                f"`{p}ticket settings`, "
                 f"`{p}ticket mode channels|threads`, `{p}ticket off`.")
 
     @ticket.command(name="setup", description="Post the ticket panel and pick who handles tickets")
@@ -886,32 +923,61 @@ class Tickets(commands.Cog):
         config = self.bot.storage.update_config(ctx.guild.id, CONFIG, channel=channel.id,
                                                 staff=staff.id if staff else None, log=logs.id if logs else None)
         try:
-            panel = await channel.send(view=panel_card(self, config))
+            await self.repost_panel(ctx.guild, fresh=True)
         except discord.HTTPException:
             await ctx.reply(embed=problem("Couldn't post the panel", f"Check SYKE can post in {channel.mention}."),
                             ephemeral=True)
             return
-        self.bot.storage.update_config(ctx.guild.id, CONFIG, panel=panel.id)
-        body = f"Panel posted in {channel.mention}. " + (
+        body = f"Panel posted in {channel.mention}. Members press a button and the ticket opens right away. " + (
             "Tickets open as private threads there." if uses_threads(config)
             else f"Each ticket gets its own private channel in **{CATEGORY_NAME}**.")
         body += f"\nStaff role: {staff.mention}" if staff else "\nNo staff role: only people with Manage Threads see tickets."
         body += f"\nTranscripts go to {logs.mention}" if logs else "\nNo log channel: transcripts only go to the member."
         await ctx.reply(embed=embed("Tickets on 🎫", body, OK), ephemeral=True)
 
-    @ticket.command(name="panel", description="Repost the ticket panel, optionally with your own title and text")
-    @app_commands.describe(title="Panel title", text="Panel text (use \\n for a new line)")
+    @ticket.command(name="panel", description="Restyle the ticket panel: title, text, colour or banner")
+    @app_commands.describe(part="title, text, colour, image or reset (empty: post it again)", value="The new value")
     @moderator("manage_guild")
-    async def ticket_panel(self, ctx: commands.Context, title: str = "", *, text: str = "") -> None:
+    async def ticket_panel(self, ctx: commands.Context, part: str = "", *, value: str = "") -> None:
         config = self.config(ctx.guild.id)
         channel = ctx.guild.get_channel(config.get("channel") or 0)
         if channel is None:
             await ctx.reply(embed=problem("Not set up", f"Run `{self.p(ctx)}ticket setup #channel` first."), ephemeral=True)
             return
-        self.bot.storage.update_config(ctx.guild.id, CONFIG, title=title[:200] or None,
-                                       text=text.replace("\\n", "\n")[:2000] or None)
-        await self.repost_panel(ctx.guild)
-        await ctx.reply(embed=embed("Panel reposted", f"In {channel.mention}.", OK), ephemeral=True)
+        part, value, p = part.lower().strip(), value.strip(), self.p(ctx)
+        if part in ("title", "text", "description", "colour", "color", "image", "banner", "reset"):
+            off = value.lower() in ("", "off", "none", "default")
+            if part == "title":
+                change = {"title": None if off else value[:200]}
+            elif part in ("text", "description"):
+                change = {"text": None if off else value.replace("\\n", "\n")[:2000]}
+            elif part in ("colour", "color"):
+                colour = None if off else parse_hex(value)
+                if not off and colour is None:
+                    await ctx.reply(embed=problem("Not a colour", f"Use a hex colour: `{p}ticket panel colour #8b5cf6`."),
+                                    ephemeral=True)
+                    return
+                change = {"colour": colour}
+            elif part in ("image", "banner"):
+                link = (ctx.message.attachments[0].url if getattr(ctx, "message", None) and ctx.message.attachments
+                        else value)
+                if not off and not re.fullmatch(r"https?://\S+", link or ""):
+                    await ctx.reply(embed=problem("Not a picture", f"Attach one or give a link: "
+                                                                   f"`{p}ticket panel image https://…`."), ephemeral=True)
+                    return
+                change = {"image": None if off and not link else link}
+            else:
+                change = {"title": None, "text": None, "colour": None, "image": None}
+            self.bot.storage.update_config(ctx.guild.id, CONFIG, **change)
+        elif part:
+            await ctx.reply(embed=embed("🎫 Ticket panel", f"`{p}ticket panel title <text>` {DOT} `{p}ticket panel text "
+                                        f"<text>` {DOT} `{p}ticket panel colour #hex` {DOT} `{p}ticket panel image "
+                                        f"<link>` {DOT} `{p}ticket panel reset`. `off` puts one part back."),
+                            ephemeral=True)
+            return
+        message = await self.repost_panel(ctx.guild)
+        link = f"https://discord.com/channels/{ctx.guild.id}/{channel.id}/{getattr(message, 'id', '')}"
+        await ctx.reply(embed=embed("Panel updated", f"[See it in {channel.mention}]({link})", OK), ephemeral=True)
 
     @ticket.command(name="settings", description="How tickets are set up here")
     @moderator("manage_guild")
@@ -977,8 +1043,11 @@ class Tickets(commands.Cog):
         if not any(v.get("on") for v in kinds.values()):
             kinds["support"] = {"on": True}
         self.bot.storage.update_config(ctx.guild.id, CONFIG, kinds=kinds)
-        await ctx.reply(embed=embed("🎫 Saved", said + f"\nRepost the panel to show it: `{self.p(ctx)}ticket panel`",
-                                    OK), ephemeral=True)
+        updated = False
+        with contextlib.suppress(discord.HTTPException):
+            updated = await self.repost_panel(ctx.guild) is not None
+        await ctx.reply(embed=embed("🎫 Saved", said + ("\nThe panel shows it now." if updated else ""), OK),
+                        ephemeral=True)
 
     @ticket.command(name="off", description="Switch tickets off (open tickets stay until closed)")
     @moderator("manage_guild")

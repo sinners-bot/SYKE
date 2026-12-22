@@ -489,12 +489,20 @@ def test_ticket_types_rules_and_panel():
     assert "18+" in tickets.why_not(cfg, "nsfw", minor) and tickets.why_not(cfg, "nsfw", adult) is None
     assert "already verified" in tickets.why_not(cfg, "verify", verified)
     assert tickets.thread_name(3, NS(name="Ada"), "nsfw") == "nsfw-0003-ada"
-    card = tickets.panel_card(NS(), cfg)
-    ids = [getattr(getattr(i, "item", i), "custom_id", None) for i in card.walk_children()]
-    assert [x for x in ids if x] == [tickets.OPEN_ID, "syke:ticket:open:verify", "syke:ticket:open:nsfw"]
-    old = tickets.panel_card(NS(), {"channel": 10})                          # servers from before types
-    assert [x for x in (getattr(getattr(i, "item", i), "custom_id", None) for i in old.walk_children()) if x] == \
-        [tickets.OPEN_ID]
+    view = tickets.panel_view(NS(), cfg)
+    ids = [getattr(getattr(i, "item", i), "custom_id", None) for i in view.children]
+    assert ids == [tickets.OPEN_ID, "syke:ticket:open:verify", "syke:ticket:open:nsfw"]
+    card = tickets.panel_embed(NS(icon=None), cfg)
+    assert isinstance(card, discord.Embed) and card.title == "🎫 Talk to staff"
+    assert [f.name for f in card.fields] == ["🎫 Support", "✅ Verification", "🔞 NSFW access"]
+    old = tickets.panel_view(NS(), {"channel": 10})                          # servers from before types
+    assert [getattr(getattr(i, "item", i), "custom_id", None) for i in old.children] == [tickets.OPEN_ID]
+    styled = tickets.panel_embed(NS(icon=NS(url="https://cdn/icon.png")),
+                                 {"title": "Help desk", "text": "Press it", "colour": 0x112233,
+                                  "image": "https://x.test/banner.png"})
+    assert styled.title == "🎫 Help desk" and styled.description == "Press it" and styled.colour.value == 0x112233
+    assert styled.image.url == "https://x.test/banner.png" and styled.thumbnail.url == "https://cdn/icon.png"
+    assert not styled.fields                                                  # one type: no list
 
 
 async def test_verification_and_nsfw_tickets_approve_and_deny(tmp_path):
@@ -616,3 +624,58 @@ async def test_deleting_a_ticket_channel_by_hand_cleans_up(tmp_path):
     await cog.on_guild_channel_delete(NS(id=700, guild=NS(id=GID)))
     await cog.on_guild_channel_delete(NS(id=701, guild=NS(id=GID)))
     assert cog.config(GID)["open"] == {} and cog.config(GID)["closed"] == {}
+
+
+class Response:
+    def __init__(self):
+        self.sent, self.deferred, self.modal = [], False, None
+
+    async def send_message(self, *args, **kwargs):
+        self.sent.append((args, kwargs))
+
+    async def defer(self, **kwargs):
+        self.deferred = True
+
+    async def send_modal(self, modal):
+        self.modal = modal
+
+
+async def test_panel_button_opens_a_ticket_without_questions(tmp_path):
+    bot = make_bot(tmp_path)
+    cog = tickets.Tickets(bot)
+    panel_ch = Channel(10, "support")
+    member = Member(5, "lu")
+    guild = Guild([panel_ch], [], [member])
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, mode="threads")
+    followups = []
+    interaction = NS(guild=guild, user=member, response=Response(),
+                     followup=NS(send=lambda *a, **k: asyncio.sleep(0, followups.append(k))))
+    await tickets.open_clicked(cog, interaction)
+    assert interaction.response.modal is None and interaction.response.deferred      # no form to fill in
+    thread = panel_ch.threads[0]
+    assert "Ticket opened" in followups[0]["embed"].title
+    assert followups[0]["view"].children[0].url.endswith(f"/{GID}/{thread.id}")    # a link straight to it
+    card = thread.sent[0].kwargs["view"]
+    words = "".join(i.content for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert "opened a ticket" in words and "Tell us what you need" in words and ">>>" not in words
+    assert cog.config(GID)["open"][str(thread.id)]["topic"] == ""
+
+
+async def test_panel_updates_in_place_and_old_panels_get_restyled(tmp_path):
+    bot = make_bot(tmp_path)
+    cog = tickets.Tickets(bot)
+    panel_ch = Channel(10, "support")
+    guild = Guild([panel_ch], [], [])
+    old = await panel_ch.send(view="old card panel")                       # posted before the embed style
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, panel=old.id)
+    bot._connection._guilds = {GID: guild}
+    await cog.restyle_panels()
+    new = panel_ch.sent[-1]
+    assert old.deleted and isinstance(new.kwargs["embed"], discord.Embed)
+    assert cog.config(GID)["panel"] == new.id and cog.config(GID)["panel_style"] == tickets.PANEL_STYLE
+    bot.storage.update_config(GID, tickets.CONFIG, title="Help desk")
+    assert await cog.repost_panel(guild) is new and len(panel_ch.sent) == 2    # edited, not posted again
+    assert new.edits[-1]["embed"].title == "🎫 Help desk"
+    count = len(panel_ch.sent)
+    await cog.restyle_panels()                                                # once only
+    assert len(panel_ch.sent) == count

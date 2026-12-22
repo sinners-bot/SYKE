@@ -80,7 +80,7 @@ export default function TicketsPage({ me }: { me: Me | null }) {
                 <span className="tag">{KIND[t.kind] ?? t.kind}</span>
                 <span className="help">{ago(t.at)}</span>
               </div>
-              <p className="t-topic">{t.topic}</p>
+              {t.topic && <p className="t-topic">{t.topic}</p>}
               <p className="help">
                 Opened by {t.member}
                 {t.claimed ? `, claimed by ${t.claimed}` : ", not claimed yet"}
@@ -111,7 +111,7 @@ export default function TicketsPage({ me }: { me: Me | null }) {
                   <span className="tag">{KIND[t.kind] ?? t.kind}</span>
                   {t.closed_at ? <span className="help">closed {ago(t.closed_at)}</span> : null}
                 </div>
-                <p className="t-topic">{t.topic}</p>
+                {t.topic && <p className="t-topic">{t.topic}</p>}
                 <p className="help">
                   Opened by {t.member}
                   {t.closed_by ? `, closed by ${t.closed_by}` : ""}
