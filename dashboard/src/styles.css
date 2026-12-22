@@ -995,6 +995,16 @@ a.switch:hover {
   margin-top: 0.75rem;
 }
 
+.t-section {
+  margin: 2.25rem 0 0.25rem;
+  font-size: 1.25rem;
+}
+
+.tickets.closed li {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+
 .menu-card {
   max-width: 44rem;
   margin: 0 0 1.25rem;

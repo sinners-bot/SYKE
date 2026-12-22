@@ -151,6 +151,43 @@ async def test_tickets_list_and_close():
     assert status == 404
 
 
+async def test_closed_ticket_channels_reopen_and_delete():
+    a, bot, guild, general, logs, routes = setup()
+    done = []
+
+    class Cog:
+        def config(self, gid):
+            return bot.storage.get_config(gid, "tickets")
+
+        async def reopen(self, channel, who):
+            done.append(("reopen", channel.id, who.id))
+            record = self.config(GID)["closed"].pop(str(channel.id))
+            bot.storage.update_config(GID, "tickets", closed={}, open={str(channel.id): record})
+            return "Reopened."
+
+        async def delete_ticket(self, channel, who, delay=0):
+            done.append(("delete", channel.id, who.id))
+            bot.storage.update_config(GID, "tickets", closed={})
+            return "Deleted."
+    bot.cogs["Tickets"] = Cog()
+    closed = {"800": {"user": 5, "n": 4, "topic": "refund", "at": 10, "closed_by": 5, "closed_at": 20,
+                      "reason": "sorted"}}
+    bot.storage.update_config(GID, "tickets", channel=201, closed=dict(closed))
+    guild.get_thread = lambda tid: NS(id=tid)
+    status, data = await call(a, routes, "GET", "/tickets")
+    assert status == 200 and data["mode"] == "channels" and data["open"] == []
+    assert data["closed"][0]["number"] == 4 and data["closed"][0]["reason"] == "sorted"
+    assert (await call(a, routes, "POST", "/tickets/{thread}/delete", {}, {"thread": "999"}))[0] == 404
+    assert (await call(a, routes, "POST", "/tickets/{thread}/reopen", {}, {"thread": "abc"}))[0] == 404
+    status, data = await call(a, routes, "POST", "/tickets/{thread}/reopen", {}, {"thread": "800"})
+    assert status == 200 and data["said"] == "Reopened." and data["open"][0]["number"] == 4 and data["closed"] == []
+    assert (await call(a, routes, "POST", "/tickets/{thread}/delete", {}, {"thread": "800"}))[0] == 404  # open now
+    bot.storage.update_config(GID, "tickets", open={}, closed=dict(closed))
+    status, data = await call(a, routes, "POST", "/tickets/{thread}/delete", {}, {"thread": "800"})
+    assert status == 200 and data["closed"] == [] and done == [("reopen", 800, 5), ("delete", 800, 5)]
+    assert "Deleted ticket #0004" in logs.sent[-1]["embed"].description
+
+
 async def test_members_cannot_use_manage_pages():
     a, bot, guild, general, logs, routes = setup()
     guild.get_member = lambda uid: NS(id=5, guild_permissions=discord.Permissions.none(), top_role=NS(position=1))

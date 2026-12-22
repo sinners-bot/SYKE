@@ -81,6 +81,7 @@ class Channel:
 class Thread(Channel):
     def __init__(self, ident, name, guild):
         super().__init__(ident, name, guild)
+        self.type = discord.ChannelType.private_thread
         self.users, self.edits, self.history_messages = [], [], []
 
     async def add_user(self, user):
@@ -179,7 +180,7 @@ async def test_ticket_open_limit_and_close(tmp_path):
     panel, logs = Channel(10, "support"), Channel(11, "ticket-logs")
     member, staff_role = Member(5, "lu"), Role(77, "Staff")
     guild = Guild([panel, logs], [staff_role], [member])
-    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=77, log=11)
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=77, log=11, mode="threads")
 
     ok, text = await cog.open_ticket(guild, member, "my bet didn't pay")
     assert ok and "<#5000>" in text
@@ -198,7 +199,7 @@ async def test_ticket_open_limit_and_close(tmp_path):
     assert cog.can_close(thread, stranger)
     assert cog.can_close(thread, member) is None
     await cog.close_ticket(thread, member, "sorted")
-    assert logs.sent and logs.sent[0].kwargs["file"].filename == "transcript-0001.html"
+    assert logs.sent and logs.sent[-1].kwargs["file"].filename == "transcript-0001.html"
     assert member.dms and thread.edits[-1]["archived"] and thread.edits[-1]["locked"]
     assert cog.config(GID)["open"] == {}
     assert (await cog.open_ticket(guild, member, "new problem"))[0]  # closed, so a new one is fine
@@ -505,7 +506,7 @@ async def test_verification_and_nsfw_tickets_approve_and_deny(tmp_path):
     kid = Member(21, "kid", roles=[minor_role])
     staff = Member(30, "mod", perms=discord.Permissions(manage_threads=True))
     guild = Guild([desk], [verified, unverified, nsfw, minor_role], [newbie, kid, staff])
-    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=None, log=None,
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=None, log=None, mode="threads",
                               kinds={"support": {"on": True}, "verify": {"on": True, "role": 5, "remove": 6},
                                      "nsfw": {"on": True, "role": 7, "block": [13]}})
     ok, _ = await cog.open_ticket(guild, newbie, "found you on disboard", "verify")
@@ -523,3 +524,95 @@ async def test_verification_and_nsfw_tickets_approve_and_deny(tmp_path):
     nsfw_thread = desk.threads[-1]
     assert await cog.decide(nsfw_thread, staff, False) == "Denied and closed."
     assert nsfw not in newbie.roles
+
+
+class TicketChannel(Channel):
+    """A text channel made for a ticket: overwrites, renames, history and deletion."""
+
+    def __init__(self, ident, name, guild, category=None, overwrites=None, topic=""):
+        super().__init__(ident, name, guild)
+        self.type, self.category, self.topic = discord.ChannelType.text, category, topic
+        self.overwrites = dict(overwrites or {})
+        self.history_messages, self.deleted, self.renames = [], False, []
+
+    async def set_permissions(self, target, overwrite=None, reason=None):
+        if overwrite is None:
+            self.overwrites.pop(target, None)
+        else:
+            self.overwrites[target] = overwrite
+
+    async def edit(self, name=None, reason=None, **kwargs):
+        if name:
+            self.name = name
+            self.renames.append(name)
+
+    async def delete(self, reason=None):
+        self.deleted = True
+
+    async def history(self, limit=None, oldest_first=False):
+        for m in self.history_messages:
+            yield m
+
+
+async def test_channel_tickets_like_ticketmaster(tmp_path):
+    bot = make_bot(tmp_path)
+    cog = tickets.Tickets(bot)
+    panel_ch, logs = Channel(10, "support"), Channel(11, "ticket-logs")
+    member, staff_role = Member(5, "lu"), Role(77, "Staff")
+    mod = Member(30, "mod", roles=[staff_role])
+    guild = Guild([panel_ch, logs], [staff_role], [member, mod])
+    guild.default_role = Role(GID, "@everyone")
+    guild.me = Member(999, "syke", perms=discord.Permissions.all(), top=50)
+    made = []
+
+    async def create_category(name, overwrites=None, reason=None):
+        category = NS(id=600, name=name, overwrites=overwrites)
+        guild.categories.append(category)
+        return category
+
+    async def create_text_channel(name, category=None, overwrites=None, topic="", reason=None):
+        channel = TicketChannel(700 + len(made), name, guild, category, overwrites, topic)
+        made.append(channel)
+        guild.channels[channel.id] = channel
+        return channel
+    guild.categories = []
+    guild.create_category, guild.create_text_channel = create_category, create_text_channel
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=77, log=11)
+
+    ok, text = await cog.open_ticket(guild, member, "my bet didn't pay")
+    ticket = made[0]
+    assert ok and ticket.name == "ticket-0001-lu" and ticket.category.name == tickets.CATEGORY_NAME
+    assert ticket.overwrites[guild.default_role].view_channel is False              # hidden from everyone
+    assert ticket.overwrites[member].send_messages and ticket.overwrites[staff_role].view_channel
+    assert ticket.category.overwrites[guild.default_role].view_channel is False
+    card = ticket.sent[0].kwargs["view"]
+    assert "<@&77>" in "".join(i.content for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay))
+    assert "Ticket #0001 opened" in logs.sent[-1].kwargs["embed"].title
+    second_ok, _ = await cog.open_ticket(guild, Member(6, "bo"), "hi")
+    assert second_ok and made[1].category is ticket.category                         # one category, reused
+
+    ticket.history_messages = [NS(author=member, content="hello", mentions=[], role_mentions=[],
+                                  channel_mentions=[], attachments=[], embeds=[],
+                                  created_at=datetime.now(timezone.utc))]
+    assert await cog.close_ticket(ticket, mod, "sorted") == "Closed."
+    assert member not in ticket.overwrites and ticket.name == "closed-0001-lu"       # the member is out
+    assert str(ticket.id) in cog.config(GID)["closed"] and str(ticket.id) not in cog.config(GID)["open"]
+    closed_view = ticket.sent[-1].kwargs["view"]
+    ids = {getattr(i, "custom_id", None) for i in closed_view.walk_children()}
+    assert {tickets.TRANSCRIPT_ID, tickets.REOPEN_ID, tickets.DELETE_ID} <= ids
+    assert logs.sent[-1].kwargs["file"].filename == "transcript-0001.html" and member.dms
+
+    assert await cog.reopen(ticket, mod) == "Reopened."
+    assert ticket.overwrites[member].view_channel and ticket.name == "ticket-0001-lu"
+    await cog.close_ticket(ticket, mod, None)
+    assert await cog.delete_ticket(ticket, mod) == "Deleted." and ticket.deleted
+    assert str(ticket.id) not in (cog.config(GID).get("closed") or {})
+
+
+async def test_deleting_a_ticket_channel_by_hand_cleans_up(tmp_path):
+    bot = make_bot(tmp_path)
+    cog = tickets.Tickets(bot)
+    bot.storage.update_config(GID, tickets.CONFIG, open={"700": {"user": 5, "n": 1}}, closed={"701": {"user": 6}})
+    await cog.on_guild_channel_delete(NS(id=700, guild=NS(id=GID)))
+    await cog.on_guild_channel_delete(NS(id=701, guild=NS(id=GID)))
+    assert cog.config(GID)["open"] == {} and cog.config(GID)["closed"] == {}

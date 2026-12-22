@@ -227,9 +227,14 @@ SECTIONS: list[Section] = [
               cfg_set("autorole", "humans"), "Plain member roles only, nothing with mod powers. For an Unverified "
               "role, also pick it under Verification → Role to take away, so verifying removes it."),
     ], systems=("autorole",)),
-    Section("tickets", "🎫", "Tickets", "Private threads with staff, and the panel members open them from.", [
-        Field("channel", "channel", "Ticket channel", cfg_get("tickets", "channel"), cfg_set("tickets", "channel"),
-              "Tickets open as private threads here, and the panel is posted here."),
+    Section("tickets", "🎫", "Tickets", "Private ticket channels with staff, and the panel members open them from.", [
+        Field("channel", "channel", "Panel channel", cfg_get("tickets", "channel"), cfg_set("tickets", "channel"),
+              "The Open a ticket panel is posted here."),
+        Field("mode", "select", "Tickets open as", cfg_get("tickets", "mode", "channels"), cfg_set("tickets", "mode"),
+              "Channels work like Ticket Tool: one private channel per ticket, with Reopen and Delete after closing.",
+              options=(("channels", "Private channels"), ("threads", "Private threads in the panel channel"))),
+        Field("category", "category", "Ticket category", cfg_get("tickets", "category"), cfg_set("tickets", "category"),
+              "Where ticket channels go. Empty: SYKE makes 🎫 Tickets with the first ticket."),
         Field("staff", "role", "Staff role", cfg_get("tickets", "staff"), cfg_set("tickets", "staff"),
               "Pinged in new tickets and allowed to approve."),
         Field("log", "channel", "Transcripts", cfg_get("tickets", "log"), cfg_set("tickets", "log"),

@@ -512,10 +512,17 @@ async def step_tickets(b: Build) -> None:
     b.storage.update_config(b.guild.id, tk.CONFIG, channel=channel.id, staff=staff.id if staff else None,
                             log=logs.id if logs else None, kinds=kinds)
     cog = b.bot.get_cog("Tickets") if hasattr(b.bot, "get_cog") else None
+    where = ""
     if cog is not None:
         await cog.repost_panel(b.guild)
+        config = cog.config(b.guild.id)
+        if not tk.uses_threads(config) and hasattr(b.guild, "create_category"):
+            with contextlib.suppress(discord.HTTPException):           # made now so staff see where tickets go
+                category = await cog.ticket_category(b.guild, config)
+                where = f" (each ticket gets its own channel in **{category.name}**)"
     names = {"support": "🎫 support", "verify": "✅ verification", "nsfw": "🔞 NSFW access"}
-    b.report.ok(f"Tickets in {channel.mention}: " + ", ".join(names[k] for k, v in kinds.items() if v.get("on")))
+    b.report.ok(f"Tickets in {channel.mention}: " + ", ".join(names[k] for k, v in kinds.items() if v.get("on"))
+                + where)
 
 
 async def step_voice(b: Build) -> None:

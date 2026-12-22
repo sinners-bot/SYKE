@@ -78,9 +78,12 @@ export type EmbedSpec = {
 export type EmbedDraft = { content?: string; embed: EmbedSpec; buttons: { label: string; url: string }[] };
 export type Ticket = {
   thread: string; number: number; kind: string; topic: string; at: number; member: string; claimed: string | null;
-  url: string;
+  url: string; closed_at?: number | null; closed_by?: string | null; reason?: string | null;
 };
-export type Tickets = { open: Ticket[]; channel: string | null; counter: number; said?: string };
+export type Tickets = {
+  open: Ticket[]; closed: Ticket[]; channel: string | null; mode: "channels" | "threads"; counter: number;
+  said?: string;
+};
 export type ServerDetail = {
   server: { id: string; name: string; members: number; icon: string | null; prefix: string; public: boolean };
   admin: boolean;
@@ -156,6 +159,10 @@ export const api = {
   tickets: (id: string) => get<Tickets>(`/servers/${id}/tickets`),
   closeTicket: (id: string, thread: string, reason: string) =>
     call<Tickets>(`/servers/${id}/tickets/${thread}/close`, { method: "POST", body: JSON.stringify({ reason }) }),
+  reopenTicket: (id: string, thread: string) =>
+    call<Tickets>(`/servers/${id}/tickets/${thread}/reopen`, { method: "POST", body: "{}" }),
+  deleteTicket: (id: string, thread: string) =>
+    call<Tickets>(`/servers/${id}/tickets/${thread}/delete`, { method: "POST", body: "{}" }),
   action: (id: string, name: string) =>
     call<{ ok: boolean }>(`/servers/${encodeURIComponent(id)}/actions/${name}`, { method: "POST" }),
   logout: () =>

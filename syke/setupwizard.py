@@ -116,7 +116,8 @@ STEP_INFO = {  # step: (icon, title, explanation)
     "nsfw": ("🔞", "18+ channels", "Age-restricted channels only the NSFW role sees. Members ask for it with a "
                                   "ticket, staff check they're 18+, then press Approve. Anyone with the **-18** "
                                   "role can't ask."),
-    "tickets": ("🎫", "Tickets", "Private threads with staff. Verification and NSFW tickets go here too."),
+    "tickets": ("🎫", "Tickets", "Each ticket gets its own private channel with staff. Verification and NSFW tickets "
+                                   "go here too."),
     "protect": ("🛡️", "Protection", "Switch each one on or off. The recommended ones start on."),
 }
 FUN = {"confessions": ("💭", "Confessions"), "counting": ("🔢", "Counting"), "wordchain": ("🔤", "Word chain")}

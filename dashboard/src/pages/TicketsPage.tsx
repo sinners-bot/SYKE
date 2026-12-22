@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, ApiError, type Me, type Tickets } from "../api";
+import { api, ApiError, type Me, type Ticket, type Tickets } from "../api";
 import { Loading } from "./Servers";
 import { AdminNav, LoginFirst } from "./AdminNav";
 import { Failed } from "./ColoursPage";
@@ -30,19 +30,30 @@ export default function TicketsPage({ me }: { me: Me | null }) {
   if (error) return <Failed id={id} error={error} />;
   if (!data) return <Loading />;
 
-  async function close(thread: string, number: number) {
-    const reason = prompt(`Close ticket #${number}? Add a reason (optional):`, "");
-    if (reason === null) return;
+  const channels = data.mode === "channels";
+
+  async function run(thread: string, work: () => Promise<Tickets>, done: string) {
     setBusy(thread);
     try {
-      const out = await api.closeTicket(id, thread, reason);
-      setData(out);
-      setNote({ ok: true, text: `Closed #${number}. The transcript went to your log channel and the member.` });
+      setData(await work());
+      setNote({ ok: true, text: done });
     } catch (e) {
       setNote({ ok: false, text: (e as ApiError).message });
     } finally {
       setBusy("");
     }
+  }
+
+  function close(t: Ticket) {
+    const reason = prompt(`Close ticket #${t.number}? Add a reason (optional):`, "");
+    if (reason === null) return;
+    run(t.thread, () => api.closeTicket(id, t.thread, reason),
+      `Closed #${t.number}. The transcript went to your log channel and the member.`);
+  }
+
+  function remove(t: Ticket) {
+    if (!confirm(`Delete ticket #${t.number}'s channel? This can't be undone. The transcript is already saved.`)) return;
+    run(t.thread, () => api.deleteTicket(id, t.thread), `Deleted #${t.number}.`);
   }
 
   return (
@@ -53,7 +64,8 @@ export default function TicketsPage({ me }: { me: Me | null }) {
       <AdminNav id={id} current="tickets" />
       <h1 className="title">Tickets</h1>
       <p className="lede">
-        {data.open.length} open, {data.counter} opened in total.{" "}
+        {data.open.length} open, {data.closed.length} closed, {data.counter} opened in total.{" "}
+        {channels ? "Each ticket has its own private channel." : "Tickets open as private threads."}{" "}
         <Link to={`/servers/${id}/settings/tickets`}>Ticket settings</Link>
       </p>
       {!data.channel && <p className="banner">Tickets are off. Pick a ticket channel in the ticket settings.</p>}
@@ -77,13 +89,50 @@ export default function TicketsPage({ me }: { me: Me | null }) {
                 <a className="btn small ghost" href={t.url} target="_blank" rel="noreferrer">
                   Open in Discord
                 </a>
-                <button className="btn small" disabled={busy === t.thread} onClick={() => close(t.thread, t.number)}>
+                <button className="btn small" disabled={busy === t.thread} onClick={() => close(t)}>
                   {busy === t.thread ? "Closing…" : "Close ticket"}
                 </button>
               </div>
             </li>
           ))}
         </ul>
+      )}
+      {data.closed.length > 0 && (
+        <>
+          <h2 className="t-section">Closed</h2>
+          <p className="help">
+            The member can't see these any more. Reopen one to let them back in, or delete the channel.
+          </p>
+          <ul className="tickets closed">
+            {data.closed.map((t) => (
+              <li key={t.thread}>
+                <div className="t-head">
+                  <strong>#{String(t.number).padStart(4, "0")}</strong>
+                  <span className="tag">{KIND[t.kind] ?? t.kind}</span>
+                  {t.closed_at ? <span className="help">closed {ago(t.closed_at)}</span> : null}
+                </div>
+                <p className="t-topic">{t.topic}</p>
+                <p className="help">
+                  Opened by {t.member}
+                  {t.closed_by ? `, closed by ${t.closed_by}` : ""}
+                  {t.reason ? `: ${t.reason}` : ""}
+                </p>
+                <div className="actions">
+                  <a className="btn small ghost" href={t.url} target="_blank" rel="noreferrer">
+                    Open in Discord
+                  </a>
+                  <button className="btn small" disabled={busy === t.thread}
+                    onClick={() => run(t.thread, () => api.reopenTicket(id, t.thread), `Reopened #${t.number}.`)}>
+                    Reopen
+                  </button>
+                  <button className="btn small ghost danger" disabled={busy === t.thread} onClick={() => remove(t)}>
+                    {busy === t.thread ? "Working…" : "Delete"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {note && <p className={note.ok ? "note ok" : "note err"} role="status">{note.text}</p>}
     </section>

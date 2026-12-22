@@ -5,7 +5,7 @@ tickets. Admins only (Manage Server, checked through the bot); every change is p
     POST /servers/{id}/colours/defaults POST /servers/{id}/colours/panel {channel}
     GET  /servers/{id}/rolemenus        POST /servers/{id}/rolemenus (create)   PATCH|DELETE /servers/{id}/rolemenus/{n}
     POST /servers/{id}/embeds/send      PUT  /servers/{id}/embeds/saved         (templates)
-    GET  /servers/{id}/tickets          POST /servers/{id}/tickets/{thread}/close
+    GET  /servers/{id}/tickets          POST /servers/{id}/tickets/{ticket}/close|reopen|delete
 """
 
 from __future__ import annotations
@@ -416,35 +416,81 @@ def add_routes(api, app: web.Application) -> None:
             raise Problem("Tickets are offline right now.", status=503)
         return cog
 
+    def ticket_row(guild, channel_id, t: dict) -> dict:
+        opener = guild.get_member(int(t.get("user") or 0))
+        claimed = guild.get_member(int(t.get("claimed") or 0)) if t.get("claimed") else None
+        closer = guild.get_member(int(t.get("closed_by") or 0)) if t.get("closed_by") else None
+        return {"thread": str(channel_id), "number": int(t.get("n") or 0), "kind": t.get("kind") or "support",
+                "topic": t.get("topic") or "", "at": int(t.get("at") or 0),
+                "member": getattr(opener, "display_name", None) or "Someone who left",
+                "claimed": getattr(claimed, "display_name", None),
+                "closed_at": int(t.get("closed_at") or 0) or None,
+                "closed_by": getattr(closer, "display_name", None), "reason": t.get("reason") or None,
+                "url": f"https://discord.com/channels/{guild.id}/{channel_id}"}
+
     async def tickets_get(request, guild, uid, body):
         config = tickets_cog().config(guild.id)
-        rows = []
-        for thread_id, t in sorted((config.get("open") or {}).items(), key=lambda kv: -float(kv[1].get("at") or 0)):
-            opener = guild.get_member(int(t.get("user") or 0))
-            claimed = guild.get_member(int(t.get("claimed") or 0)) if t.get("claimed") else None
-            rows.append({"thread": str(thread_id), "number": int(t.get("n") or 0), "kind": t.get("kind") or "support",
-                         "topic": t.get("topic") or "", "at": int(t.get("at") or 0),
-                         "member": getattr(opener, "display_name", None) or "Someone who left",
-                         "claimed": getattr(claimed, "display_name", None),
-                         "url": f"https://discord.com/channels/{guild.id}/{thread_id}"})
-        return {"open": rows, "channel": str(config["channel"]) if config.get("channel") else None,
+        newest = sorted((config.get("open") or {}).items(), key=lambda kv: -float(kv[1].get("at") or 0))
+        closed = sorted((config.get("closed") or {}).items(), key=lambda kv: -float(kv[1].get("closed_at") or 0))
+        return {"open": [ticket_row(guild, cid, t) for cid, t in newest],
+                "closed": [ticket_row(guild, cid, t) for cid, t in closed],
+                "channel": str(config["channel"]) if config.get("channel") else None,
+                "mode": "threads" if config.get("mode") == "threads" else "channels",
                 "counter": int(config.get("counter") or 0)}
+
+    async def ticket_channel(guild, ticket_id: int):
+        channel = guild.get_channel(ticket_id) or (guild.get_thread(ticket_id) if hasattr(guild, "get_thread") else None)
+        if channel is None:
+            try:
+                channel = await api.bot.fetch_channel(ticket_id)
+            except discord.NotFound:
+                raise Problem("That ticket's channel is gone.", status=404) from None
+        return channel
+
+    def ticket_id(request) -> int:
+        raw = request.match_info.get("thread", "0") or "0"
+        if not raw.isdigit():
+            raise Problem("That isn't a ticket.", status=404)
+        return int(raw)
 
     async def tickets_close(request, guild, uid, body):
         cog = tickets_cog()
-        thread_id = int(request.match_info.get("thread", "0") or 0)
-        if str(thread_id) not in (cog.config(guild.id).get("open") or {}):
+        tid = ticket_id(request)
+        if str(tid) not in (cog.config(guild.id).get("open") or {}):
             raise Problem("That ticket isn't open.", status=404)
-        thread = guild.get_thread(thread_id) if hasattr(guild, "get_thread") else None
-        if thread is None:
-            thread = await api.bot.fetch_channel(thread_id)
+        thread = await ticket_channel(guild, tid)
         closer = await api.member(guild, uid)
         reason = (str(body.get("reason") or "").strip()[:300] or "Closed on the dashboard")
         said = await cog.close_ticket(thread, closer, reason)
-        await audit(api, guild, uid, "Tickets", [f"Closed ticket <#{thread_id}>: {reason}"])
+        await audit(api, guild, uid, "Tickets", [f"Closed ticket <#{tid}>: {reason}"])
+        out = await tickets_get(request, guild, uid, body)
+        out["said"] = said
+        return out
+
+    async def tickets_reopen(request, guild, uid, body):
+        cog = tickets_cog()
+        tid = ticket_id(request)
+        if str(tid) not in (cog.config(guild.id).get("closed") or {}):
+            raise Problem("That ticket isn't closed.", status=404)
+        said = await cog.reopen(await ticket_channel(guild, tid), await api.member(guild, uid))
+        await audit(api, guild, uid, "Tickets", [f"Reopened ticket <#{tid}>"])
+        out = await tickets_get(request, guild, uid, body)
+        out["said"] = said
+        return out
+
+    async def tickets_delete(request, guild, uid, body):
+        cog = tickets_cog()
+        tid = ticket_id(request)
+        record = (cog.config(guild.id).get("closed") or {}).get(str(tid))
+        if record is None:
+            raise Problem("Only closed tickets can be deleted. Close it first.", status=404)
+        said = await cog.delete_ticket(await ticket_channel(guild, tid), await api.member(guild, uid))
+        await audit(api, guild, uid, "Tickets", [f"Deleted ticket #{int(record.get('n') or 0):04d}"])
         out = await tickets_get(request, guild, uid, body)
         out["said"] = said
         return out
 
     r.add_get(f"{prefix}/tickets", guarded(tickets_get))
     r.add_post(f"{prefix}/tickets/{{thread}}/close", guarded(tickets_close, True))
+    r.add_post(f"{prefix}/tickets/{{thread}}/reopen", guarded(tickets_reopen, True))
+    r.add_post(f"{prefix}/tickets/{{thread}}/delete", guarded(tickets_delete, True))

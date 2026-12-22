@@ -1,11 +1,16 @@
-"""Support tickets: a panel button opens a private thread, staff claim it, closing saves a transcript.
+"""Support tickets, Ticketmaster-style: a panel button opens a private channel, staff claim it, closing locks
+it with Transcript / Reopen / Delete buttons, and the transcript goes to the log channel and the member.
 
 Flow:
 1. `ticket setup #channel @staff #logs` posts a panel with an "Open a ticket" button.
-2. A member presses it, says what they need in a short form, and gets a private thread in that
-   channel. Only they, the staff role and people with Manage Threads can see it.
-3. Staff press "Claim" to take it. "Close" (or `ticket close [reason]`) saves an HTML transcript to
-   the log channel, DMs a copy to the member, and locks and archives the thread.
+2. A member presses it, says what they need in a short form, and gets their own channel (`ticket-0001-name`)
+   in the 🎫 Tickets category. Only they, the staff role and admins can see it; staff are pinged.
+3. Staff press **Claim** to take it. **Close** asks to confirm, saves an HTML transcript to the log channel,
+   DMs a copy to the member, takes the member out of the channel and renames it `closed-0001-name`.
+   Staff then get **Transcript**, **Reopen** and **Delete**.
+
+In a ticket: `ticket add @member`, `ticket remove @member`, `ticket rename <name>`, `ticket claim`,
+`ticket unclaim`, `ticket close [reason]`, `ticket reopen`, `ticket delete`.
 
 Ticket types: besides support, a server can have **verification** tickets (staff check a newcomer, then
 press Approve to give them the verified role) and **NSFW access** tickets (staff check the member is 18+,
@@ -13,8 +18,11 @@ then Approve gives the NSFW role; anyone holding an under-18 age role can't open
 button on the panel. `ticket type verify @Verified [@Unverified]`, `ticket type nsfw @NSFW [@-18]`,
 `ticket type support on|off`, `ticket type <type> off`.
 
+`ticket mode threads` switches new tickets back to private threads in the panel's channel (the old way);
+tickets opened that way keep working either way.
+
 The buttons use fixed custom ids and are registered as persistent views, so they keep working after
-a restart. Open tickets live in the server's "tickets" config.
+a restart. Open tickets live in the server's "tickets" config ("open"; closed channels wait in "closed").
 """
 
 from __future__ import annotations
@@ -55,8 +63,14 @@ KINDS = {
              "Staff may ask you to confirm your age before approving", "nsfw", "is asking for NSFW access"),
 }
 DEFAULT_TITLE = "Need help?"
-DEFAULT_TEXT = ("Press **Open a ticket** and tell us what's up. You'll get a private thread with the staff team, "
+DEFAULT_TEXT = ("Press **Open a ticket** and tell us what's up. You'll get a private channel with the staff team, "
                 "nobody else can see it.")
+CATEGORY_NAME = "🎫 Tickets"
+CATEGORY_LIMIT = 50                       # Discord's channels-per-category limit
+TRANSCRIPT_ID = "syke:ticket:transcript"
+REOPEN_ID = "syke:ticket:reopen"
+DELETE_ID = "syke:ticket:delete"
+THREAD_TYPES = (discord.ChannelType.private_thread, discord.ChannelType.public_thread)
 DEFAULT_LIMIT = 1
 TRANSCRIPT_LIMIT = 5000
 TOPIC_MAX = 300
@@ -221,6 +235,31 @@ def transcript_html(title: str, subtitle: str, records: list[dict]) -> str:
 
 # Views
 
+def uses_threads(config: dict) -> bool:
+    """New tickets open as private threads only when an admin chose `ticket mode threads`."""
+    return config.get("mode") == "threads"
+
+
+def is_thread(channel) -> bool:
+    return getattr(channel, "type", None) in THREAD_TYPES
+
+
+def member_overwrite() -> discord.PermissionOverwrite:
+    return discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True,
+                                       attach_files=True, embed_links=True, add_reactions=True)
+
+
+def staff_overwrite() -> discord.PermissionOverwrite:
+    return discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True,
+                                       attach_files=True, embed_links=True, manage_messages=True)
+
+
+def bot_overwrite() -> discord.PermissionOverwrite:
+    return discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True,
+                                       embed_links=True, attach_files=True, manage_channels=True,
+                                       manage_messages=True)
+
+
 class TopicModal(discord.ui.Modal):
     def __init__(self, cog: "Tickets", kind: str = "support") -> None:
         meta = KINDS.get(kind, KINDS["support"])
@@ -319,6 +358,69 @@ class ControlView(discord.ui.View):
     async def deny_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await deny_clicked(self.cog, interaction)
 
+    @discord.ui.button(label="Transcript", emoji="📄", style=discord.ButtonStyle.secondary, custom_id=TRANSCRIPT_ID)
+    async def transcript_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await transcript_clicked(self.cog, interaction)
+
+    @discord.ui.button(label="Reopen", emoji="🔓", style=discord.ButtonStyle.success, custom_id=REOPEN_ID)
+    async def reopen_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await reopen_clicked(self.cog, interaction)
+
+    @discord.ui.button(label="Delete", emoji="⛔", style=discord.ButtonStyle.danger, custom_id=DELETE_ID)
+    async def delete_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await delete_clicked(self.cog, interaction)
+
+
+async def _closed_staff(cog: "Tickets", interaction: discord.Interaction) -> dict | None:
+    config, ticket = cog.closed_of(interaction.channel)
+    if ticket is None:
+        await interaction.response.send_message("This ticket isn't closed.", ephemeral=True)
+        return None
+    if not is_staff(interaction.user, config):
+        await interaction.response.send_message("Only staff can do that.", ephemeral=True)
+        return None
+    return ticket
+
+
+async def transcript_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+    config, ticket = cog.closed_of(interaction.channel)
+    if ticket is None:
+        config, ticket = cog.ticket_of(interaction.channel)
+    if ticket is None or not is_staff(interaction.user, config):
+        await interaction.response.send_message("Only staff can get the transcript.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    file, count = await cog.transcript(interaction.channel, ticket)
+    await interaction.followup.send(f"📄 {count} message(s).", file=file, ephemeral=True)
+
+
+async def reopen_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+    if await _closed_staff(cog, interaction) is None:
+        return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    await interaction.followup.send(await cog.reopen(interaction.channel, interaction.user), ephemeral=True)
+
+
+async def delete_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
+    if await _closed_staff(cog, interaction) is None:
+        return
+    await interaction.response.send_message("⛔ Deleting this ticket in 5 seconds…")
+    await cog.delete_ticket(interaction.channel, interaction.user, delay=5)
+
+
+def closed_card(cog: "Tickets", number: int, closer, reason: str | None) -> discord.ui.LayoutView:
+    """Posted in a channel ticket once it's closed: the member is out, staff decide what happens next."""
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(panel(
+        text(f"## 🔒 Ticket #{number:04d} closed\nClosed by {closer.mention}" + (f": {reason}" if reason else ".")),
+        line(),
+        controls(_button("Transcript", "📄", discord.ButtonStyle.secondary, TRANSCRIPT_ID, transcript_clicked, cog),
+                 _button("Reopen", "🔓", discord.ButtonStyle.success, REOPEN_ID, reopen_clicked, cog),
+                 _button("Delete", "⛔", discord.ButtonStyle.danger, DELETE_ID, delete_clicked, cog)),
+        text(subtext("Staff only · the transcript went to the log channel and the member")),
+        colour=DANGER))
+    return view
+
 
 async def approve_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
     await interaction.response.defer(ephemeral=True, thinking=True)
@@ -366,7 +468,7 @@ def panel_card(cog: "Tickets", config: dict) -> discord.ui.LayoutView:
     kinds = kinds_on(config) or ["support"]
     title = config.get("title") or (DEFAULT_TITLE if kinds == ["support"] else "Talk to staff")
     body = config.get("text") or (DEFAULT_TEXT if kinds == ["support"] else
-                                  "Pick what you need below. You'll get a private thread with the staff team.")
+                                  "Pick what you need below. You'll get a private channel with the staff team.")
     buttons = []
     for kind in kinds:
         if kind == "support":
@@ -430,6 +532,47 @@ class Tickets(commands.Cog):
         config = self.config(guild.id)
         return config, (config.get("open") or {}).get(str(getattr(channel, "id", 0)))
 
+    def closed_of(self, channel) -> tuple[dict, dict | None]:
+        guild = getattr(channel, "guild", None)
+        if guild is None:
+            return {}, None
+        config = self.config(guild.id)
+        return config, (config.get("closed") or {}).get(str(getattr(channel, "id", 0)))
+
+    async def ticket_category(self, guild, config: dict):
+        """The 🎫 Tickets category (made the first time): hidden from everyone but staff and SYKE.
+        Discord allows 50 channels in a category, so a full one spills into "🎫 Tickets 2", "🎫 Tickets 3"…"""
+        category = guild.get_channel(config.get("category") or 0)
+        if category is None:
+            category = discord.utils.find(lambda c: c.name.lower() in (CATEGORY_NAME.lower(), "tickets"),
+                                          getattr(guild, "categories", []) or [])
+            if category is None:
+                category = await self._new_category(guild, config, CATEGORY_NAME)
+            self.bot.storage.update_config(guild.id, CONFIG, category=category.id)
+        if len(getattr(category, "channels", []) or []) < CATEGORY_LIMIT:
+            return category
+        for n in range(2, 10):
+            name = f"{CATEGORY_NAME} {n}"
+            spill = discord.utils.find(lambda c: c.name == name, getattr(guild, "categories", []) or [])
+            if spill is None:
+                return await self._new_category(guild, config, name)
+            if len(getattr(spill, "channels", []) or []) < CATEGORY_LIMIT:
+                return spill
+        return category                     # 450 tickets waiting: Discord refuses, and the member is told why
+
+    async def _new_category(self, guild, config: dict, name: str):
+        overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False), guild.me: bot_overwrite()}
+        staff = guild.get_role(config.get("staff") or 0)
+        if staff is not None:
+            overwrites[staff] = staff_overwrite()
+        return await guild.create_category(name, overwrites=overwrites, reason="SYKE tickets")
+
+    async def log_event(self, guild, config: dict, card: discord.Embed) -> None:
+        channel = guild.get_channel(config.get("log") or 0)
+        if channel is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await channel.send(embed=card, allowed_mentions=discord.AllowedMentions.none())
+
     async def open_ticket(self, guild, member, topic: str, kind: str = "support") -> tuple[bool, str]:
         config = self.config(guild.id)
         channel = guild.get_channel(config.get("channel") or 0)
@@ -442,25 +585,40 @@ class Tickets(commands.Cog):
         if len(existing) >= int(config.get("limit") or DEFAULT_LIMIT):
             return False, f"You already have a ticket open: <#{existing[0]}>"
         number = int(config.get("counter") or 0) + 1
+        staff = guild.get_role(config.get("staff") or 0)
         try:
-            thread = await channel.create_thread(name=thread_name(number, member, kind),
-                                                 type=discord.ChannelType.private_thread,
-                                                 invitable=False, auto_archive_duration=10080,
-                                                 reason=f"Ticket #{number} for {member}")
-            await thread.add_user(member)
+            if uses_threads(config):
+                thread = await channel.create_thread(name=thread_name(number, member, kind),
+                                                     type=discord.ChannelType.private_thread,
+                                                     invitable=False, auto_archive_duration=10080,
+                                                     reason=f"Ticket #{number} for {member}")
+                await thread.add_user(member)
+            else:
+                category = await self.ticket_category(guild, config)
+                overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                              guild.me: bot_overwrite(), member: member_overwrite()}
+                if staff is not None:
+                    overwrites[staff] = staff_overwrite()
+                thread = await guild.create_text_channel(
+                    thread_name(number, member, kind), category=category, overwrites=overwrites,
+                    topic=f"Ticket #{number} for {member} · {topic[:200]}", reason=f"Ticket #{number} for {member}")
         except discord.HTTPException:
-            log.warning("Couldn't open a ticket thread in %s", guild.id, exc_info=True)
-            return False, ("SYKE couldn't make the thread. It needs **Create Private Threads**, **Manage Threads** "
-                           f"and **Send Messages in Threads** in {channel.mention}.")
+            log.warning("Couldn't open a ticket in %s", guild.id, exc_info=True)
+            return False, ("SYKE couldn't make the ticket. It needs **Create Private Threads** and **Manage Threads**."
+                           if uses_threads(config) else
+                           "SYKE couldn't make the ticket channel. It needs **Manage Channels** and **Manage Roles**, "
+                           f"and the {CATEGORY_NAME} category may be full: staff can delete closed tickets.")
         tickets = dict(config.get("open") or {})
         tickets[str(thread.id)] = {"user": member.id, "n": number, "at": time.time(), "topic": topic[:TOPIC_MAX],
                                    "claimed": None, "kind": kind}
         self.bot.storage.update_config(guild.id, CONFIG, counter=number, open=tickets)
-        staff = guild.get_role(config.get("staff") or 0)
         role = guild.get_role(kind_role(config, kind) or 0)
         with contextlib.suppress(discord.HTTPException):
             await thread.send(view=ticket_card(self, number, member, topic, staff, kind, role),
                               allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False))
+        opened = embed(f"🎫 Ticket #{number:04d} opened", f"{member.mention} {DOT} {thread.mention}\n>>> {topic[:300]}",
+                       BRAND)
+        await self.log_event(guild, config, opened)
         return True, f"Your ticket is open: {thread.mention}"
 
     def can_close(self, channel, user) -> str | None:
@@ -595,21 +753,85 @@ class Tickets(commands.Cog):
                 with contextlib.suppress(discord.HTTPException):
                     await log_channel.send(embed=log_card, file=discord.File(io.BytesIO(data), filename=file.filename))
             opener = guild.get_member(ticket.get("user") or 0)
+            if opener is None and ticket.get("user") and hasattr(guild, "fetch_member"):
+                with contextlib.suppress(discord.HTTPException):
+                    opener = await guild.fetch_member(int(ticket["user"]))
             if opener is not None and data:
                 dm = embed(f"Your ticket in {guild.name} was closed", reason or "Thanks for reaching out.", OK)
                 with contextlib.suppress(discord.HTTPException, AttributeError):
                     await opener.send(embed=dm, file=discord.File(io.BytesIO(data), filename=file.filename))
             tickets = dict(config.get("open") or {})
             tickets.pop(str(thread.id), None)
-            self.bot.storage.update_config(guild.id, CONFIG, open=tickets)
-            closed = embed("🔒 Ticket closed", f"Closed by {closer.mention}" + (f": {reason}" if reason else "."), DANGER)
+            if is_thread(thread):
+                self.bot.storage.update_config(guild.id, CONFIG, open=tickets)
+                closed = embed("🔒 Ticket closed", f"Closed by {closer.mention}" + (f": {reason}" if reason else "."),
+                               DANGER)
+                with contextlib.suppress(discord.HTTPException):
+                    await thread.send(embed=closed)
+                with contextlib.suppress(discord.HTTPException):
+                    await thread.edit(archived=True, locked=True, reason=f"Ticket closed by {closer}")
+                return "Closed."
+            done = dict(config.get("closed") or {})
+            done[str(thread.id)] = {**ticket, "closed_by": closer.id, "closed_at": time.time(), "reason": reason}
+            self.bot.storage.update_config(guild.id, CONFIG, open=tickets, closed=done)
+            if opener is not None:                       # the member leaves the channel; staff keep it
+                with contextlib.suppress(discord.HTTPException):
+                    await thread.set_permissions(opener, overwrite=None, reason=f"Ticket closed by {closer}")
             with contextlib.suppress(discord.HTTPException):
-                await thread.send(embed=closed)
+                await thread.edit(name=re.sub(r"^[a-z]+-", "closed-", thread.name, count=1)[:100],
+                                  reason=f"Ticket closed by {closer}")
             with contextlib.suppress(discord.HTTPException):
-                await thread.edit(archived=True, locked=True, reason=f"Ticket closed by {closer}")
+                await thread.send(view=closed_card(self, int(ticket.get("n") or 0), closer, reason),
+                                  allowed_mentions=discord.AllowedMentions.none())
             return "Closed."
         finally:
             self.closing.discard(thread.id)
+
+    async def reopen(self, channel, staff_member) -> str:
+        config, ticket = self.closed_of(channel)
+        if ticket is None:
+            return "This ticket isn't closed."
+        guild = channel.guild
+        done = dict(config.get("closed") or {})
+        done.pop(str(channel.id), None)
+        tickets = dict(config.get("open") or {})
+        tickets[str(channel.id)] = {k: v for k, v in ticket.items() if k not in ("closed_by", "closed_at", "reason")}
+        self.bot.storage.update_config(guild.id, CONFIG, open=tickets, closed=done)
+        opener = guild.get_member(ticket.get("user") or 0)
+        if opener is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await channel.set_permissions(opener, overwrite=member_overwrite(), reason=f"Reopened by {staff_member}")
+        prefix = KINDS.get(ticket.get("kind") or "support", KINDS["support"])[6]
+        with contextlib.suppress(discord.HTTPException):
+            await channel.edit(name=re.sub(r"^closed-", f"{prefix}-", channel.name, count=1)[:100])
+        with contextlib.suppress(discord.HTTPException):
+            await channel.send(embed=embed("🔓 Ticket reopened", f"By {staff_member.mention}. "
+                                           + (f"{opener.mention} can see it again." if opener else ""), OK),
+                               allowed_mentions=discord.AllowedMentions(users=True))
+        return "Reopened."
+
+    async def delete_ticket(self, channel, staff_member, delay: float = 0) -> str:
+        config, ticket = self.closed_of(channel)
+        if ticket is None:
+            return "Only closed tickets can be deleted."
+        if delay:
+            import asyncio
+            await asyncio.sleep(delay)
+        done = dict(config.get("closed") or {})
+        done.pop(str(channel.id), None)
+        self.bot.storage.update_config(channel.guild.id, CONFIG, closed=done)
+        with contextlib.suppress(discord.HTTPException):
+            await channel.delete(reason=f"Ticket deleted by {staff_member}")
+        return "Deleted."
+
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel) -> None:
+        config = self.config(channel.guild.id)
+        tickets, done = dict(config.get("open") or {}), dict(config.get("closed") or {})
+        gone = tickets.pop(str(channel.id), None) is not None
+        gone = done.pop(str(channel.id), None) is not None or gone
+        if gone:
+            self.bot.storage.update_config(channel.guild.id, CONFIG, open=tickets, closed=done)
 
     @commands.Cog.listener()
     async def on_raw_thread_delete(self, payload) -> None:
@@ -635,21 +857,27 @@ class Tickets(commands.Cog):
     def help_text(self, p: str) -> str:
         return (f"`{p}ticket <what you need>` opens a private ticket, or press the button on the ticket panel.\n"
                 f"In a ticket: `{p}ticket close [reason]`, `{p}ticket add @member`, `{p}ticket remove @member`.\n"
-                f"Staff: `{p}ticket claim`, `{p}ticket rename <name>`.\n"
+                f"Staff: `{p}ticket claim`, `{p}ticket unclaim`, `{p}ticket rename <name>`, `{p}ticket reopen`, "
+                f"`{p}ticket delete`.\n"
                 f"Admins: `{p}ticket setup #channel @staff #logs`, `{p}ticket panel`, `{p}ticket settings`, "
-                f"`{p}ticket off`.")
+                f"`{p}ticket mode channels|threads`, `{p}ticket off`.")
 
     @ticket.command(name="setup", description="Post the ticket panel and pick who handles tickets")
-    @app_commands.describe(channel="Where the panel goes; tickets open as private threads here",
+    @app_commands.describe(channel="Where the panel goes",
                            staff="The role that handles tickets", logs="Where closed-ticket transcripts go")
     @moderator("manage_guild")
     async def ticket_setup(self, ctx: commands.Context, channel: discord.TextChannel,
                            staff: Optional[discord.Role] = None, logs: Optional[discord.TextChannel] = None) -> None:
         perms = channel.permissions_for(ctx.guild.me)
-        missing = [name for name, ok in (("Send Messages", perms.send_messages), ("Embed Links", perms.embed_links),
-                                          ("Create Private Threads", perms.create_private_threads),
-                                          ("Send Messages in Threads", perms.send_messages_in_threads),
-                                          ("Manage Threads", perms.manage_threads)) if not ok]
+        mine = ctx.guild.me.guild_permissions
+        needs = [("Send Messages", perms.send_messages), ("Embed Links", perms.embed_links)]
+        if uses_threads(self.config(ctx.guild.id)):
+            needs += [("Create Private Threads", perms.create_private_threads),
+                      ("Send Messages in Threads", perms.send_messages_in_threads), ("Manage Threads", perms.manage_threads)]
+        else:
+            needs += [("Manage Channels", mine.manage_channels or mine.administrator),
+                      ("Manage Roles", mine.manage_roles or mine.administrator)]
+        missing = [name for name, ok in needs if not ok]
         if missing:
             await ctx.reply(embed=problem("SYKE needs more permissions",
                                           f"Give SYKE {', '.join(f'**{m}**' for m in missing)} in {channel.mention}."),
@@ -664,7 +892,9 @@ class Tickets(commands.Cog):
                             ephemeral=True)
             return
         self.bot.storage.update_config(ctx.guild.id, CONFIG, panel=panel.id)
-        body = f"Panel posted in {channel.mention}. Tickets open as private threads there."
+        body = f"Panel posted in {channel.mention}. " + (
+            "Tickets open as private threads there." if uses_threads(config)
+            else f"Each ticket gets its own private channel in **{CATEGORY_NAME}**.")
         body += f"\nStaff role: {staff.mention}" if staff else "\nNo staff role: only people with Manage Threads see tickets."
         body += f"\nTranscripts go to {logs.mention}" if logs else "\nNo log channel: transcripts only go to the member."
         await ctx.reply(embed=embed("Tickets on 🎫", body, OK), ephemeral=True)
@@ -693,8 +923,12 @@ class Tickets(commands.Cog):
             return
         staff = f"<@&{config['staff']}>" if config.get("staff") else "Manage Threads only"
         logs = f"<#{config['log']}>" if config.get("log") else "DM only"
-        lines = [f"**Panel:** <#{config['channel']}>", f"**Staff:** {staff}", f"**Transcripts:** {logs}",
-                 f"**Open now:** {len(config.get('open') or {})}",
+        where = ("private threads in the panel's channel" if uses_threads(config) else
+                 f"private channels in <#{config['category']}>" if config.get("category") else
+                 f"private channels in {CATEGORY_NAME} (made with the first ticket)")
+        lines = [f"**Panel:** <#{config['channel']}>", f"**Tickets open as:** {where}", f"**Staff:** {staff}",
+                 f"**Transcripts:** {logs}", f"**Open now:** {len(config.get('open') or {})}",
+                 f"**Closed, waiting to be deleted:** {len(config.get('closed') or {})}",
                  f"**Tickets so far:** {config.get('counter') or 0}"]
         await ctx.reply(embed=embed("🎫 Tickets", "\n".join(lines)), ephemeral=True)
 
@@ -796,9 +1030,12 @@ class Tickets(commands.Cog):
         if ticket is None:
             return
         try:
-            await ctx.channel.add_user(member)
+            if is_thread(ctx.channel):
+                await ctx.channel.add_user(member)
+            else:
+                await ctx.channel.set_permissions(member, overwrite=member_overwrite(), reason=f"Added by {ctx.author}")
         except discord.HTTPException:
-            await ctx.reply("Couldn't add them. SYKE needs Manage Threads.", ephemeral=True)
+            await ctx.reply("Couldn't add them. SYKE needs Manage Channels and Manage Roles.", ephemeral=True)
             return
         await ctx.reply(f"Added {member.mention} to the ticket.")
 
@@ -814,9 +1051,12 @@ class Tickets(commands.Cog):
             await ctx.reply("That's the person the ticket is for. Close it instead.", ephemeral=True)
             return
         try:
-            await ctx.channel.remove_user(member)
+            if is_thread(ctx.channel):
+                await ctx.channel.remove_user(member)
+            else:
+                await ctx.channel.set_permissions(member, overwrite=None, reason=f"Removed by {ctx.author}")
         except discord.HTTPException:
-            await ctx.reply("Couldn't remove them. SYKE needs Manage Threads.", ephemeral=True)
+            await ctx.reply("Couldn't remove them. SYKE needs Manage Channels and Manage Roles.", ephemeral=True)
             return
         await ctx.reply(f"Removed {member.mention} from the ticket.")
 
@@ -829,7 +1069,60 @@ class Tickets(commands.Cog):
         if ticket is None or not is_staff(ctx.author, config):
             await ctx.reply("Staff can rename open tickets, from inside the ticket.", ephemeral=True)
             return
-        clean = f"{ticket.get('n', 0):04d}-{name}"[:100]
+        slug = re.sub(r"[^a-z0-9_-]+", "-", name.lower()).strip("-")[:60] or "ticket"
+        clean = f"{ticket.get('n', 0):04d}-{slug}"[:100] if is_thread(ctx.channel) else \
+            f"ticket-{ticket.get('n', 0):04d}-{slug}"[:100]
         with contextlib.suppress(discord.HTTPException):
             await ctx.channel.edit(name=clean)
         await ctx.reply(f"Renamed to **{clean}**.")
+
+    @ticket.command(name="unclaim", description="Give this ticket back (staff)")
+    @app_commands.guild_only()
+    @commands.guild_only()
+    async def ticket_unclaim(self, ctx: commands.Context) -> None:
+        config, ticket = self.ticket_of(ctx.channel)
+        if ticket is None or not is_staff(ctx.author, config):
+            await ctx.reply("Staff can unclaim open tickets, from inside the ticket.", ephemeral=True)
+            return
+        tickets = dict(config.get("open") or {})
+        tickets[str(ctx.channel.id)] = {**ticket, "claimed": None}
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, open=tickets)
+        await ctx.reply("Unclaimed. Any staff member can take it now.")
+
+    @ticket.command(name="reopen", description="Reopen this closed ticket (staff)")
+    @app_commands.guild_only()
+    @commands.guild_only()
+    async def ticket_reopen(self, ctx: commands.Context) -> None:
+        config, ticket = self.closed_of(ctx.channel)
+        if ticket is None or not is_staff(ctx.author, config):
+            await ctx.reply("Staff can reopen closed tickets, from inside the ticket.", ephemeral=True)
+            return
+        await ctx.reply(await self.reopen(ctx.channel, ctx.author), ephemeral=True)
+
+    @ticket.command(name="delete", description="Delete this closed ticket (staff)")
+    @app_commands.guild_only()
+    @commands.guild_only()
+    async def ticket_delete(self, ctx: commands.Context) -> None:
+        config, ticket = self.closed_of(ctx.channel)
+        if ticket is None or not is_staff(ctx.author, config):
+            await ctx.reply("Staff can delete closed tickets, from inside the ticket. Close it first.", ephemeral=True)
+            return
+        await ctx.reply("⛔ Deleting this ticket in 5 seconds…")
+        await self.delete_ticket(ctx.channel, ctx.author, delay=5)
+
+    @ticket.command(name="mode", description="Open tickets as private channels (default) or private threads")
+    @app_commands.describe(mode="channels or threads")
+    @moderator("manage_guild")
+    async def ticket_mode(self, ctx: commands.Context, mode: str = "") -> None:
+        mode = mode.lower().strip()
+        if mode not in ("channels", "channel", "threads", "thread"):
+            now = "private threads" if uses_threads(self.config(ctx.guild.id)) else "private channels"
+            await ctx.reply(embed=embed("🎫 Ticket mode", f"New tickets open as **{now}**.\n"
+                                        f"`{self.p(ctx)}ticket mode channels` or `{self.p(ctx)}ticket mode threads`"),
+                            ephemeral=True)
+            return
+        threads = mode.startswith("thread")
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, mode="threads" if threads else "channels")
+        await ctx.reply(embed=embed("🎫 Saved", "New tickets open as **private threads** in the panel's channel."
+                                    if threads else f"New tickets open as **private channels** in {CATEGORY_NAME}.",
+                                    OK), ephemeral=True)
