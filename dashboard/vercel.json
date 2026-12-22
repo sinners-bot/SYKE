@@ -3,6 +3,7 @@
   "framework": "vite",
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://syke-production.up.railway.app/api/v1/:path*" },
+    { "source": "/transcripts/:id", "destination": "https://syke-production.up.railway.app/api/v1/transcripts/:id" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [

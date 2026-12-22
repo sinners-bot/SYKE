@@ -213,6 +213,21 @@ def _render_content(text: str, names: dict[int, str]) -> str:
     return body.replace("\n", "<br>")
 
 
+def _plain_content(text: str, names: dict[int, str]) -> str:
+    """Mentions and emojis as words, for the .txt transcript."""
+    def word(m: re.Match) -> str:
+        if m.group(1):
+            return f"@{names.get(int(m.group(1)), 'someone')}"
+        if m.group(2):
+            return f"@{names.get(int(m.group(2)), 'role')}"
+        if m.group(3):
+            return f"#{names.get(int(m.group(3)), 'channel')}"
+        if m.group(4):
+            return f":{m.group(4)}:"
+        return datetime.fromtimestamp(int(m.group(5)), timezone.utc).strftime("%d %b %Y %H:%M UTC")
+    return _MENTION.sub(word, text or "")
+
+
 def message_record(message) -> dict:
     names: dict[int, str] = {}
     for user in getattr(message, "mentions", []) or []:
@@ -230,6 +245,7 @@ def message_record(message) -> dict:
         "bot": bool(getattr(author, "bot", False)),
         "at": message.created_at,
         "content": _render_content(message.content or "", names),
+        "plain": _plain_content(message.content or "", names),
         "attachments": [(a.filename, a.url) for a in getattr(message, "attachments", []) or []],
         "embeds": [(e.title or "", e.description or "") for e in getattr(message, "embeds", []) or []
                    if e.title or e.description],
@@ -241,12 +257,12 @@ body{margin:0;background:#313338;color:#dbdee1;font:15px/1.4 'gg sans','Segoe UI
 header{background:#2b2d31;padding:20px 28px;border-bottom:1px solid #1f2023}
 header h1{margin:0 0 4px;font-size:20px;color:#f2f3f5}header p{margin:0;color:#b5bac1;font-size:13px}
 main{padding:12px 0}.msg{display:flex;gap:14px;padding:6px 28px}.msg:hover{background:#2e3035}
-.msg img.av{width:40px;height:40px;border-radius:50%;flex:none;background:#1e1f22}
+.msg .av{display:block;width:40px;height:40px;border-radius:50%;flex:none;background:#1e1f22}
 .who{font-weight:600;color:#f2f3f5}.bot{background:#5865f2;color:#fff;font-size:10px;padding:1px 4px;
 border-radius:3px;margin-left:5px;vertical-align:2px}.when{color:#949ba4;font-size:12px;margin-left:6px}
 .text{word-wrap:break-word;white-space:normal}.m{background:#3c4270;color:#c9cdfb;border-radius:3px;padding:0 2px}
 a{color:#00a8fc}.emb{border-left:4px solid #8b5cf6;background:#2b2d31;border-radius:4px;padding:8px 12px;
-margin-top:6px;max-width:520px}.emb b{display:block;color:#f2f3f5}.file{margin-top:4px}
+margin-top:6px;max-width:520px}.emb .et{display:block;font-weight:700;color:#f2f3f5}.file{margin-top:4px}
 footer{color:#949ba4;font-size:12px;padding:16px 28px 28px}
 code{background:#2b2d31;border-radius:3px;padding:1px 4px;font:13px Consolas,monospace}
 img.pic{display:block;max-width:360px;max-height:260px;border-radius:6px;margin-top:6px}
@@ -259,24 +275,56 @@ def transcript_html(title: str, subtitle: str, records: list[dict]) -> str:
         when = r["at"].astimezone(timezone.utc).strftime("%d %b %Y %H:%M")
         bits = [f'<div class="text">{r["content"]}</div>'] if r["content"] else []
         for heading, desc in r["embeds"]:
-            bits.append(f'<div class="emb"><b>{html.escape(heading)}</b>{_render_content(desc, {})}</div>')
+            bits.append(f'<div class="emb"><span class="et">{html.escape(heading)}</span>{_render_content(desc, {})}</div>')
         for name, url in r["attachments"]:
             if name.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp")):
                 bits.append(f'<a href="{html.escape(url)}"><img class="pic" src="{html.escape(url)}" alt="{html.escape(name)}"></a>')
             bits.append(f'<div class="file">📎 <a href="{html.escape(url)}">{html.escape(name)}</a></div>')
         tag = '<span class="bot">BOT</span>' if r["bot"] else ""
+        face = (f'<img class="av" src="{html.escape(r["avatar"])}" alt="">' if r["avatar"]
+                else '<span class="av"></span>')
         rows.append(
-            f'<div class="msg"><img class="av" src="{html.escape(r["avatar"])}" alt="">'
+            f'<div class="msg">{face}'
             f'<div><span class="who" title="@{html.escape(r["username"])}">{html.escape(r["author"])}</span>{tag}'
             f'<span class="when">{when} UTC</span>{"".join(bits)}</div></div>'
         )
     return (
-        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{html.escape(title)}</title><style>{TRANSCRIPT_CSS}</style></head><body>"
         f"<header><h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p></header>"
         f"<main>{''.join(rows) or '<p style=padding:0 28px>No messages.</p>'}</main>"
         f"<footer>{len(records)} message(s) · saved by SYKE</footer></body></html>"
     )
+
+
+def transcript_text(title: str, subtitle: str, records: list[dict]) -> str:
+    """The same conversation as plain text: Discord shows a .txt file readably, unlike a page's code."""
+    lines = [title, subtitle, "─" * 40, ""]
+    for r in records:
+        when = r["at"].astimezone(timezone.utc).strftime("%d %b %H:%M")
+        who = r["author"] + (" [BOT]" if r["bot"] else "")
+        body = (r.get("plain") or "").strip()
+        lines.append(f"[{when}] {who}: {body}" if body else f"[{when}] {who}:")
+        for heading, desc in r["embeds"]:
+            desc = re.sub(r"\*\*(.+?)\*\*", r"\1", _plain_content(desc, {})).replace("\n", " ")
+            lines.append("    ▌ " + " · ".join(x for x in (heading, desc) if x))
+        for name, url in r["attachments"]:
+            lines.append(f"    📎 {name} {url}")
+    lines += ["", f"{len(records)} message(s) · saved by SYKE"]
+    return "\n".join(lines)
+
+
+def transcript_link(bot, ident: str | None) -> str | None:
+    base = (getattr(getattr(bot, "settings", None), "dashboard_url", "") or "").rstrip("/")
+    return f"{base}/transcripts/{ident}" if base and ident else None
+
+
+def link_view(url: str | None, label: str = "View transcript") -> discord.ui.View | None:
+    if not url:
+        return None
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label=label, emoji="📄", url=url))
+    return view
 
 
 # Views
@@ -436,8 +484,11 @@ async def transcript_clicked(cog: "Tickets", interaction: discord.Interaction) -
         await interaction.response.send_message("Only staff can get the transcript.", ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True, thinking=True)
-    file, count = await cog.transcript(interaction.channel, ticket)
-    await interaction.followup.send(f"📄 {count} message(s).", file=file, ephemeral=True)
+    page, text, count = await cog.transcript(interaction.channel, ticket)
+    link = ticket.get("transcript")                  # saved when it closed; open tickets get the text only
+    files = cog.transcript_files(int(ticket.get("n") or 0), text, None if transcript_link(cog.bot, "x") else page)
+    await interaction.followup.send(f"📄 {count} message(s) so far.", files=files, ephemeral=True,
+                                    view=link_view(link) or discord.utils.MISSING)
 
 
 async def reopen_clicked(cog: "Tickets", interaction: discord.Interaction) -> None:
@@ -841,14 +892,37 @@ class Tickets(commands.Cog):
         await self.close_ticket(thread, staff_member, f"Approved: gave {role.name}")
         return f"Approved: {member.display_name} has {role.name} now."
 
-    async def transcript(self, thread, ticket: dict) -> tuple[discord.File, int]:
+    async def transcript(self, thread, ticket: dict) -> tuple[str, str, int]:
+        """(web page, plain text, message count) of a ticket's conversation so far."""
         records = []
         async for message in thread.history(limit=TRANSCRIPT_LIMIT, oldest_first=True):
             records.append(message_record(message))
         opened = datetime.fromtimestamp(ticket.get("at") or time.time(), timezone.utc).strftime("%d %b %Y %H:%M UTC")
-        page = transcript_html(f"Ticket #{ticket.get('n', 0):04d} · {thread.name}",
-                               f"{thread.guild.name} · opened {opened}", records)
-        return discord.File(io.BytesIO(page.encode()), filename=f"transcript-{ticket.get('n', 0):04d}.html"), len(records)
+        title = f"Ticket #{ticket.get('n', 0):04d} · {thread.name}"
+        subtitle = f"{thread.guild.name} · opened {opened}"
+        return transcript_html(title, subtitle, records), transcript_text(title, subtitle, records), len(records)
+
+    def keep_transcript(self, channel, ticket: dict, page: str, count: int) -> str | None:
+        """Store the page for the dashboard's transcript viewer; the link, or None when there's no dashboard."""
+        if not transcript_link(self.bot, "x"):
+            return None
+        try:
+            ident = self.bot.storage.save_transcript(channel.guild.id, channel.id, int(ticket.get("n") or 0),
+                                                     int(ticket.get("user") or 0), getattr(channel, "name", ""),
+                                                     count, page)
+        except Exception:                                # a full disk mustn't stop a ticket closing
+            log.warning("Couldn't store a transcript in %s", channel.guild.id, exc_info=True)
+            return None
+        return transcript_link(self.bot, ident)
+
+    @staticmethod
+    def transcript_files(number: int, text: str, page: str | None = None) -> list[discord.File]:
+        """The .txt reads well inside Discord. The page (code, in Discord's preview) only goes along when
+        there's no dashboard link to read it on."""
+        files = [discord.File(io.BytesIO(text.encode()), filename=f"transcript-{number:04d}.txt")]
+        if page:
+            files.append(discord.File(io.BytesIO(page.encode()), filename=f"transcript-{number:04d}.html"))
+        return files
 
     async def close_ticket(self, thread, closer, reason: str | None) -> str:
         config, ticket = self.ticket_of(thread)
@@ -868,28 +942,32 @@ class Tickets(commands.Cog):
             log_card.add_field(name="Topic", value=(ticket.get("topic") or "—")[:1024], inline=False)
             if reason:
                 log_card.add_field(name="Reason", value=reason[:1024], inline=False)
+            number = int(ticket.get("n") or 0)
             try:
-                file, count = await self.transcript(thread, ticket)
-                data = file.fp.getvalue()
+                page, text, count = await self.transcript(thread, ticket)
             except discord.HTTPException:
-                data, count = b"", 0
+                page, text, count = "", "", 0
+            link = self.keep_transcript(thread, ticket, page, count) if page else None
             log_card.set_footer(text=f"{count} message(s) in the transcript")
             log_channel = guild.get_channel(config.get("log") or 0)
-            saved = False                                # somewhere the transcript survives the channel
-            if log_channel is not None and data:
+            saved = bool(link)                           # somewhere the transcript survives the channel
+            if log_channel is not None and page:
                 with contextlib.suppress(discord.HTTPException):
-                    await log_channel.send(embed=log_card, file=discord.File(io.BytesIO(data), filename=file.filename))
+                    await log_channel.send(embed=log_card, view=link_view(link) or discord.utils.MISSING,
+                                           files=self.transcript_files(number, text, None if link else page))
                     saved = True
             opener = guild.get_member(ticket.get("user") or 0)
             if opener is None and ticket.get("user") and hasattr(guild, "fetch_member"):
                 with contextlib.suppress(discord.HTTPException):
                     opener = await guild.fetch_member(int(ticket["user"]))
-            if opener is not None and data:
-                dm = embed(f"Your ticket in {guild.name} was closed", reason or "Thanks for reaching out.", OK)
+            if opener is not None and page:
+                dm = embed(f"Your ticket in {guild.name} was closed", (reason or "Thanks for reaching out.") +
+                           ("\nThe whole conversation is below, and behind **View transcript**." if link else ""), OK)
                 with contextlib.suppress(discord.HTTPException, AttributeError):
-                    await opener.send(embed=dm, file=discord.File(io.BytesIO(data), filename=file.filename))
+                    await opener.send(embed=dm, view=link_view(link) or discord.utils.MISSING,
+                                      files=self.transcript_files(number, text, None if link else page))
                     saved = True
-            delete = not keeps_closed(config) and (saved or not data)
+            delete = not keeps_closed(config) and (saved or not page)
             tickets = dict(config.get("open") or {})
             tickets.pop(str(thread.id), None)
             if is_thread(thread):
@@ -906,7 +984,8 @@ class Tickets(commands.Cog):
                     await thread.edit(archived=True, locked=True, reason=f"Ticket closed by {closer}")
                 return "Closed."
             done = dict(config.get("closed") or {})
-            done[str(thread.id)] = {**ticket, "closed_by": closer.id, "closed_at": time.time(), "reason": reason}
+            done[str(thread.id)] = {**ticket, "closed_by": closer.id, "closed_at": time.time(), "reason": reason,
+                                    "transcript": link}
             self.bot.storage.update_config(guild.id, CONFIG, open=tickets, closed=done)
             if opener is not None:                       # the member leaves the channel; staff keep it
                 with contextlib.suppress(discord.HTTPException):

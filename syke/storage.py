@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -396,6 +397,18 @@ CREATE TABLE IF NOT EXISTS isolations (
     created_at   REAL NOT NULL,
     PRIMARY KEY (guild_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS ticket_transcripts (
+    id         TEXT PRIMARY KEY,               -- random: the link is /transcripts/<id>, behind a Discord login
+    guild_id   INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL DEFAULT 0,
+    number     INTEGER NOT NULL DEFAULT 0,
+    opener_id  INTEGER NOT NULL DEFAULT 0,
+    name       TEXT NOT NULL DEFAULT '',
+    messages   INTEGER NOT NULL DEFAULT 0,
+    html       TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ticket_transcripts_guild ON ticket_transcripts (guild_id, created_at);
 CREATE TABLE IF NOT EXISTS syke_memory (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id   INTEGER NOT NULL,
@@ -1900,6 +1913,31 @@ class Storage:
 
     def release(self, guild_id: int, user_id: int) -> bool:
         return bool(self._write("DELETE FROM isolations WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)))
+
+    # Ticket transcripts: the readable page behind a closed ticket's "View transcript" link.
+
+    def save_transcript(self, guild_id: int, channel_id: int, number: int, opener_id: int, name: str,
+                        messages: int, page: str) -> str:
+        ident = secrets.token_urlsafe(12)
+        self._write("INSERT INTO ticket_transcripts (id, guild_id, channel_id, number, opener_id, name, messages, html, "
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (ident, guild_id, channel_id, number, opener_id, name[:100], messages, page, time.time()))
+        return ident
+
+    def transcript(self, ident: str) -> dict | None:
+        rows = self._read("SELECT id, guild_id, channel_id, number, opener_id, name, messages, html, created_at "
+                          "FROM ticket_transcripts WHERE id = ?", (ident,))
+        if not rows:
+            return None
+        keys = ("id", "guild_id", "channel_id", "number", "opener_id", "name", "messages", "html", "created_at")
+        return dict(zip(keys, rows[0]))
+
+    def transcripts(self, guild_id: int, limit: int = 30) -> list[dict]:
+        """The newest transcripts of a server, without their pages."""
+        keys = ("id", "number", "opener_id", "name", "messages", "created_at")
+        rows = self._read("SELECT id, number, opener_id, name, messages, created_at FROM ticket_transcripts "
+                          "WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?", (guild_id, limit))
+        return [dict(zip(keys, row)) for row in rows]
 
     def home_guilds(self, user_id: int) -> list[int]:
         """Servers where SYKE knows this person, best first: most recent bond, then most messages."""

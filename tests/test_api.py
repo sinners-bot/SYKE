@@ -452,3 +452,42 @@ async def test_new_field_types_validate():
                                              match={"gid": str(GID)})))
     welcome = next(s for s in data["sections"] if s["key"] == "welcome")
     assert next(f for f in welcome["fields"] if f["key"] == "colour")["value"] == "#ff8800"
+
+
+async def test_login_returns_to_the_transcript_it_started_from():
+    a, *_ = make_api()
+    with pytest.raises(web.HTTPFound) as found:
+        await a.login(request("/api/v1/auth/login?next=/transcripts/abcdefgh12"))
+    state = auth.unsign(a.secret, parse_qs(urlparse(found.value.location).query)["state"][0])
+    assert state["r"] == "/transcripts/abcdefgh12"
+    for bad in ("https://evil.test/x", "//evil.test", "/transcripts/../../x", "/javascript:alert(1)"):
+        with pytest.raises(web.HTTPFound) as found:
+            await a.login(request(f"/api/v1/auth/login?next={bad}"))
+        state = auth.unsign(a.secret, parse_qs(urlparse(found.value.location).query)["state"][0])
+        assert "r" not in state
+
+
+async def test_transcripts_are_for_the_opener_and_staff_only():
+    a, bot, guild = make_api()
+    bot.storage.update_config(GID, "tickets", staff_roles=[77])
+    tid = bot.storage.save_transcript(GID, 700, 9, 5, "ticket-0009-lu", 2,
+                                      "<!DOCTYPE html><html><body>the conversation</body></html>")
+    members = {6: NS(id=6, guild_permissions=discord.Permissions.none(), roles=[NS(id=77)]),
+               8: NS(id=8, guild_permissions=discord.Permissions.none(), roles=[])}
+    guild.get_member = members.get
+    guild.owner_id = 1234
+
+    def page(uid=None, ident=tid):
+        return a.transcript_page(request(f"/api/v1/transcripts/{ident}", match={"tid": ident},
+                                         cookies=session(a, uid) if uid else None))
+    out = await page()
+    assert out.status == 401 and f"/api/auth/login?next=/transcripts/{tid}" in out.text
+    opener = await page(5)
+    assert opener.status == 200 and "the conversation" in opener.text
+    assert "default-src 'none'" in opener.headers["Content-Security-Policy"]                # no scripts run
+    assert (await page(6)).status == 200                                                   # a ticket role
+    stranger = await page(8)
+    assert stranger.status == 403 and "the conversation" not in stranger.text
+    assert (await page(5, "nope-not-real")).status == 404
+    assert (await page(5, "<script>")).status == 404
+    assert bot.storage.transcripts(GID)[0]["number"] == 9

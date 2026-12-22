@@ -199,7 +199,8 @@ async def test_ticket_open_limit_and_close(tmp_path):
     assert cog.can_close(thread, stranger)
     assert cog.can_close(thread, member) is None
     await cog.close_ticket(thread, member, "sorted")
-    assert logs.sent and logs.sent[-1].kwargs["file"].filename == "transcript-0001.html"
+    names = [f.filename for f in logs.sent[-1].kwargs["files"]]
+    assert names == ["transcript-0001.txt", "transcript-0001.html"]        # no dashboard here: the page goes too
     assert member.dms and thread.edits[-1]["archived"] and thread.edits[-1]["locked"]
     assert cog.config(GID)["open"] == {}
     assert (await cog.open_ticket(guild, member, "new problem"))[0]  # closed, so a new one is fine
@@ -610,7 +611,7 @@ async def test_channel_tickets_like_ticketmaster(tmp_path):
     closed_view = ticket.sent[-1].kwargs["view"]
     ids = {getattr(i, "custom_id", None) for i in closed_view.walk_children()}
     assert {tickets.TRANSCRIPT_ID, tickets.REOPEN_ID, tickets.DELETE_ID} <= ids
-    assert logs.sent[-1].kwargs["file"].filename == "transcript-0001.html" and member.dms
+    assert logs.sent[-1].kwargs["files"][0].filename == "transcript-0001.txt" and member.dms
 
     assert await cog.reopen(ticket, mod) == "Reopened."
     assert ticket.overwrites[member].view_channel and ticket.name == "ticket-0001-lu"
@@ -708,7 +709,7 @@ async def test_closed_tickets_are_deleted_after_the_transcript_is_saved(tmp_path
     await cog.open_ticket(guild, member, "")
     ticket = [c for c in guild.channels.values() if isinstance(c, TicketChannel)][0]
     said = await cog.close_ticket(ticket, mod, "sorted")
-    assert "deleted" in said and logs.sent[-1].kwargs["file"].filename == "transcript-0001.html"
+    assert "deleted" in said and logs.sent[-1].kwargs["files"][0].filename == "transcript-0001.txt"
     card = ticket.sent[-1].kwargs["view"]
     labels = {getattr(i, "label", None) for i in card.walk_children()}
     assert "Reopen" in labels and "Delete" not in labels                          # a countdown, not a choice
@@ -805,3 +806,30 @@ def test_picking_ticket_roles_and_who_gets_pinged():
     assert tickets.unpingable(guild, [mods, support]) == [support]
     guild.me = NS(guild_permissions=discord.Permissions(mention_everyone=True))
     assert tickets.unpingable(guild, [mods, support]) == []
+
+
+async def test_closing_saves_a_readable_transcript_and_links_to_it(tmp_path):
+    bot = make_bot(tmp_path)
+    bot.settings = replace(bot.settings, dashboard_url="https://sykebot.vercel.app")
+    cog = tickets.Tickets(bot)
+    panel_ch, logs = Channel(10, "support"), Channel(11, "ticket-logs")
+    member = Member(5, "lu")
+    guild = Guild([panel_ch, logs], [], [member])
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, log=11, mode="threads", keep=True)
+    await cog.open_ticket(guild, member, "")
+    thread = panel_ch.threads[0]
+    thread.history_messages = [NS(author=member, content="hi <@5>, my **bet** broke", mentions=[member],
+                                  role_mentions=[], channel_mentions=[], embeds=[],
+                                  attachments=[NS(filename="proof.png", url="https://cdn.test/proof.png")],
+                                  created_at=datetime(2026, 12, 22, 3, 10, tzinfo=timezone.utc))]
+    await cog.close_ticket(thread, member, None)
+    sent = logs.sent[-1].kwargs
+    assert [f.filename for f in sent["files"]] == ["transcript-0001.txt"]            # the page lives on the site
+    text = sent["files"][0].fp.getvalue().decode()
+    assert "[22 Dec 03:10] Lu: hi @Lu, my **bet** broke" in text and "📎 proof.png https://cdn.test/proof.png" in text
+    link = sent["view"].children[0].url
+    assert link.startswith("https://sykebot.vercel.app/transcripts/")
+    stored = bot.storage.transcript(link.rsplit("/", 1)[1])
+    assert stored["opener_id"] == 5 and stored["number"] == 1 and "proof.png" in stored["html"]
+    dm_args, dm = member.dms[-1]
+    assert dm["view"].children[0].url == link and dm["files"][0].filename == "transcript-0001.txt"

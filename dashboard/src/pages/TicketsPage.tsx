@@ -137,6 +137,23 @@ export default function TicketsPage({ me }: { me: Me | null }) {
           </ul>
         </>
       )}
+      <h2 className="t-section">Transcripts</h2>
+      {(data.transcripts ?? []).length === 0 ? (
+        <p className="help">Closed tickets show up here. Each one keeps its whole conversation.</p>
+      ) : (
+        <ul className="transcripts">
+          {data.transcripts.map((t) => (
+            <li key={t.id}>
+              <a href={t.url} target="_blank" rel="noreferrer">
+                <strong>#{String(t.number).padStart(4, "0")}</strong> {t.member}
+              </a>
+              <span className="help">
+                {t.messages} message{t.messages === 1 ? "" : "s"}, closed {ago(t.at)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {note && <p className={note.ok ? "note ok" : "note err"} role="status">{note.text}</p>}
     </section>
   );

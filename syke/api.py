@@ -23,7 +23,9 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
+import html
 import logging
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -46,6 +48,14 @@ SESSION_TTL = 14 * 24 * 3600
 SCOPE = "identify guilds"
 OAUTH_GUILDS = "https://discord.com/api/users/@me/guilds"
 ADMIN_BITS = 0x8 | 0x20                         # Administrator, Manage Server
+BACK_TO = re.compile(r"/(?:transcripts/[A-Za-z0-9_-]{8,40}|servers(?:/\d{5,25})?)")   # where login may return
+# A stored transcript is SYKE's own escaped HTML, but it's still shown with scripts and frames shut off.
+TRANSCRIPT_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; "
+                               "media-src https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
 RATE = (120, 60)                                # requests per window, seconds
 CDN = "https://cdn.discordapp.com"
 
@@ -158,6 +168,7 @@ class PublicAPI:
         p(f"{PREFIX}/servers/{{gid}}/me/colour", self.my_colour)
         app.router.add_put(f"{PREFIX}/servers/{{gid}}/me/birthday", self.my_birthday)
         g(f"{PREFIX}/public/{{gid}}", self.public_boards)
+        g(f"{PREFIX}/transcripts/{{tid}}", self.transcript_page)
         from .api_manage import add_routes as manage_routes
         manage_routes(self, app)
         g(f"{PREFIX}/health", self.health)
@@ -225,7 +236,9 @@ class PublicAPI:
         if not self.ready:
             return self.json({"error": "The dashboard isn't set up yet."}, 503)
         nonce = secrets.token_urlsafe(16)
-        state = auth.sign(self.secret, {"n": nonce, "t": int(time.time())})
+        back = request.query.get("next", "")
+        state = auth.sign(self.secret, {"n": nonce, "t": int(time.time()),
+                                        **({"r": back} if BACK_TO.fullmatch(back) else {})})
         url = auth.OAUTH_AUTHORIZE + "?" + urlencode({
             "client_id": self.settings.web_client_id, "redirect_uri": self.redirect_uri(), "response_type": "code",
             "scope": SCOPE, "state": state, "prompt": "none"})
@@ -263,7 +276,8 @@ class PublicAPI:
         self.bot.storage.set_config(0, f"dashuser:{uid}", {"guilds": keep, "at": int(time.time())})
         session = auth.sign(self.secret, {"u": uid, "n": (who.get("global_name") or who.get("username") or "")[:80],
                                           "a": who.get("avatar"), "t": int(time.time())})
-        response = web.HTTPFound("/servers")
+        back = str(state.get("r") or "")
+        response = web.HTTPFound(back if BACK_TO.fullmatch(back) else "/servers")
         response.set_cookie(SESSION_COOKIE, session, max_age=SESSION_TTL, httponly=True, secure=True,
                             samesite="Lax", path="/")
         response.del_cookie(STATE_COOKIE, path="/")
@@ -449,6 +463,53 @@ class PublicAPI:
         if not done:
             return self.json({"error": missing}, 409)
         return self.json({"ok": True})
+
+    # ticket transcripts
+
+    @staticmethod
+    def note_page(title: str, text: str, status: int, link: tuple[str, str] | None = None) -> web.Response:
+        button = (f'<a href="{html.escape(link[0])}">{html.escape(link[1])}</a>' if link else "")
+        page = ("<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' "
+                "content='width=device-width,initial-scale=1'><title>SYKE</title><style>"
+                "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#150c24;color:#efe9fb;"
+                "font:16px/1.5 system-ui,sans-serif}main{max-width:26rem;padding:2rem}h1{font-size:1.4rem;margin:0 0 .5rem}"
+                "p{color:#bfb3d6;margin:0 0 1.25rem}a{display:inline-block;background:#5ef0c8;color:#150c24;"
+                "font-weight:700;padding:.6rem 1.1rem;border-radius:999px;text-decoration:none}</style></head><body>"
+                f"<main><h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>{button}</main></body></html>")
+        return web.Response(text=page, status=status, content_type="text/html", headers=TRANSCRIPT_HEADERS)
+
+    async def transcript_page(self, request: web.Request) -> web.Response:
+        """A closed ticket's conversation, for the member who opened it, the server's ticket roles and admins."""
+        if self.limited(request):
+            return self.note_page("Slow down", "Too many requests. Try again in a minute.", 429)
+        tid = request.match_info.get("tid", "")
+        record = self.bot.storage.transcript(tid) if re.fullmatch(r"[A-Za-z0-9_-]{8,40}", tid) else None
+        if record is None:
+            return self.note_page("Transcript not found", "This link is wrong, or the transcript was removed.", 404)
+        user = self.user(request)
+        if user is None:
+            if not self.ready:
+                return self.note_page("Not available", "The dashboard isn't set up yet.", 503)
+            return self.note_page("Log in to read this transcript",
+                                  "Only the person who opened the ticket and the server's staff can read it.", 401,
+                                  (f"/api/auth/login?next=/transcripts/{tid}", "Log in with Discord"))
+        if not await self.may_read_transcript(record, user["u"]):
+            return self.note_page("This transcript isn't yours",
+                                  "Only the person who opened the ticket and the server's staff can read it.", 403,
+                                  ("/servers", "Back to your servers"))
+        return web.Response(text=record["html"], content_type="text/html", headers=TRANSCRIPT_HEADERS)
+
+    async def may_read_transcript(self, record: dict, user_id: int) -> bool:
+        if user_id == int(record.get("opener_id") or 0) or user_id in self.settings.owner_ids:
+            return True
+        guild = self.bot.get_guild(int(record["guild_id"]))
+        if guild is None:
+            return False
+        if await self.is_admin(guild, user_id):
+            return True
+        from .tickets import CONFIG, is_staff
+        member = await self.member(guild, user_id)
+        return member is not None and is_staff(member, self.bot.storage.get_config(guild.id, CONFIG))
 
     # member pages
 

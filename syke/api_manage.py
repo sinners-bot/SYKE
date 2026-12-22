@@ -432,8 +432,15 @@ def add_routes(api, app: web.Application) -> None:
         config = tickets_cog().config(guild.id)
         newest = sorted((config.get("open") or {}).items(), key=lambda kv: -float(kv[1].get("at") or 0))
         closed = sorted((config.get("closed") or {}).items(), key=lambda kv: -float(kv[1].get("closed_at") or 0))
+        past = []
+        for t in api.bot.storage.transcripts(guild.id, 30):
+            opener = guild.get_member(int(t.get("opener_id") or 0))
+            past.append({"id": t["id"], "number": int(t.get("number") or 0), "name": t.get("name") or "",
+                         "member": getattr(opener, "display_name", None) or "Someone who left",
+                         "messages": int(t.get("messages") or 0), "at": int(t.get("created_at") or 0),
+                         "url": f"/transcripts/{t['id']}"})
         return {"open": [ticket_row(guild, cid, t) for cid, t in newest],
-                "closed": [ticket_row(guild, cid, t) for cid, t in closed],
+                "closed": [ticket_row(guild, cid, t) for cid, t in closed], "transcripts": past,
                 "channel": str(config["channel"]) if config.get("channel") else None,
                 "mode": "threads" if config.get("mode") == "threads" else "channels",
                 "counter": int(config.get("counter") or 0)}

@@ -81,9 +81,11 @@ export type Ticket = {
   thread: string; number: number; kind: string; topic: string; at: number; member: string; claimed: string | null;
   url: string; closed_at?: number | null; closed_by?: string | null; reason?: string | null;
 };
+export type TranscriptRow = { id: string; number: number; name: string; member: string; messages: number; at: number;
+  url: string };
 export type Tickets = {
-  open: Ticket[]; closed: Ticket[]; channel: string | null; mode: "channels" | "threads"; counter: number;
-  said?: string;
+  open: Ticket[]; closed: Ticket[]; transcripts: TranscriptRow[]; channel: string | null;
+  mode: "channels" | "threads"; counter: number; said?: string;
 };
 export type ServerDetail = {
   server: { id: string; name: string; members: number; icon: string | null; prefix: string; public: boolean };
