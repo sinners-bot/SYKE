@@ -289,8 +289,13 @@ async def step_verify_roles(b: Build) -> None:
         return
     b.made["verified"] = b.guild.get_role(plan.get("role") or 0) or await ensure_role(
         b.guild, "✅ Verified", b.report, discord.Colour(0x22C55E))
-    if plan.get("lock"):
-        b.made["unverified"] = await ensure_role(b.guild, "Unverified", b.report, discord.Colour(0x71717A))
+    if plan.get("lock") or plan.get("unverified"):
+        unverified = await ensure_role(b.guild, "Unverified", b.report, discord.Colour(0x71717A))
+        b.made["unverified"] = unverified
+        autorole = dict(b.storage.get_config(b.guild.id, "autorole"))
+        humans = [r for r in autorole.get("humans") or [] if r != unverified.id] + [unverified.id]
+        b.storage.update_config(b.guild.id, "autorole", humans=humans)
+        b.report.ok(f"New members get {unverified.mention}; verifying takes it away")
 
 
 async def step_welcome(b: Build) -> None:
@@ -563,10 +568,7 @@ async def step_lock(b: Build) -> None:
         with contextlib.suppress(discord.HTTPException):
             await channel.set_permissions(unverified, view_channel=False, reason="SYKE setup: lock until verified")
             hidden += 1
-    autorole = dict(b.storage.get_config(b.guild.id, "autorole"))
-    humans = [r for r in autorole.get("humans") or [] if r != unverified.id] + [unverified.id]
-    b.storage.update_config(b.guild.id, "autorole", humans=humans)
-    b.report.ok(f"Locked: new members get {unverified.mention} and only see 📌 START HERE until they verify "
+    b.report.ok(f"Locked: people with {unverified.mention} only see 📌 START HERE until they verify "
                 f"({hidden} channels hidden from them). People already here aren't affected")
 
 

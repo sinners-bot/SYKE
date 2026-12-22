@@ -86,3 +86,32 @@ async def test_remove_and_off():
     person = _joiner(g)
     await cog.on_member_join(person)
     assert person.added == []
+
+
+async def test_unverified_role_on_join_and_taken_by_verifying():
+    cog, st, g, ctx, replies = _setup()
+    made = []
+
+    async def create_role(name, colour=None, permissions=None, reason=None):
+        role = Role(50, 1)
+        role.name = name
+        g._roles[50] = role
+        g.roles.append(role)
+        made.append(name)
+        return role
+    g.create_role = create_role
+    g.roles = list(g._roles.values())
+    for r in g.roles:
+        r.name = getattr(r, "name", f"role{r.id}")
+    st.update_verification(1, role_id=20)
+    st.update_config(1, "tickets", kinds={"verify": {"on": True, "role": 20}})
+    await cog.ar_unverified.callback(cog, ctx)
+    assert made == ["Unverified"] and st.get_config(1, "autorole")["humans"] == [50]
+    assert st.verification(1)[1] == 50                                     # the Verify button takes it away
+    assert st.get_config(1, "tickets")["kinds"]["verify"]["remove"] == 50  # and so does an approved ticket
+    assert "Unverified role on" in replies[-1].title
+    person = _joiner(g)
+    await cog.on_member_join(person)
+    assert person.added == [50]
+    await cog.ar_unverified.callback(cog, ctx)                             # again: reuses the role
+    assert made == ["Unverified"] and st.get_config(1, "autorole")["humans"] == [50]

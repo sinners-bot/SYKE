@@ -151,7 +151,7 @@ def default_plan(guild) -> dict:
     return {
         "staff": {"how": "pick", "id": staff.id} if staff else {"how": "create"},
         "logs": {"how": "create"}, "welcome": {"how": "create"},
-        "verify": {"how": "button", "role": None, "lock": False}, "autorole": None,
+        "verify": {"how": "button", "role": None, "lock": False, "unverified": True}, "autorole": None,
         "roles": {"how": "create", "menus": list(MENUS)}, "colors": {"how": "create"},
         "media": {"create": ["selfies", "media", "memes"], "pick": []},
         "fun": {"on": list(FUN)},
@@ -211,7 +211,8 @@ class SetupWizard(discord.ui.LayoutView):
             role = f"<@&{plan['role']}>" if plan.get("role") else "a new **✅ Verified** role"
             way = "a **Verify button**" if how == "button" else "a **verification ticket** staff approve"
             lock = " · 🔒 server hidden until verified" if plan.get("lock") else ""
-            return f"✅ {way} gives {role}{lock}"
+            tag = " · new members get **Unverified**" if plan.get("unverified") or plan.get("lock") else ""
+            return f"✅ {way} gives {role}{tag}{lock}"
         if step == "media":
             made = [sb.MEDIA_CHANNELS[k][0] for k in plan.get("create") or []]
             picked = [f"<#{c}>" for c in plan.get("pick") or []]
@@ -369,9 +370,17 @@ class SetupWizard(discord.ui.LayoutView):
         async def lock(interaction):
             self.plan["verify"]["lock"] = not self.plan["verify"].get("lock")
             await self.refresh(interaction)
+
+        async def unverified(interaction):
+            self.plan["verify"]["unverified"] = not self.plan["verify"].get("unverified")
+            await self.refresh(interaction)
+        tagged = bool(plan.get("unverified") or plan.get("lock"))
         items.append(controls(self._role_picker("📌 …or use your own Verified role",
                                                 lambda rid: self.plan["verify"].__setitem__("role", rid),
                                                 plan.get("role"))))
+        items.append(discord.ui.Section(
+            text("🏷️ **New members get an Unverified role**\n-# Verifying takes it away. On with the lock below."),
+            accessory=self._toggle("On" if tagged else "Off", "🏷️", tagged, unverified)))
         items.append(discord.ui.Section(
             text("🔒 **Hide the server until verified**\n-# New members only see 📌 START HERE. People already "
                  "here aren't affected."),

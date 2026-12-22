@@ -1,6 +1,7 @@
 """Auto-role: give roles to everyone who joins — one set for people, another for bots.
 
     autorole @role            new members get @role (up to 5 roles)
+    autorole unverified [@role]   new members get an Unverified role, and verifying takes it away
     autorole bots @role       new bots get @role
     autorole remove @role     stop giving it
     autorole off              stop all of it
@@ -25,6 +26,7 @@ log = logging.getLogger("syke.autorole")
 
 KEY = "autorole"
 MAX_ROLES = 5
+UNVERIFIED = "Unverified"
 DANGEROUS = ("administrator", "manage_guild", "manage_roles", "manage_channels", "ban_members", "kick_members",
              "manage_messages", "mention_everyone", "manage_webhooks", "moderate_members", "manage_nicknames",
              "manage_expressions", "manage_events", "manage_threads")
@@ -124,8 +126,58 @@ class AutoRole(commands.Cog, name="Auto-role"):
             return " ".join(f"<@&{r}>" for r in ids if ctx.guild.get_role(r)) or "none"
         await ctx.reply(embed=embed("🎭 Auto-role", f"**New members get:** {show(cfg.get('humans') or [])}\n"
                                     f"**New bots get:** {show(cfg.get('bots') or [])}\n\n"
-                                    f"`{p}autorole @role` · `{p}autorole bots @role` · `{p}autorole remove @role` · "
-                                    f"`{p}autorole off`", BRAND), allowed_mentions=discord.AllowedMentions.none())
+                                    f"`{p}autorole @role` · `{p}autorole unverified` · `{p}autorole bots @role` · "
+                                    f"`{p}autorole remove @role` · `{p}autorole off`", BRAND), allowed_mentions=discord.AllowedMentions.none())
+
+    @autorole.command(name="unverified", aliases=["unverify", "pending", "newbie"],
+                      help="New members get an Unverified role until they verify")
+    async def ar_unverified(self, ctx: commands.Context, *, role: discord.Role | None = None) -> None:
+        if bot_lacks(ctx.guild, "manage_roles"):
+            await ctx.reply(embed=embed("SYKE needs a permission", "Give SYKE **Manage Roles**.", DANGER))
+            return
+        made = False
+        if role is None:
+            role = discord.utils.find(lambda r: r.name.lower() == UNVERIFIED.lower(), ctx.guild.roles)
+        if role is None:
+            try:
+                role = await ctx.guild.create_role(name=UNVERIFIED, colour=discord.Colour(0x71717A),
+                                                   permissions=discord.Permissions.none(),
+                                                   reason=f"Unverified role for new members, by {ctx.author}")
+            except discord.HTTPException:
+                await ctx.reply(embed=embed("Couldn't make the role", "Check SYKE has **Manage Roles**.", DANGER))
+                return
+            made = True
+        problem = self._check(ctx, role)
+        if problem:
+            await ctx.reply(embed=embed("Can't auto-give that role", problem, DANGER),
+                            allowed_mentions=discord.AllowedMentions.none())
+            return
+        ids = list(self._cfg(ctx.guild.id).get("humans") or [])
+        if role.id not in ids:
+            if len(ids) >= MAX_ROLES:
+                await ctx.reply(embed=embed("Too many", f"Up to {MAX_ROLES} auto-roles for people.", WARN))
+                return
+            ids.append(role.id)
+        self.storage.update_config(ctx.guild.id, KEY, humans=ids)
+        # Verifying (the button or an approved verification ticket) takes the role away again.
+        verified_role, remove_role, *_ = self.storage.verification(ctx.guild.id)
+        if remove_role != role.id:
+            self.storage.update_verification(ctx.guild.id, remove_role_id=role.id)
+        tickets = self.storage.get_config(ctx.guild.id, "tickets")
+        kinds = {k: dict(v) for k, v in (tickets.get("kinds") or {}).items()}
+        if (kinds.get("verify") or {}).get("on") and kinds["verify"].get("remove") != role.id:
+            kinds["verify"]["remove"] = role.id
+            self.storage.update_config(ctx.guild.id, "tickets", kinds=kinds)
+        p = self._p(ctx)
+        lines = [f"Everyone who joins now gets {role.mention}" + (" (a new role SYKE just made)." if made else "."),
+                 "Verifying takes it away again, with the Verify button or an approved verification ticket.",
+                 "People already here aren't touched."]
+        if not verified_role and not (kinds.get("verify") or {}).get("on"):
+            lines.append(f"⚠️ Verification isn't set up yet: `{p}verify role @Verified`, or `{p}setupwizard`.")
+        lines.append(f"-# To hide channels from them: deny **View Channel** for {role.mention} on those channels, "
+                     f"or let `{p}setupwizard` do it with *Hide the server until verified*.")
+        await ctx.reply(embed=embed("🏷️ Unverified role on", "\n".join(lines), OK),
+                        allowed_mentions=discord.AllowedMentions.none())
 
     @autorole.command(name="bots", aliases=["bot"], help="A role every new bot gets")
     async def ar_bots(self, ctx: commands.Context, *, role: discord.Role) -> None:

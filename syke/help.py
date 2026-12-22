@@ -232,9 +232,11 @@ CATALOG: list[Category] = [
             "vanityrole": "A role for members with the server's link in their custom status — `vanityrole set "
                           "/yourserver @Supporter`, optional thank-you with `vanityrole channel #ch`. Needs Presence "
                           "Intent on in the Developer Portal plus `SYKE_PRESENCES=1`.",
-            "autorole": "Roles everyone gets on join — `autorole @role`, and `autorole bots @role` for bots. Waits "
-                        "for Discord's rules screening if the server uses it. Roles with dangerous permissions "
-                        "are refused. `autorole remove @role`, `autorole off`.",
+            "autorole": "Roles everyone gets on join — `autorole @role`, and `autorole bots @role` for bots. "
+                        "`autorole unverified` gives every new member an **Unverified** role (SYKE makes it, or "
+                        "pass your own) and verifying takes it away again, with the Verify button or an approved "
+                        "verification ticket. Waits for Discord's rules screening if the server uses it. Roles "
+                        "with dangerous permissions are refused. `autorole remove @role`, `autorole off`.",
             "boosts": "Booster perks — `boosts channel #ch` thanks new boosters there (`boosts message` to customise, "
                       "`boosts test` to preview). `boosts roles on` lets boosters make their own custom role with "
                       "`boostrole`; those roles have no permissions and disappear when the boost ends.",

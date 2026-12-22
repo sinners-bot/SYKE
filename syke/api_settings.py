@@ -141,7 +141,8 @@ SECTIONS: list[Section] = [
     ]),
     Section("autorole", "🎭", "Auto-role", "Roles every new member gets.", [
         Field("humans", "roles", "Roles for new members", cfg_get("autorole", "humans", []),
-              cfg_set("autorole", "humans"), "Plain member roles only, nothing with mod powers."),
+              cfg_set("autorole", "humans"), "Plain member roles only, nothing with mod powers. For an Unverified "
+              "role, also pick it under Verification → Role to take away, so verifying removes it."),
     ], systems=("autorole",)),
     Section("tickets", "🎫", "Tickets", "Private threads with staff, and the panel members open them from.", [
         Field("channel", "channel", "Ticket channel", cfg_get("tickets", "channel"), cfg_set("tickets", "channel"),
