@@ -371,3 +371,26 @@ async def test_strangers_get_no_member_page():
     guild.fetch_member = fetch_member
     response = await a.my_page(request(f"/api/v1/servers/{GID}/me", cookies=session(a), match={"gid": str(GID)}))
     assert response.status == 404
+
+
+# --- public leaderboards ------------------------------------------------------------------------------------------
+
+async def test_leaderboards_only_when_public_and_without_opted_out_members():
+    a, bot, guild = make_api()
+    people = {5: NS(display_name="Ada", display_avatar=NS(url="https://a/5.png")),
+              6: NS(display_name="Bo", display_avatar=NS(url="https://a/6.png")),
+              8: NS(display_name="Cy", display_avatar=NS(url="https://a/8.png"))}
+    guild.get_member = lambda uid: people.get(uid)
+
+    async def fetch_member(uid):
+        raise discord.NotFound(NS(status=404, reason="x"), "gone")
+    guild.fetch_member = fetch_member
+    bot.storage.update_config(GID, "counting", scores={"5": 40, "6": 90, "8": 10, "9": 99})   # 9 left the server
+    req = lambda: request(f"/api/v1/public/{GID}", match={"gid": str(GID)})               # noqa: E731
+    assert (await a.public_boards(req())).status == 404                                  # private by default
+    bot.storage.update_config(GID, "dashboard", public=True)
+    bot.storage.set_optout(GID, 8, True)
+    data = body(await a.public_boards(req()))
+    counting = next(b for b in data["boards"] if b["title"] == "Top counters")
+    assert [(r["rank"], r["name"], r["value"]) for r in counting["rows"]] == [(1, "Bo", 90), (2, "Ada", 40)]
+    assert "id" not in counting["rows"][0]                                                # no user IDs exposed

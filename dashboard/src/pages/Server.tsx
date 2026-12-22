@@ -67,6 +67,11 @@ export default function Server({ me }: { me: Me | null }) {
         </span>
         <span className="chev" aria-hidden="true">›</span>
       </Link>
+      {server.public && (
+        <p className="more">
+          This server's <Link to={`/leaderboards/${server.id}`}>leaderboards</Link> are public. Share the link.
+        </p>
+      )}
 
       {admin ? (
         <>
@@ -81,7 +86,7 @@ export default function Server({ me }: { me: Me | null }) {
             })}
           </div>
           <p className="more">
-            Also: <Link to={`/servers/${server.id}/settings/general`}>prefix and timezone</Link>,{" "}
+            Also: <Link to={`/servers/${server.id}/settings/general`}>prefix, timezone and public leaderboards</Link>,{" "}
             <Link to={`/servers/${server.id}/settings/joinleave`}>join and leave messages</Link>. For things this page
             can't change yet, run <code>{server.prefix}setupwizard</code> in the server.
           </p>

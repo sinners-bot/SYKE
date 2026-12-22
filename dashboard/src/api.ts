@@ -44,9 +44,11 @@ export type MyPage = {
   games: { counting: number; wordchain: number };
   said?: string;
 };
+export type Board = { title: string; unit: string; rows: { rank: number; name: string; avatar: string; value: number }[] };
+export type Boards = { server: { id: string; name: string; members: number; icon: string | null }; boards: Board[] };
 export type Settings = { sections: Section[]; channels: ChannelChoice[]; roles: RoleChoice[] };
 export type ServerDetail = {
-  server: { id: string; name: string; members: number; icon: string | null; prefix: string };
+  server: { id: string; name: string; members: number; icon: string | null; prefix: string; public: boolean };
   admin: boolean;
   systems: System[];
 };
@@ -85,6 +87,7 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(changes),
     }),
+  boards: (id: string) => get<Boards>(`/public/${encodeURIComponent(id)}`),
   myPage: (id: string) => get<MyPage>(`/servers/${encodeURIComponent(id)}/me`),
   myColour: (id: string, choice: { role?: string | null; random?: boolean }) =>
     call<MyPage>(`/servers/${encodeURIComponent(id)}/me/colour`, { method: "POST", body: JSON.stringify(choice) }),

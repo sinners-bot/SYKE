@@ -53,15 +53,15 @@ export default function Home({ me }: { me: Me | null }) {
         </div>
         <div>
           <dt>
-            <span className="lamp on" aria-hidden="true" /> What's switched on
+            <span className="lamp on" aria-hidden="true" /> Settings
           </dt>
-          <dd>Tickets, colours, confessions, counting, protection: see each server's setup at a glance.</dd>
+          <dd>See each server's setup at a glance. Admins change tickets, welcome cards, automod and more right here.</dd>
         </div>
         <div>
           <dt>
-            <span className="lamp" aria-hidden="true" /> Settings and leaderboards
+            <span className="lamp on" aria-hidden="true" /> Your page and leaderboards
           </dt>
-          <dd>Changing settings here and public leaderboards come next. Until then, use !setupwizard in Discord.</dd>
+          <dd>Pick your name colour, save your birthday, hear your voicemail, and see who's on top.</dd>
         </div>
       </dl>
       <p className="fine">

@@ -113,6 +113,9 @@ SECTIONS: list[Section] = [
         Field("timezone", "timezone", "Timezone", lambda st, g: st.timezone(g.id) or "",
               lambda st, g, v: st.set_timezone(g.id, v or "UTC"), "Used for birthdays, awards and reminders.",
               placeholder="Europe/Vienna"),
+        Field("leaderboards", "bool", "Public leaderboards", cfg_get("dashboard", "public", False),
+              cfg_set("dashboard", "public"), "A page anyone with the link can open: the richest members, top "
+              "counters, word chainers and badge collectors. Members who opted out of SYKE are left off."),
     ]),
     Section("welcome", "👋", "Welcome cards", "The card SYKE posts when someone is verified.", [
         Field("channel", "channel", "Channel", cfg_get("welcome", "channel"), cfg_set("welcome", "channel"),

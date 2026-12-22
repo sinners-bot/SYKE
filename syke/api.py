@@ -15,6 +15,7 @@ no Discord token is stored. Anything an admin can change is re-checked against D
     POST /api/v1/servers/{id}/actions/{name}        post a panel again (admins)
     GET  /api/v1/servers/{id}/me                    your own page: colour, wallet, badges, birthday, voicemail
     POST /api/v1/servers/{id}/me/colour             PUT /api/v1/servers/{id}/me/birthday
+    GET  /api/v1/public/{id}                        a server's leaderboards, when its admins made them public
 """
 
 from __future__ import annotations
@@ -138,6 +139,8 @@ class PublicAPI:
         self.secret = hmac.new(base.encode(), b"syke-public-dashboard", hashlib.sha256).hexdigest() if base else ""
         self.hits: dict[str, deque] = defaultdict(deque)
         self.perms: dict[tuple[int, int], tuple[float, bool]] = {}
+        self.boards: dict[int, tuple[float, dict]] = {}
+        self.names: dict[tuple[int, int], tuple[float, str, str]] = {}
 
     def add_routes(self, app: web.Application) -> None:
         g, p = app.router.add_get, app.router.add_post
@@ -153,6 +156,7 @@ class PublicAPI:
         g(f"{PREFIX}/servers/{{gid}}/me", self.my_page)
         p(f"{PREFIX}/servers/{{gid}}/me/colour", self.my_colour)
         app.router.add_put(f"{PREFIX}/servers/{{gid}}/me/birthday", self.my_birthday)
+        g(f"{PREFIX}/public/{{gid}}", self.public_boards)
         g(f"{PREFIX}/health", self.health)
 
     # helpers
@@ -334,8 +338,10 @@ class PublicAPI:
         if not admin:                                      # members see what the server offers, not the setup
             found = [{k: s[k] for k in ("key", "icon", "name", "on", "group")} for s in found if s["on"]]
         prefix = self.bot.prefix_for(gid) if hasattr(self.bot, "prefix_for") else "!"
+        public = bool(self.bot.storage.get_config(gid, "dashboard").get("public"))
         return self.json({"server": {"id": str(gid), "name": guild.name, "members": guild.member_count,
-                                     "icon": icon_url(gid, getattr(guild.icon, "key", None)), "prefix": prefix},
+                                     "icon": icon_url(gid, getattr(guild.icon, "key", None)), "prefix": prefix,
+                                     "public": public},
                           "admin": admin, "systems": found})
 
     # admin settings
@@ -491,3 +497,61 @@ class PublicAPI:
                 return self.json({"error": "That date doesn't exist."}, 422)
         member_api.set_birthday(self.bot.storage, guild.id, uid, value)
         return self.json(member_api.profile(self.bot, guild, member, uid))
+
+    # public leaderboards
+
+    async def who(self, guild, user_id: int) -> tuple[str, str] | None:
+        """(display name, avatar) for a member, cached ten minutes; None if they've left."""
+        key, now = (guild.id, user_id), time.monotonic()
+        cached = self.names.get(key)
+        if cached and now - cached[0] < 600:
+            return (cached[1], cached[2]) if cached[1] else None
+        member = await self.member(guild, user_id)
+        name = getattr(member, "display_name", "") if member is not None else ""
+        avatar = getattr(getattr(member, "display_avatar", None), "url", "") if member is not None else ""
+        self.names[key] = (now, name, avatar or avatar_url(user_id, None))
+        return (name, avatar or avatar_url(user_id, None)) if name else None
+
+    async def board(self, guild, title: str, unit: str, pairs) -> dict:
+        hidden = self.bot.storage.optouts(guild.id)
+        rows = []
+        for user_id, value in pairs:
+            if int(user_id) in hidden or not value:
+                continue
+            found = await self.who(guild, int(user_id))
+            if found is None:
+                continue
+            rows.append({"rank": len(rows) + 1, "name": found[0], "avatar": found[1], "value": int(value)})
+            if len(rows) == 10:
+                break
+        return {"title": title, "unit": unit, "rows": rows}
+
+    async def public_boards(self, request: web.Request) -> web.Response:
+        if self.limited(request):
+            return self.json({"error": "Slow down."}, 429)
+        try:
+            gid = int(request.match_info["gid"])
+        except (KeyError, ValueError):
+            return self.json({"error": "Not found."}, 404)
+        guild = self.bot.get_guild(gid)
+        if guild is None or not self.bot.storage.get_config(gid, "dashboard").get("public"):
+            return self.json({"error": "This server's leaderboards aren't public."}, 404)
+        cached = self.boards.get(gid)
+        if cached and time.monotonic() - cached[0] < 60:
+            return self.json(cached[1])
+        storage = self.bot.storage
+        rich = [(r["user_id"], r["net"]) for r in storage.econ_top(gid, 30)]
+
+        def top(key):
+            scores = storage.get_config(gid, key).get("scores") or {}
+            return sorted(scores.items(), key=lambda kv: -int(kv[1]))[:30]
+        badges = storage._read("SELECT user_id, COUNT(*) FROM achievements WHERE guild_id = ? GROUP BY user_id "
+                               "ORDER BY COUNT(*) DESC LIMIT 30", (gid,))
+        data = {"server": {"id": str(gid), "name": guild.name, "members": guild.member_count,
+                           "icon": icon_url(gid, getattr(guild.icon, "key", None))},
+                "boards": [await self.board(guild, "Richest on the Strip", "coins", rich),
+                           await self.board(guild, "Top counters", "numbers", top("counting")),
+                           await self.board(guild, "Word chain", "words", top("wordchain")),
+                           await self.board(guild, "Badge collectors", "badges", badges)]}
+        self.boards[gid] = (time.monotonic(), data)
+        return self.json(data)

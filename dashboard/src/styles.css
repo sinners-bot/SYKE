@@ -784,6 +784,72 @@ a.switch:hover {
   }
 }
 
+/* leaderboards */
+
+.boards {
+  display: grid;
+  gap: 2.25rem;
+  margin-top: 2.5rem;
+}
+
+.lb ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 18px;
+  background: var(--plum);
+  overflow: hidden;
+}
+
+.lb li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--ink);
+}
+
+.lb li:last-child {
+  border-bottom: 0;
+}
+
+.lb img {
+  flex: none;
+  border-radius: 50%;
+}
+
+.lb-rank {
+  width: 1.6rem;
+  color: var(--muted);
+  font: 800 1.1rem var(--display);
+  text-align: right;
+}
+
+.lb .first .lb-rank {
+  color: var(--signal);
+  text-shadow: 0 0 0.6rem rgb(94 240 200 / 0.6);
+}
+
+.lb-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lb-value {
+  flex: none;
+  font: 700 1rem var(--display);
+}
+
+@media (min-width: 46rem) {
+  .boards {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 /* footer */
 
 .foot {
