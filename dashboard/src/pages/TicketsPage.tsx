@@ -35,8 +35,10 @@ export default function TicketsPage({ me }: { me: Me | null }) {
   async function run(thread: string, work: () => Promise<Tickets>, done: string) {
     setBusy(thread);
     try {
-      setData(await work());
-      setNote({ ok: true, text: done });
+      const out = await work();
+      setData(out);
+      const gone = out.said?.includes("deleted") ? " The channel is deleted in a few seconds." : "";
+      setNote({ ok: true, text: done + gone });
     } catch (e) {
       setNote({ ok: false, text: (e as ApiError).message });
     } finally {
@@ -101,7 +103,8 @@ export default function TicketsPage({ me }: { me: Me | null }) {
         <>
           <h2 className="t-section">Closed</h2>
           <p className="help">
-            The member can't see these any more. Reopen one to let them back in, or delete the channel.
+            You keep closed tickets, so they wait here. The member can't see them any more. Reopen one to let
+            them back in, or delete the channel.
           </p>
           <ul className="tickets closed">
             {data.closed.map((t) => (

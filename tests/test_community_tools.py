@@ -180,7 +180,7 @@ async def test_ticket_open_limit_and_close(tmp_path):
     panel, logs = Channel(10, "support"), Channel(11, "ticket-logs")
     member, staff_role = Member(5, "lu"), Role(77, "Staff")
     guild = Guild([panel, logs], [staff_role], [member])
-    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=77, log=11, mode="threads")
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=77, log=11, mode="threads", keep=True)
 
     ok, text = await cog.open_ticket(guild, member, "my bet didn't pay")
     assert ok and "<#5000>" in text
@@ -514,7 +514,7 @@ async def test_verification_and_nsfw_tickets_approve_and_deny(tmp_path):
     kid = Member(21, "kid", roles=[minor_role])
     staff = Member(30, "mod", perms=discord.Permissions(manage_threads=True))
     guild = Guild([desk], [verified, unverified, nsfw, minor_role], [newbie, kid, staff])
-    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=None, log=None, mode="threads",
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=None, log=None, mode="threads", keep=True,
                               kinds={"support": {"on": True}, "verify": {"on": True, "role": 5, "remove": 6},
                                      "nsfw": {"on": True, "role": 7, "block": [13]}})
     ok, _ = await cog.open_ticket(guild, newbie, "found you on disboard", "verify")
@@ -585,7 +585,7 @@ async def test_channel_tickets_like_ticketmaster(tmp_path):
         return channel
     guild.categories = []
     guild.create_category, guild.create_text_channel = create_category, create_text_channel
-    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=77, log=11)
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, staff=77, log=11, keep=True)
 
     ok, text = await cog.open_ticket(guild, member, "my bet didn't pay")
     ticket = made[0]
@@ -679,3 +679,77 @@ async def test_panel_updates_in_place_and_old_panels_get_restyled(tmp_path):
     count = len(panel_ch.sent)
     await cog.restyle_panels()                                                # once only
     assert len(panel_ch.sent) == count
+
+
+async def test_closed_tickets_are_deleted_after_the_transcript_is_saved(tmp_path):
+    bot = make_bot(tmp_path)
+    cog = tickets.Tickets(bot)
+    cog.delete_after = 0
+    panel_ch, logs = Channel(10, "support"), Channel(11, "ticket-logs")
+    member, mod = Member(5, "lu"), Member(30, "mod", perms=discord.Permissions(manage_guild=True))
+    guild = Guild([panel_ch, logs], [], [member, mod])
+    guild.default_role = Role(GID, "@everyone")
+    guild.me = Member(999, "syke", perms=discord.Permissions.all(), top=50)
+    guild.categories = []
+
+    async def create_category(name, overwrites=None, reason=None):
+        category = NS(id=600, name=name, overwrites=overwrites, channels=[])
+        guild.categories.append(category)
+        return category
+
+    async def create_text_channel(name, category=None, overwrites=None, topic="", reason=None):
+        channel = TicketChannel(700 + len(guild.channels), name, guild, category, overwrites, topic)
+        guild.channels[channel.id] = channel
+        return channel
+    guild.create_category, guild.create_text_channel = create_category, create_text_channel
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, log=11)
+
+    await cog.open_ticket(guild, member, "")
+    ticket = [c for c in guild.channels.values() if isinstance(c, TicketChannel)][0]
+    said = await cog.close_ticket(ticket, mod, "sorted")
+    assert "deleted" in said and logs.sent[-1].kwargs["file"].filename == "transcript-0001.html"
+    card = ticket.sent[-1].kwargs["view"]
+    labels = {getattr(i, "label", None) for i in card.walk_children()}
+    assert "Reopen" in labels and "Delete" not in labels                          # a countdown, not a choice
+    await asyncio.gather(*cog._tasks)
+    assert ticket.deleted and cog.config(GID)["closed"] == {} and cog.config(GID)["open"] == {}
+
+    cog.delete_after = 0.05                                                       # Reopen during the countdown
+    await cog.open_ticket(guild, member, "")
+    second = [c for c in guild.channels.values() if isinstance(c, TicketChannel) and not c.deleted][0]
+    await cog.close_ticket(second, mod, None)
+    assert await cog.reopen(second, mod) == "Reopened."
+    await asyncio.gather(*cog._tasks)
+    assert not second.deleted and str(second.id) in cog.config(GID)["open"]
+
+    bot.storage.update_config(GID, tickets.CONFIG, log=None)                      # nowhere to keep the transcript
+    async def closed_dms(*args, **kwargs):
+        raise discord.Forbidden(NS(status=403, reason="Forbidden"), "Cannot send messages to this user")
+    member.send = closed_dms                                                      # DMs closed
+    cog.delete_after = 0
+    await cog.close_ticket(second, mod, None)
+    await asyncio.gather(*cog._tasks)
+    assert not second.deleted and str(second.id) in cog.config(GID)["closed"]
+    words = "".join(i.content for i in second.sent[-1].kwargs["view"].walk_children()
+                    if isinstance(i, discord.ui.TextDisplay))
+    assert "Not deleted" in words
+
+
+async def test_closed_thread_tickets_are_deleted_too(tmp_path):
+    bot = make_bot(tmp_path)
+    cog = tickets.Tickets(bot)
+    cog.delete_after = 0
+    panel_ch, logs = Channel(10, "support"), Channel(11, "ticket-logs")
+    member = Member(5, "lu")
+    guild = Guild([panel_ch, logs], [], [member])
+    bot.storage.update_config(GID, tickets.CONFIG, channel=10, log=11, mode="threads")
+    await cog.open_ticket(guild, member, "")
+    thread = panel_ch.threads[0]
+    deleted = []
+
+    async def delete(reason=None):
+        deleted.append(reason)
+    thread.delete = delete
+    await cog.close_ticket(thread, member, None)
+    await asyncio.gather(*cog._tasks)
+    assert deleted and cog.config(GID)["open"] == {}

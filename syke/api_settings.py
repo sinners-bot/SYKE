@@ -240,6 +240,9 @@ SECTIONS: list[Section] = [
         Field("mode", "select", "Tickets open as", cfg_get("tickets", "mode", "channels"), cfg_set("tickets", "mode"),
               "Channels work like Ticket Tool: one private channel per ticket, with Reopen and Delete after closing.",
               options=(("channels", "Private channels"), ("threads", "Private threads in the panel channel"))),
+        Field("keep", "bool", "Keep closed tickets", cfg_get("tickets", "keep", False), cfg_set("tickets", "keep"),
+              "Off: a closed ticket is deleted 10 seconds after closing, once the transcript is saved. On: it "
+              "stays for staff to Reopen or Delete."),
         Field("category", "category", "Ticket category", cfg_get("tickets", "category"), cfg_set("tickets", "category"),
               "Where ticket channels go. Empty: SYKE makes 🎫 Tickets with the first ticket."),
         Field("staff", "role", "Staff role", cfg_get("tickets", "staff"), cfg_set("tickets", "staff"),

@@ -71,6 +71,7 @@ KINDS = {
 DEFAULT_TITLE = "Need help?"
 DEFAULT_TEXT = ("Press a button below and a private channel opens for you and the staff team. "
                 "Nobody else can see it.")
+DELETE_AFTER = 10                         # seconds between closing a ticket and deleting it (unless kept)
 PANEL_STYLE = 2                           # bumped when the panel's look changes; older panels get reposted once
 CATEGORY_NAME = "🎫 Tickets"
 CATEGORY_LIMIT = 50                       # Discord's channels-per-category limit
@@ -242,6 +243,11 @@ def transcript_html(title: str, subtitle: str, records: list[dict]) -> str:
 
 # Views
 
+def keeps_closed(config: dict) -> bool:
+    """Closed tickets are deleted a few seconds after closing, unless the server keeps them for review."""
+    return bool(config.get("keep"))
+
+
 def uses_threads(config: dict) -> bool:
     """New tickets open as private threads only when an admin chose `ticket mode threads`."""
     return config.get("mode") == "threads"
@@ -410,17 +416,23 @@ async def delete_clicked(cog: "Tickets", interaction: discord.Interaction) -> No
     await cog.delete_ticket(interaction.channel, interaction.user, delay=5)
 
 
-def closed_card(cog: "Tickets", number: int, closer, reason: str | None) -> discord.ui.LayoutView:
-    """Posted in a channel ticket once it's closed: the member is out, staff decide what happens next."""
+def closed_card(cog: "Tickets", number: int, closer, reason: str | None, deleting_in: float | None = None,
+                note: str = "") -> discord.ui.LayoutView:
+    """Posted in a channel ticket once it's closed. With deleting_in, the channel goes after a short countdown
+    (Reopen stops it); without, staff decide what happens next."""
     view = discord.ui.LayoutView(timeout=None)
-    view.add_item(panel(
-        text(f"## 🔒 Ticket #{number:04d} closed\nClosed by {closer.mention}" + (f": {reason}" if reason else ".")),
-        line(),
-        controls(_button("Transcript", "📄", discord.ButtonStyle.secondary, TRANSCRIPT_ID, transcript_clicked, cog),
-                 _button("Reopen", "🔓", discord.ButtonStyle.success, REOPEN_ID, reopen_clicked, cog),
-                 _button("Delete", "⛔", discord.ButtonStyle.danger, DELETE_ID, delete_clicked, cog)),
-        text(subtext("Staff only · the transcript went to the log channel and the member")),
-        colour=DANGER))
+    head = f"## 🔒 Ticket #{number:04d} closed\nClosed by {closer.mention}" + (f": {reason}" if reason else ".")
+    if deleting_in is not None:
+        head += f"\nThis ticket is deleted <t:{int(time.time() + deleting_in)}:R>."
+    if note:
+        head += f"\n{note}"
+    buttons = [_button("Transcript", "📄", discord.ButtonStyle.secondary, TRANSCRIPT_ID, transcript_clicked, cog),
+               _button("Reopen", "🔓", discord.ButtonStyle.success, REOPEN_ID, reopen_clicked, cog)]
+    if deleting_in is None:
+        buttons.append(_button("Delete", "⛔", discord.ButtonStyle.danger, DELETE_ID, delete_clicked, cog))
+    hint = ("Staff: Reopen keeps it" if deleting_in is not None else "Staff only") + " · the transcript went to the log channel" \
+        " and the member"
+    view.add_item(panel(text(head), line(), controls(*buttons), text(subtext(hint)), colour=DANGER))
     return view
 
 
@@ -522,6 +534,23 @@ class Tickets(commands.Cog):
         self.bot = bot
         self.closing: set[int] = set()
         self._restyle: asyncio.Task | None = None
+        self.delete_after = DELETE_AFTER
+        self._tasks: set[asyncio.Task] = set()
+
+    def _later(self, work) -> asyncio.Task:
+        """Run a countdown deletion in the background (kept referenced so it isn't garbage collected)."""
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _delete_thread(self, thread, closer) -> None:
+        await asyncio.sleep(self.delete_after)
+        try:
+            await thread.delete(reason=f"Ticket closed by {closer}")
+        except discord.HTTPException:                   # no Manage Threads: archive and lock it instead
+            with contextlib.suppress(discord.HTTPException):
+                await thread.edit(archived=True, locked=True, reason=f"Ticket closed by {closer}")
 
     async def cog_load(self) -> None:
         self.bot.add_view(PanelView(self))
@@ -786,9 +815,11 @@ class Tickets(commands.Cog):
                 data, count = b"", 0
             log_card.set_footer(text=f"{count} message(s) in the transcript")
             log_channel = guild.get_channel(config.get("log") or 0)
+            saved = False                                # somewhere the transcript survives the channel
             if log_channel is not None and data:
                 with contextlib.suppress(discord.HTTPException):
                     await log_channel.send(embed=log_card, file=discord.File(io.BytesIO(data), filename=file.filename))
+                    saved = True
             opener = guild.get_member(ticket.get("user") or 0)
             if opener is None and ticket.get("user") and hasattr(guild, "fetch_member"):
                 with contextlib.suppress(discord.HTTPException):
@@ -797,14 +828,20 @@ class Tickets(commands.Cog):
                 dm = embed(f"Your ticket in {guild.name} was closed", reason or "Thanks for reaching out.", OK)
                 with contextlib.suppress(discord.HTTPException, AttributeError):
                     await opener.send(embed=dm, file=discord.File(io.BytesIO(data), filename=file.filename))
+                    saved = True
+            delete = not keeps_closed(config) and (saved or not data)
             tickets = dict(config.get("open") or {})
             tickets.pop(str(thread.id), None)
             if is_thread(thread):
                 self.bot.storage.update_config(guild.id, CONFIG, open=tickets)
-                closed = embed("🔒 Ticket closed", f"Closed by {closer.mention}" + (f": {reason}" if reason else "."),
-                               DANGER)
+                closed = embed("🔒 Ticket closed", f"Closed by {closer.mention}" + (f": {reason}" if reason else ".")
+                               + (f"\nThis ticket is deleted <t:{int(time.time() + self.delete_after)}:R>."
+                                  if delete else ""), DANGER)
                 with contextlib.suppress(discord.HTTPException):
                     await thread.send(embed=closed)
+                if delete:
+                    self._later(self._delete_thread(thread, closer))
+                    return "Closed. The ticket is deleted in a few seconds."
                 with contextlib.suppress(discord.HTTPException):
                     await thread.edit(archived=True, locked=True, reason=f"Ticket closed by {closer}")
                 return "Closed."
@@ -814,12 +851,20 @@ class Tickets(commands.Cog):
             if opener is not None:                       # the member leaves the channel; staff keep it
                 with contextlib.suppress(discord.HTTPException):
                     await thread.set_permissions(opener, overwrite=None, reason=f"Ticket closed by {closer}")
+            if not delete:
+                with contextlib.suppress(discord.HTTPException):
+                    await thread.edit(name=re.sub(r"^[a-z]+-", "closed-", thread.name, count=1)[:100],
+                                      reason=f"Ticket closed by {closer}")
+            note = ("" if delete or keeps_closed(config) else
+                    "⚠️ Not deleted: the transcript couldn't be saved anywhere (no log channel, and the member's DMs "
+                    "are closed). Delete it when you're done.")
             with contextlib.suppress(discord.HTTPException):
-                await thread.edit(name=re.sub(r"^[a-z]+-", "closed-", thread.name, count=1)[:100],
-                                  reason=f"Ticket closed by {closer}")
-            with contextlib.suppress(discord.HTTPException):
-                await thread.send(view=closed_card(self, int(ticket.get("n") or 0), closer, reason),
+                await thread.send(view=closed_card(self, int(ticket.get("n") or 0), closer, reason,
+                                                   self.delete_after if delete else None, note),
                                   allowed_mentions=discord.AllowedMentions.none())
+            if delete:
+                self._later(self.delete_ticket(thread, closer, delay=self.delete_after))
+                return "Closed. The ticket is deleted in a few seconds."
             return "Closed."
         finally:
             self.closing.discard(thread.id)
@@ -848,11 +893,11 @@ class Tickets(commands.Cog):
         return "Reopened."
 
     async def delete_ticket(self, channel, staff_member, delay: float = 0) -> str:
-        config, ticket = self.closed_of(channel)
-        if ticket is None:
-            return "Only closed tickets can be deleted."
         if delay:
             await asyncio.sleep(delay)
+        config, ticket = self.closed_of(channel)          # checked after the countdown: Reopen stops it
+        if ticket is None:
+            return "Only closed tickets can be deleted."
         done = dict(config.get("closed") or {})
         done.pop(str(channel.id), None)
         self.bot.storage.update_config(channel.guild.id, CONFIG, closed=done)
@@ -897,7 +942,7 @@ class Tickets(commands.Cog):
                 f"`{p}ticket delete`.\n"
                 f"Admins: `{p}ticket setup #channel @staff #logs`, `{p}ticket panel title|text|colour|image`, "
                 f"`{p}ticket settings`, "
-                f"`{p}ticket mode channels|threads`, `{p}ticket off`.")
+                f"`{p}ticket autodelete on|off`, `{p}ticket mode channels|threads`, `{p}ticket off`.")
 
     @ticket.command(name="setup", description="Post the ticket panel and pick who handles tickets")
     @app_commands.describe(channel="Where the panel goes",
@@ -994,6 +1039,8 @@ class Tickets(commands.Cog):
                  f"private channels in {CATEGORY_NAME} (made with the first ticket)")
         lines = [f"**Panel:** <#{config['channel']}>", f"**Tickets open as:** {where}", f"**Staff:** {staff}",
                  f"**Transcripts:** {logs}", f"**Open now:** {len(config.get('open') or {})}",
+                 "**Closed tickets:** " + ("kept for staff" if keeps_closed(config) else
+                                           f"deleted {self.delete_after}s after closing"),
                  f"**Closed, waiting to be deleted:** {len(config.get('closed') or {})}",
                  f"**Tickets so far:** {config.get('counter') or 0}"]
         await ctx.reply(embed=embed("🎫 Tickets", "\n".join(lines)), ephemeral=True)
@@ -1178,6 +1225,24 @@ class Tickets(commands.Cog):
             return
         await ctx.reply("⛔ Deleting this ticket in 5 seconds…")
         await self.delete_ticket(ctx.channel, ctx.author, delay=5)
+
+    @ticket.command(name="autodelete", aliases=["keep"], description="Delete tickets when they're closed, or keep them")
+    @app_commands.describe(setting="on: delete closed tickets (default) · off: keep them for staff to review")
+    @moderator("manage_guild")
+    async def ticket_autodelete(self, ctx: commands.Context, setting: str = "") -> None:
+        setting = setting.lower().strip()
+        if setting not in ("on", "off", "yes", "no", "true", "false"):
+            now = "kept until staff delete them" if keeps_closed(self.config(ctx.guild.id)) else \
+                f"deleted {self.delete_after} seconds after closing"
+            await ctx.reply(embed=embed("🎫 Closed tickets", f"Right now they're **{now}**. The transcript is always "
+                                        f"saved first.\n`{self.p(ctx)}ticket autodelete on` or `off`"), ephemeral=True)
+            return
+        keep = setting in ("off", "no", "false")
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, keep=keep)
+        await ctx.reply(embed=embed("🎫 Saved", "Closed tickets stay, with **Reopen** and **Delete** buttons for staff."
+                                    if keep else f"Closed tickets are deleted {self.delete_after} seconds after closing, "
+                                    "once the transcript is saved. **Reopen** during the countdown keeps one.", OK),
+                        ephemeral=True)
 
     @ticket.command(name="mode", description="Open tickets as private channels (default) or private threads")
     @app_commands.describe(mode="channels or threads")
