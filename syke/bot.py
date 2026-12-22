@@ -184,9 +184,10 @@ MENTION_ONLY = "<mention>"
 MENTION_WORDS = {"mention", "@", "ping", "@mention"}
 VERSION = (os.getenv("RAILWAY_GIT_COMMIT_SHA") or "dev")[:7]
 NEEDED_PERMISSIONS = ("view_channel", "send_messages", "embed_links", "read_message_history")
-# Requested on invite: exactly what SYKE's features use, no Administrator (bot lists like Top.gg
-# decline bots that ask for more than they need). Discord only lets a bot allow or deny permissions
-# it has itself, so the member permissions !restrict and !afflict take away are here too.
+# Every permission SYKE's features use, with the feature. The invite asks for Administrator (which covers
+# all of these); this list is what the hello card checks when an owner unticks Administrator on the invite.
+# Discord only lets a bot allow or deny permissions it has itself, so the member permissions !restrict and
+# !afflict take away are here too.
 PERMISSION_REASONS = {
     "view_channel": "see channels", "send_messages": "talk", "send_messages_in_threads": "talk in tickets",
     "embed_links": "send cards", "attach_files": "send pictures", "read_message_history": "read replies",
@@ -308,8 +309,9 @@ def answer_embed(question: str, answer: str, author) -> discord.Embed:
 
 
 def install_permissions() -> discord.Permissions:
-    """The invite asks for each permission SYKE uses (INVITE_PERMISSIONS), not Administrator."""
-    return discord.Permissions(**{p: True for p in INVITE_PERMISSIONS})
+    # SYKE is invited with Administrator: it covers everything in INVITE_PERMISSIONS and the anti-nuke and
+    # anti-raid tooling, so nothing is missing on a fresh add.
+    return discord.Permissions(administrator=True)
 
 
 def missing_permissions(guild) -> list[str]:

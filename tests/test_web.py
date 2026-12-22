@@ -537,13 +537,14 @@ async def test_dm_messages_render(dash):
     assert "hey SYKE" in html and "hey Ada" in html
 
 
-def test_install_permissions_are_specific_not_administrator():
-    from syke.bot import INVITE_PERMISSIONS, install_permissions
-    perms = install_permissions()
-    assert perms.administrator is False                    # bot lists decline bots that ask for Administrator
-    assert perms.manage_roles and perms.ban_members and perms.view_audit_log and perms.move_members
-    assert not perms.mention_everyone and not perms.send_tts_messages
-    assert len(INVITE_PERMISSIONS) > 25
+def test_install_permissions_requires_administrator():
+    from syke.bot import INVITE_PERMISSIONS, install_permissions, missing_permissions
+    import types as _t
+    assert install_permissions().administrator is True
+    no_admin = _t.SimpleNamespace(me=_t.SimpleNamespace(guild_permissions=discord.Permissions(send_messages=True)))
+    assert "manage_roles" in missing_permissions(no_admin) and len(INVITE_PERMISSIONS) > 25
+    admin = _t.SimpleNamespace(me=_t.SimpleNamespace(guild_permissions=discord.Permissions(administrator=True)))
+    assert missing_permissions(admin) == []
 
 
 def test_announce_body_excludes_owner_features():

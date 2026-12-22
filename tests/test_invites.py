@@ -28,7 +28,7 @@ def _use(code="abc", uses=1, max_uses=0, inviter_id=55, name="Bob", vanity=False
 
 
 def test_install_asks_for_manage_server():
-    assert install_permissions().manage_guild               # to read invites for !inviter
+    assert install_permissions().administrator               # covers Manage Server for !inviter
 
 
 def test_one_new_use_names_that_invite():
