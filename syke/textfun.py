@@ -800,9 +800,12 @@ class TextFun(commands.Cog, name="TextFun"):
 
     async def _deny_in(self, channel, role: discord.Role) -> bool:
         overwrite = channel.overwrites_for(role)
-        if all(getattr(overwrite, p) is False for p in AFFLICT_DENY):
+        mine = getattr(getattr(getattr(channel, "guild", None), "me", None), "guild_permissions", None)
+        deny = [p for p in AFFLICT_DENY                            # Discord refuses denying what SYKE lacks
+                if mine is None or getattr(mine, "administrator", False) or getattr(mine, p, False)]
+        if all(getattr(overwrite, p) is False for p in deny):
             return False
-        for p in AFFLICT_DENY:
+        for p in deny:
             setattr(overwrite, p, False)
         try:
             await channel.set_permissions(role, overwrite=overwrite, reason=AFFLICT_REASON)

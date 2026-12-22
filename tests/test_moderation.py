@@ -412,8 +412,9 @@ def test_help_lists_moderation(cog):
 def test_install_asks_for_moderation_permissions():
     from syke.bot import install_permissions
 
-    # Administrator covers every moderation permission SYKE needs.
-    assert install_permissions().administrator
+    perms = install_permissions()
+    assert all((perms.manage_messages, perms.moderate_members, perms.kick_members, perms.ban_members,
+                perms.manage_roles, perms.manage_channels, perms.view_audit_log))
 
 
 def test_tempban_schedules_unban(mod):

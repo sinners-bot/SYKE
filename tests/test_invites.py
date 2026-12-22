@@ -28,8 +28,7 @@ def _use(code="abc", uses=1, max_uses=0, inviter_id=55, name="Bob", vanity=False
 
 
 def test_install_asks_for_manage_server():
-    # SYKE is now invited with Administrator, which covers Manage Server.
-    assert install_permissions().administrator
+    assert install_permissions().manage_guild               # to read invites for !inviter
 
 
 def test_one_new_use_names_that_invite():

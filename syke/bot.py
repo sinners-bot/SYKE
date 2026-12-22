@@ -184,17 +184,25 @@ MENTION_ONLY = "<mention>"
 MENTION_WORDS = {"mention", "@", "ping", "@mention"}
 VERSION = (os.getenv("RAILWAY_GIT_COMMIT_SHA") or "dev")[:7]
 NEEDED_PERMISSIONS = ("view_channel", "send_messages", "embed_links", "read_message_history")
-# Requested on invite: what SYKE needs to work, plus posting server emojis, reactions,
-# adding emojis and stickers (Manage Expressions), reading invites (Manage Server)
-# so !inviter can tell who brought someone in, handing out roles (Manage Roles)
-# so !verify and !restrict work, and the moderation commands: deleting messages, slowmode
-# and locks, timeouts, kicks and bans. Attach Files and Use External Stickers are there
-# because Discord only lets a bot deny permissions it has itself (for !restrict's roles).
-INVITE_PERMISSIONS = NEEDED_PERMISSIONS + (
-    "use_external_emojis", "add_reactions", "manage_emojis", "manage_guild", "manage_roles",
-    "attach_files", "use_external_stickers", "manage_messages", "manage_channels",
-    "moderate_members", "kick_members", "ban_members",
-)
+# Requested on invite: exactly what SYKE's features use, no Administrator (bot lists like Top.gg
+# decline bots that ask for more than they need). Discord only lets a bot allow or deny permissions
+# it has itself, so the member permissions !restrict and !afflict take away are here too.
+PERMISSION_REASONS = {
+    "view_channel": "see channels", "send_messages": "talk", "send_messages_in_threads": "talk in tickets",
+    "embed_links": "send cards", "attach_files": "send pictures", "read_message_history": "read replies",
+    "add_reactions": "react", "use_external_emojis": "its own emojis", "use_external_stickers": "!restrict",
+    "manage_messages": "delete spam and pin", "manage_threads": "tickets and threads",
+    "create_public_threads": "auto-threads", "create_private_threads": "tickets",
+    "manage_channels": "VoiceMaster, slowmode, the setup wizard", "manage_roles": "roles, verification, locks",
+    "manage_guild": "invite tracking", "manage_webhooks": "!afflict", "manage_emojis": "!steal",
+    "create_expressions": "!steal", "view_audit_log": "anti-nuke and logs", "moderate_members": "timeouts",
+    "kick_members": "kicks", "ban_members": "bans", "manage_nicknames": "AFK names",
+    "change_nickname": "its nickname", "connect": "music and VoiceMaster", "speak": "music",
+    "stream": "VoiceMaster", "use_voice_activation": "VoiceMaster", "move_members": "VoiceMaster",
+    "use_application_commands": "!afflict", "send_voice_messages": "!afflict", "send_polls": "!afflict",
+    "use_external_apps": "!afflict", "use_embedded_activities": "!afflict",
+}
+INVITE_PERMISSIONS = tuple(p for p in PERMISSION_REASONS if p in discord.Permissions.VALID_FLAGS)
 INSTALL_SCOPES = ["bot", "applications.commands"]
 MIN_MIMIC_MESSAGES = 10
 SERVER_LIST_LIMIT = 20
@@ -300,9 +308,16 @@ def answer_embed(question: str, answer: str, author) -> discord.Embed:
 
 
 def install_permissions() -> discord.Permissions:
-    # SYKE is invited with Administrator — it covers everything in INVITE_PERMISSIONS
-    # and the anti-nuke/anti-raid tooling, so nothing is missing on a fresh add.
-    return discord.Permissions(administrator=True)
+    """The invite asks for each permission SYKE uses (INVITE_PERMISSIONS), not Administrator."""
+    return discord.Permissions(**{p: True for p in INVITE_PERMISSIONS})
+
+
+def missing_permissions(guild) -> list[str]:
+    """Invite permissions SYKE doesn't have in this server (an owner can untick them when adding it)."""
+    perms = getattr(getattr(guild, "me", None), "guild_permissions", None)
+    if perms is None or getattr(perms, "administrator", False):
+        return []
+    return [p for p in INVITE_PERMISSIONS if not getattr(perms, p, False)]
 
 
 def invite_view(url: str) -> discord.ui.View:

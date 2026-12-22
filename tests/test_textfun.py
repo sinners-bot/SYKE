@@ -292,8 +292,9 @@ def _guild_with_roles(manage_roles=True):
     roles = {}
     channels = [_FakeChannel(1), _FakeChannel(2)]
     guild = types.SimpleNamespace(id=42, channels=channels, get_role=lambda rid: roles.get(rid),
-                                  me=types.SimpleNamespace(guild_permissions=types.SimpleNamespace(
-                                      manage_roles=manage_roles)))
+                                  me=types.SimpleNamespace(guild_permissions=discord.Permissions(
+                                      **{p: True for p in discord.Permissions.VALID_FLAGS if p != "administrator"},
+                                  ) if manage_roles else discord.Permissions.none()))
 
     async def create_role(*, name, permissions, mentionable, reason):
         role = types.SimpleNamespace(id=555, name=name)
@@ -553,3 +554,22 @@ def test_afflict_menu_browses_and_applies(tcog, monkeypatch):
     assert picker.target is member and "Afflict Ada" in menu_text(picker)
     run(picker.choose(inter, "censor"))
     assert tcog.bot.storage.get_effect(42, 7) == "censor" and "cure Ada" in menu_text(picker)
+
+
+def test_afflict_only_denies_what_syke_has():
+    import types as _t
+    from syke import textfun as tf
+    calls = []
+
+    class Chan:
+        guild = _t.SimpleNamespace(me=_t.SimpleNamespace(guild_permissions=discord.Permissions(
+            attach_files=True, embed_links=True, add_reactions=True)))
+
+        def overwrites_for(self, role):
+            return discord.PermissionOverwrite()
+
+        async def set_permissions(self, role, overwrite=None, reason=None):
+            calls.append({k: v for k, v in overwrite if v is not None})
+    cog = tf.TextFun.__new__(tf.TextFun)
+    assert run(cog._deny_in(Chan(), object())) is True
+    assert calls[0] == {"attach_files": False, "embed_links": False, "add_reactions": False}

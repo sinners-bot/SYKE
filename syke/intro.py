@@ -80,9 +80,18 @@ def hello_card(bot, guild) -> discord.ui.LayoutView:
         f"🔐 `{p}permcheck` {DOT} a quick security check of your roles",
         f"📖 `{p}help` {DOT} everything I can do",
     ])
+    from .bot import PERMISSION_REASONS, missing_permissions
+    from .moderation import pretty
+    missing = missing_permissions(guild)
+    warning = None
+    if missing:
+        listed = ", ".join(f"**{pretty(p)}** ({PERMISSION_REASONS[p]})" for p in missing[:8])
+        more = f" and {len(missing) - 8} more" if len(missing) > 8 else ""
+        warning = text(f"⚠️ I'm missing {listed}{more}, so those features won't work. Give my role those "
+                       f"permissions, then run `{p}permcheck` to check.")
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(panel(
-        top, line(), text("**Get set up in a minute**\n" + steps),
+        top, warning, line(), text("**Get set up in a minute**\n" + steps),
         line(), controls(SetupButton()),
         text(subtext(f"Prefix `{p}` {DOT} slash commands work too {DOT} admins can change the prefix with "
                      f"`{p}prefix`")),
