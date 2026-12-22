@@ -34,6 +34,16 @@ export type Field = {
 export type Section = { key: string; icon: string; name: string; blurb: string; fields: Field[]; action: string | null };
 export type ChannelChoice = { id: string; name: string; category: string | null; postable: boolean };
 export type RoleChoice = { id: string; name: string; colour: string | null; assignable: boolean };
+export type Colour = { id: string; name: string; colours: string[]; gradient: boolean; label: string };
+export type MyPage = {
+  colour: { current: Colour | null; palette: Colour[]; gradients: boolean };
+  wallet: { cash: number; bank: number; chips: number; rank: number | null };
+  badges: { unlocked: { key: string; emoji: string; name: string; how: string; at: number }[]; total: number };
+  birthday: { month: number; day: number } | null;
+  voicemail: { name: string; text: string; at: number; heard: boolean }[];
+  games: { counting: number; wordchain: number };
+  said?: string;
+};
 export type Settings = { sections: Section[]; channels: ChannelChoice[]; roles: RoleChoice[] };
 export type ServerDetail = {
   server: { id: string; name: string; members: number; icon: string | null; prefix: string };
@@ -75,6 +85,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(changes),
     }),
+  myPage: (id: string) => get<MyPage>(`/servers/${encodeURIComponent(id)}/me`),
+  myColour: (id: string, choice: { role?: string | null; random?: boolean }) =>
+    call<MyPage>(`/servers/${encodeURIComponent(id)}/me/colour`, { method: "POST", body: JSON.stringify(choice) }),
+  myBirthday: (id: string, value: { month: number; day: number } | { clear: true }) =>
+    call<MyPage>(`/servers/${encodeURIComponent(id)}/me/birthday`, { method: "PUT", body: JSON.stringify(value) }),
   action: (id: string, name: string) =>
     call<{ ok: boolean }>(`/servers/${encodeURIComponent(id)}/actions/${name}`, { method: "POST" }),
   logout: () =>

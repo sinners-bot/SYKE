@@ -13,6 +13,8 @@ no Discord token is stored. Anything an admin can change is re-checked against D
     GET  /api/v1/servers                            GET /api/v1/servers/{id}
     GET  /api/v1/servers/{id}/settings              PATCH /api/v1/servers/{id}/settings/{section}   (admins)
     POST /api/v1/servers/{id}/actions/{name}        post a panel again (admins)
+    GET  /api/v1/servers/{id}/me                    your own page: colour, wallet, badges, birthday, voicemail
+    POST /api/v1/servers/{id}/me/colour             PUT /api/v1/servers/{id}/me/birthday
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ import discord
 import httpx
 from aiohttp import web
 
+from . import api_member as member_api
 from . import api_settings as settings_api
 from . import web_auth as auth
 
@@ -147,6 +150,9 @@ class PublicAPI:
         g(f"{PREFIX}/servers/{{gid}}/settings", self.settings_get)
         app.router.add_patch(f"{PREFIX}/servers/{{gid}}/settings/{{section}}", self.settings_save)
         p(f"{PREFIX}/servers/{{gid}}/actions/{{name}}", self.action)
+        g(f"{PREFIX}/servers/{{gid}}/me", self.my_page)
+        p(f"{PREFIX}/servers/{{gid}}/me/colour", self.my_colour)
+        app.router.add_put(f"{PREFIX}/servers/{{gid}}/me/birthday", self.my_birthday)
         g(f"{PREFIX}/health", self.health)
 
     # helpers
@@ -420,3 +426,68 @@ class PublicAPI:
         if not done:
             return self.json({"error": missing}, 409)
         return self.json({"ok": True})
+
+    # member pages
+
+    async def member_guild(self, request: web.Request, *, changing: bool = False):
+        """(guild, member, user id) for someone in the server in the URL, or a JSON error response."""
+        if self.limited(request):
+            return self.json({"error": "Slow down."}, 429)
+        user = self.user(request)
+        if user is None:
+            return self.json({"error": "Log in first."}, 401)
+        if changing and not self.same_site(request):
+            return self.json({"error": "Bad request."}, 400)
+        try:
+            gid = int(request.match_info["gid"])
+        except (KeyError, ValueError):
+            return self.json({"error": "Not found."}, 404)
+        guild = self.bot.get_guild(gid)
+        member = await self.member(guild, user["u"]) if guild is not None else None
+        if member is None:
+            return self.json({"error": "SYKE isn't in that server, or you aren't."}, 404)
+        return guild, member, user["u"]
+
+    async def my_page(self, request: web.Request) -> web.Response:
+        checked = await self.member_guild(request)
+        if isinstance(checked, web.Response):
+            return checked
+        guild, member, uid = checked
+        return self.json(member_api.profile(self.bot, guild, member, uid))
+
+    async def my_colour(self, request: web.Request) -> web.Response:
+        checked = await self.member_guild(request, changing=True)
+        if isinstance(checked, web.Response):
+            return checked
+        guild, member, uid = checked
+        try:
+            data = await request.json()
+        except ValueError:
+            return self.json({"error": "Bad request."}, 400)
+        how = "random" if data.get("random") else "remove" if not data.get("role") else "pick"
+        role_id = int(data["role"]) if how == "pick" and str(data.get("role")).isdigit() else None
+        from . import colors
+        said, _ = await colors.apply(self.bot.storage, guild, member, role_id, how)
+        try:                                   # the cached member only catches up when Discord's update arrives
+            fresh = await guild.fetch_member(uid)
+        except (discord.HTTPException, AttributeError):
+            fresh = member
+        return self.json({"said": said.replace("**", ""), **member_api.profile(self.bot, guild, fresh, uid)})
+
+    async def my_birthday(self, request: web.Request) -> web.Response:
+        checked = await self.member_guild(request, changing=True)
+        if isinstance(checked, web.Response):
+            return checked
+        guild, member, uid = checked
+        try:
+            data = await request.json()
+        except ValueError:
+            return self.json({"error": "Bad request."}, 400)
+        if data.get("clear"):
+            value = None
+        else:
+            value = member_api.valid_birthday(data.get("month"), data.get("day"))
+            if value is None:
+                return self.json({"error": "That date doesn't exist."}, 422)
+        member_api.set_birthday(self.bot.storage, guild.id, uid, value)
+        return self.json(member_api.profile(self.bot, guild, member, uid))

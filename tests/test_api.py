@@ -300,3 +300,74 @@ async def test_every_field_reads_on_an_empty_server():
     for section in sa.SECTIONS:
         sa.section_json(bot.storage, guild, section)                                # no crashes on defaults
     assert set(sa.SYSTEM_SECTION) >= {"welcome", "tickets", "logs", "automod", "security", "counting"}
+
+
+# --- member pages -----------------------------------------------------------------------------------------------
+
+async def test_my_page_shows_only_my_things_and_changes_my_colour():
+    a, bot, guild = make_api()
+    from syke import colors
+    roles, _ = await colors.make_defaults(bot, guild)
+    me_member = NS(id=5, roles=[], guild_permissions=discord.Permissions.none(), top_role=NS(position=1))
+
+    async def add_roles(*r, reason=None):
+        me_member.roles += list(r)
+
+    async def remove_roles(*r, reason=None):
+        me_member.roles = [x for x in me_member.roles if x not in r]
+    me_member.add_roles, me_member.remove_roles = add_roles, remove_roles
+    guild.get_member = lambda uid: me_member if uid == 5 else None
+
+    async def fetch_member(uid):
+        return me_member
+    guild.fetch_member = fetch_member
+    bot.storage.update_config(GID, "counting", scores={"5": 12, "6": 99})
+    bot.storage.update_config(GID, "voicemail", **{"5": [{"from": 6, "name": "Bo", "text": "call me", "at": 10}],
+                                                   "6": [{"from": 5, "name": "Ada", "text": "secret", "at": 11}]})
+    page = body(await a.my_page(request(f"/api/v1/servers/{GID}/me", cookies=session(a), match={"gid": str(GID)})))
+    assert page["games"]["counting"] == 12 and len(page["colour"]["palette"]) == 24
+    assert [m["text"] for m in page["voicemail"]] == ["call me"]                       # not someone else's inbox
+    assert page["colour"]["current"] is None and page["birthday"] is None
+
+    def colour_req(payload):
+        req = make_mocked_request("POST", "/x", headers={"Cookie": f"{api.SESSION_COOKIE}=" +
+                                                          session(a)[api.SESSION_COOKIE], "X-Syke-Request": "1"},
+                                  match_info={"gid": str(GID)})
+
+        async def read():
+            return payload
+        req.json = read
+        return req
+    out = body(await a.my_colour(colour_req({"role": str(roles[2].id)})))
+    assert out["colour"]["current"]["name"] == "Orange" and "Orange" in out["said"]
+    out = body(await a.my_colour(colour_req({"role": None})))
+    assert out["colour"]["current"] is None
+
+
+async def test_birthday_from_the_dashboard():
+    a, bot, guild = make_api()
+    guild.get_member = lambda uid: NS(id=5, roles=[])
+
+    def put(payload):
+        req = make_mocked_request("PUT", "/x", headers={"Cookie": f"{api.SESSION_COOKIE}=" +
+                                                        session(a)[api.SESSION_COOKIE], "X-Syke-Request": "1"},
+                                  match_info={"gid": str(GID)})
+
+        async def read():
+            return payload
+        req.json = read
+        return a.my_birthday(req)
+    assert body(await put({"month": 12, "day": 24}))["birthday"] == {"month": 12, "day": 24}
+    assert (await put({"month": 2, "day": 30})).status == 422
+    assert body(await put({"clear": True}))["birthday"] is None
+
+
+async def test_strangers_get_no_member_page():
+    a, bot, guild = make_api()
+    guild.get_member = lambda uid: None
+
+    async def fetch_member(uid):
+        raise discord.NotFound(NS(status=404, reason="x"), "Unknown Member")
+    guild.fetch_member = fetch_member
+    response = await a.my_page(request(f"/api/v1/servers/{GID}/me", cookies=session(a), match={"gid": str(GID)}))
+    assert response.status == 404

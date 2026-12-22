@@ -5,6 +5,7 @@ import Home from "./pages/Home";
 import Servers from "./pages/Servers";
 import Server from "./pages/Server";
 import SettingsPage from "./pages/SettingsPage";
+import MyPage from "./pages/MyPage";
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -59,6 +60,7 @@ export default function App() {
           <Route path="/servers" element={<Servers me={me} />} />
           <Route path="/servers/:id" element={<Server me={me} />} />
           <Route path="/servers/:id/settings/:section" element={<SettingsPage me={me} />} />
+          <Route path="/servers/:id/me" element={<MyPage me={me} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

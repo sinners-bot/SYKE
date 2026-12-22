@@ -59,6 +59,15 @@ export default function Server({ me }: { me: Me | null }) {
         </div>
       </div>
 
+      <Link className="mine-link" to={`/servers/${server.id}/me`}>
+        <span className="lamp on" aria-hidden="true" />
+        <span>
+          <strong>Your page</strong>
+          <span className="help">Your colour, birthday, badges, wallet and voicemail here</span>
+        </span>
+        <span className="chev" aria-hidden="true">›</span>
+      </Link>
+
       {admin ? (
         <>
           <p className="lede">
