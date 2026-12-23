@@ -3351,7 +3351,7 @@ table.data .num {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     padding: 0.35rem 0.25rem calc(0.35rem + var(--safe-b));
-    background: rgb(21 12 36 / 0.92);
+    background: rgb(21 12 36 / 0.985);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border-top: 1px solid var(--line-2);
