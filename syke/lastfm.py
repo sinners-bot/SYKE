@@ -42,6 +42,11 @@ FONTS = Path(__file__).parent / "assets" / "fonts"
 TILE = 300
 
 
+# Last.fm is switched off for now: the bot doesn't load this cog, so `fm` and `whoknows` don't exist and help
+# leaves them out. Linked usernames stay saved. Set True to bring them back.
+ENABLED = False
+
+
 class LastFMError(Exception):
     def __init__(self, code: int, message: str) -> None:
         super().__init__(message)

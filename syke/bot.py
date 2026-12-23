@@ -39,6 +39,7 @@ from .boosts import Boosts
 from .embedscript import EmbedTools
 from .autoresponse import AutoResponse
 from .messagelogs import MessageLogs
+from . import lastfm
 from .lastfm import LastFM
 from .vanityrole import VanityRole
 from .learn import Learn
@@ -565,7 +566,7 @@ class Syke(commands.Bot):
         await self.add_cog(MemberLog(self))
         await self.add_cog(AutoChannels(self))
         for cog in (TempRoles, Reminders, AutoRole, Snipe, ServerBackup, Boosts, EmbedTools, AutoResponse,
-                    MessageLogs, LastFM, VanityRole, Learn, Tools, PermCheck, ServerTools, SetupWizardCog,
+                    MessageLogs, *((LastFM,) if lastfm.ENABLED else ()), VanityRole, Learn, Tools, PermCheck, ServerTools, SetupWizardCog,
                     BotUpdates, Intro, Awareness, Colours, Confessions, ChainGames, insights.Insights, Levels,
                     Giveaways):
             await self.add_cog(cog(self))        # persistent voice-control buttons survive restarts
