@@ -1,4 +1,5 @@
-"""!dashboard: every SYKE setting in one message, changed with menus and buttons."""
+"""!dashboard: links to SYKE's dashboard website for this server. !panel: every setting in one message,
+changed with menus and buttons, right in Discord."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .style import BRAND, WARN, controls, embed_layout
+from .style import BRAND, WARN, CardView, button, controls, embed_layout
 from . import verify, welcome as welcome_mod
 from .awards import DAYS, DEFAULT_DAY, DEFAULT_HOUR, parse_day, parse_hour, schedule_text
 from .moderation import moderator
@@ -60,7 +61,7 @@ class Dashboard(discord.ui.LayoutView):
         if interaction.user.id == self.owner_id:
             return True
         await interaction.response.send_message(
-            "This dashboard belongs to whoever opened it. Run `/dashboard` for your own.", ephemeral=True,
+            "This panel belongs to whoever opened it. Run `/dashboard` for your own.", ephemeral=True,
         )
         return False
 
@@ -587,13 +588,80 @@ class AwardsModal(discord.ui.Modal, title="Weekly awards schedule"):
         await self.dashboard.refresh(interaction, f"✅ Awards go out {schedule_text(config)}.")
 
 
+def runs_server(bot, member) -> bool:
+    """Manage Server (or Administrator, or a SYKE owner): what the website asks for to manage a server."""
+    if getattr(member, "id", None) in getattr(getattr(bot, "settings", None), "owner_ids", ()):
+        return True
+    perms = getattr(member, "guild_permissions", None)
+    return bool(perms is not None and (perms.administrator or perms.manage_guild))
+
+
+def site_card(base: str, guild, *, admin: bool, leaderboard: bool) -> tuple[discord.Embed, list[discord.ui.Button]]:
+    """What !dashboard shows: what the website does for this person, and buttons straight to their page."""
+    link = lambda label, emoji, path: discord.ui.Button(label=label, emoji=emoji, url=f"{base}{path}")
+    if guild is None:
+        e = discord.Embed(title="🖥️ SYKE dashboard", colour=BRAND, description=(
+            "Log in with Discord to see every server you share with SYKE. Servers you run open the control panel; "
+            "anywhere else you get your own page.\n\nOn a phone, **Add to Home Screen** turns it into an app."))
+        return e, [link("Open the dashboard", "🖥️", "/servers"), link("Get the app", "📱", "/install")]
+    name = discord.utils.escape_markdown(guild.name)
+    if admin:
+        e = discord.Embed(title="🖥️ SYKE dashboard", colour=BRAND, description=(
+            f"Run **{name}** from your browser or phone:\n"
+            "📊 How the server's doing: messages, busiest hours, joins and leaves, moderation\n"
+            "🎚️ Switch features on and off, and tune how much and how wild SYKE yaps\n"
+            "🎫 Tickets, levels, giveaways, auto-replies, welcomes, role menus and colours\n\n"
+            "Log in with Discord. On a phone, **Add to Home Screen** turns it into an app."))
+        buttons = [link("Open the dashboard", "🖥️", f"/servers/{guild.id}"), link("Get the app", "📱", "/install")]
+    else:
+        e = discord.Embed(title="🖥️ SYKE dashboard", colour=BRAND, description=(
+            f"Your page in **{name}**: your stats, your name colour, your birthday and your voicemail.\n\n"
+            "Log in with Discord. On a phone, **Add to Home Screen** turns it into an app."))
+        buttons = [link("Your page", "🙋", f"/servers/{guild.id}/me")]
+        if leaderboard:
+            buttons.append(link("Leaderboards", "🏆", f"/leaderboards/{guild.id}"))
+        buttons.append(link("Get the app", "📱", "/install"))
+    return e, buttons
+
+
 class DashboardCog(commands.Cog, name="Dashboard"):
     def __init__(self, bot) -> None:
         self.bot = bot
 
-    @commands.hybrid_command(name="dashboard", aliases=["panel", "admin", "setup"],
-                             description="Every SYKE setting in one place, with buttons")
-    @moderator("manage_guild")
+    def open_panel(self, guild, author_id: int) -> Dashboard:
+        return Dashboard(self.bot, guild, author_id)
+
+    @commands.hybrid_command(name="dashboard", aliases=["dash", "website", "site"],
+                             description="Open SYKE's dashboard website for this server")
     async def dashboard(self, ctx: commands.Context) -> None:
-        view = Dashboard(self.bot, ctx.guild, ctx.author.id)
+        guild = ctx.guild
+        admin = guild is not None and runs_server(self.bot, ctx.author)
+        base = (getattr(self.bot.settings, "dashboard_url", "") or "").rstrip("/")
+        if not base:
+            if admin:
+                view = self.open_panel(guild, ctx.author.id)
+                view.message = await ctx.reply(view=view, ephemeral=True)
+                return
+            await ctx.reply(embed=discord.Embed(title="🖥️ No dashboard yet", colour=WARN, description=(
+                "This copy of SYKE doesn't have its dashboard website set up.")), ephemeral=True)
+            return
+        public = bool(guild is not None and self.bot.storage.get_config(guild.id, "dashboard").get("public"))
+        card, buttons = site_card(base, guild, admin=admin, leaderboard=public)
+        if admin:
+            async def quick(interaction: discord.Interaction) -> None:
+                if interaction.user.id != ctx.author.id:
+                    await interaction.response.send_message(
+                        "These are someone else's settings. Run `/dashboard` for your own.", ephemeral=True)
+                    return
+                view = self.open_panel(guild, interaction.user.id)
+                await interaction.response.send_message(view=view, ephemeral=True)
+                view.message = await interaction.original_response()
+            buttons.append(button("Settings here", discord.ButtonStyle.secondary, quick, emoji="🎛️"))
+        await ctx.reply(view=CardView(timeout=TIMEOUT).show(card, *buttons), ephemeral=True)
+
+    @commands.command(name="panel", aliases=["admin", "setup", "controlpanel"],
+                      description="Every SYKE setting in one place, with buttons, right in Discord")
+    @moderator("manage_guild")
+    async def panel(self, ctx: commands.Context) -> None:
+        view = self.open_panel(ctx.guild, ctx.author.id)
         view.message = await ctx.reply(view=view, ephemeral=True)

@@ -637,5 +637,6 @@ def help_lines(p: str) -> str:
         f"`{p}guess` — who said it? Race to name who wrote a real message · `{p}guess top`\n"
         f"`{p}awards` — weekly awards: channel, schedule, winner role, preview (admins)\n"
         f"`{p}welcome` — design the welcome sent after someone verifies (admins)\n"
-        f"`{p}dashboard` — every setting in one place, with buttons (admins)"
+        f"`{p}dashboard` — the SYKE website: insights, settings, your own page\n"
+        f"`{p}panel` — every setting in one place, with buttons (admins)"
     )

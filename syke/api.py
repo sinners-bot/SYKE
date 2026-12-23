@@ -48,7 +48,7 @@ SESSION_TTL = 14 * 24 * 3600
 SCOPE = "identify guilds"
 OAUTH_GUILDS = "https://discord.com/api/users/@me/guilds"
 ADMIN_BITS = 0x8 | 0x20                         # Administrator, Manage Server
-BACK_TO = re.compile(r"/(?:transcripts/[A-Za-z0-9_-]{8,40}|servers(?:/\d{5,25})?)")   # where login may return
+BACK_TO = re.compile(r"/(?:transcripts/[A-Za-z0-9_-]{8,40}|servers(?:/\d{5,25}(?:/[a-z0-9-]{1,30}){0,2})?)")   # where login may return
 # A stored transcript is SYKE's own escaped HTML, but it's still shown with scripts and frames shut off.
 TRANSCRIPT_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; "

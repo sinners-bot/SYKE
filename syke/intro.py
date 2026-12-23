@@ -76,7 +76,7 @@ def hello_card(bot, guild) -> discord.ui.LayoutView:
            else text(intro))
     steps = "\n".join([
         f"🧙 `{p}setupwizard` {DOT} logs, welcomes, auto-role and protection, with buttons",
-        f"🎛️ `{p}dashboard` {DOT} every setting in one place",
+        f"🖥️ `{p}dashboard` {DOT} run the server from your browser or phone",
         f"🔐 `{p}permcheck` {DOT} a quick security check of your roles",
         f"📖 `{p}help` {DOT} everything I can do",
     ])

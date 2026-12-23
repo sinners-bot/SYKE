@@ -98,7 +98,7 @@ export default function ServerLayout({ me }: { me: Me | null }) {
       <section className="page narrow">
         <h1 className="page-title">Log in first</h1>
         <p className="page-lede">This server's dashboard is for its members. Log in with Discord to open it.</p>
-        <a className="btn" href={`${api.loginUrl}?next=/servers/${id}`}>
+        <a className="btn" href={`${api.loginUrl}?next=${encodeURIComponent(location.pathname)}`}>
           Log in with Discord
         </a>
       </section>

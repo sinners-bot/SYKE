@@ -215,7 +215,7 @@ CATALOG: list[Category] = [
         "setup", "⚙️", "Setup & Settings", ADMIN,
         "Configure SYKE for your server: verification, welcomes, awards and what it reads.",
         ["verify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
-         "rescan", "collect", "dashboard", "demo", "sample", "autorole", "boosts", "vanityrole", "setupwizard", "bumpreminder", "counter",
+         "rescan", "collect", "panel", "demo", "sample", "autorole", "boosts", "vanityrole", "setupwizard", "bumpreminder", "counter",
          "feature"],
         {
             "feature": "Switch whole features on or off for this server: yap, answers, SYKE's moods, profiles, games, "
@@ -255,7 +255,8 @@ CATALOG: list[Category] = [
                       "`awards channel #c` turns them on; `awards now` posts immediately.",
             "channels": "Shows SYKE's current settings and every channel it's reading.",
             "prefix": "Set a custom command prefix, switch to @mention-only, or reset to the default.",
-            "dashboard": "Opens the in-Discord admin control panel with one-click buttons for everything.",
+            "panel": "Every setting in one message, changed with menus and buttons, right in Discord. Admins only "
+                     "(aliases `admin`, `setup`). `dashboard` has the website, which has much more.",
             "collect": "Reads channel history into SYKE's memory (for mimic, yap, wrapped, timemachine, quotebook, "
                        "racist…). `collect` reads the newest 5,000 messages per watched channel, `collect 20000` "
                        "up to 20,000. `collect since 1y` (or `since 6m`, `since 21.11.2025`) keeps reading back to "
@@ -676,7 +677,7 @@ CATALOG: list[Category] = [
     Category(
         "meta", "ℹ️", "About & Account", EVERYONE,
         "Info about SYKE, adding it elsewhere, and controlling your own data.",
-        ["help", "about", "invite", "inviter", "showcase", "diagnose", "scanme", "optout", "optin", "servers", "memory", "blacklist", "aicost", "changelog", "updates", "botupdate"],
+        ["help", "about", "invite", "dashboard", "inviter", "showcase", "diagnose", "scanme", "optout", "optin", "servers", "memory", "blacklist", "aicost", "changelog", "updates", "botupdate"],
         {
             "help": "This menu. `help <command>` explains any single command in detail.",
             "changelog": "What's new in SYKE — `changelog`, or `changelog 3` for the last three updates.",
@@ -685,6 +686,10 @@ CATALOG: list[Category] = [
             "botupdate": "SYKE owners only — `botupdate send <title> | <what changed>` previews it, shows who'll "
                          "get it, and sends on confirm. Owners of several servers get one DM.",
             "showcase": "A guided tour of every feature, with examples.",
+            "dashboard": "Buttons straight to SYKE's dashboard website. Admins get this server's control panel: "
+                         "insights, feature switches, yap controls, tickets, levels, giveaways and more, plus "
+                         "**Settings here** for quick settings in Discord. Members get their own page and the "
+                         "leaderboards. On a phone, **Get the app** shows how to add it to the Home Screen.",
             "scanme": "Digs up your older messages so they count toward your profile.",
             "optout": "Stops SYKE reading or judging your messages here and deletes what it has. `optin` re-enables it.",
             "diagnose": "Checks why SYKE's prefix commands might not be working in this channel.",
@@ -732,9 +737,9 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
         ("Quick start", ["setupwizard", "feature"]),
         ("Members", ["verify", "welcome", "awards", "autorole", "boosts", "vanityrole"]),
         ("Reading", ["track", "trackall", "untrack", "channels", "rescan", "collect"]),
-        ("Server", ["prefix", "timezone", "dashboard", "demo", "sample", "bumpreminder", "counter"])]),
+        ("Server", ["prefix", "timezone", "panel", "demo", "sample", "bumpreminder", "counter"])]),
     "meta": ("About", "SYKE itself, and your data.", [
-        ("SYKE", ["help", "about", "invite", "showcase", "diagnose", "inviter", "changelog", "updates"]),
+        ("SYKE", ["help", "about", "dashboard", "invite", "showcase", "diagnose", "inviter", "changelog", "updates"]),
         ("Your data", ["scanme", "optout", "optin"]),
         ("Owners", ["servers", "memory", "blacklist", "aicost", "botupdate"])]),
 }
@@ -769,7 +774,7 @@ BRIEF = {
     "track": "Let SYKE read a channel", "trackall": "Watch every readable channel", "untrack": "Stop reading a channel",
     "channels": "Settings and watched channels", "rescan": "Re-read watched channels",
     "collect": "Read older history", "prefix": "Change the prefix", "timezone": "Server timezone",
-    "dashboard": "Every setting, with buttons", "demo": "Add fake test members", "sample": "A demo member's report",
+    "dashboard": "The SYKE website", "panel": "Every setting, with buttons", "demo": "Add fake test members", "sample": "A demo member's report",
     "daily": "Daily cash and streak", "weekly": "Weekly cash and streak", "jobs": "Pick a job",
     "job": "Work a mini-game shift", "stocks": "Server stock market", "radio": "Endless music by genre", "story": "Audiobook stories by genre",
     "songquiz": "Name that song", "topsongs": "Most played and top DJs", "like": "Like the current song", "liked": "Your Liked songs", "blend": "Blend with a friend", "party": "Listening party", "beef": "Rivalry scoreboard", "afk": "Go away politely", "voicemail": "Leave or play messages",

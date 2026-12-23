@@ -62,7 +62,7 @@ FEATURES: tuple[Feature, ...] = (
 BY_KEY = {f.key: f for f in FEATURES}
 GROUPS = (("chat", "SYKE's voice"), ("community", "Community"), ("fun", "Fun"), ("economy", "Economy"))
 # Commands that always work, even inside a switched-off category: they're how admins set things up.
-ALWAYS = frozenset({"help", "feature", "yap", "talkative", "freaky", "persona", "dashboard", "setupwizard"})
+ALWAYS = frozenset({"help", "feature", "yap", "talkative", "freaky", "persona", "dashboard", "panel", "setupwizard"})
 
 
 class FeatureOff(commands.CheckFailure):

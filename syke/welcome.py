@@ -189,6 +189,6 @@ def describe(config: dict, guild, prefix: str) -> discord.Embed:
         f"`{prefix}welcome colour #ff8800` · `{prefix}welcome image <url|off>` · `{prefix}welcome footer <text|off>` · "
         f"`{prefix}welcome roles #channel|off` · `{prefix}welcome colors #channel|off` · "
         f"`{prefix}welcome ping on|off` · `{prefix}welcome test` · `{prefix}welcome off`",
-        "Or edit it all at once with the **Welcome** page of `" + prefix + "dashboard`.",
+        "Or edit it all at once with the **Welcome** page of `" + prefix + "panel` or on the dashboard website.",
     ]
     return discord.Embed(title="👋 Welcome message", description="\n".join(lines)[:4096], colour=BRAND)
