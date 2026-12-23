@@ -241,7 +241,9 @@ CATALOG: list[Category] = [
                       "`boosts test` to preview). `boosts roles on` lets boosters make their own custom role with "
                       "`boostrole`; those roles have no permissions and disappear when the boost ends.",
             "verify": "A one-click verification gate. `verify setup` walks through the role, channel, button and "
-                      "wording; members run `verify` (or tap the button) to get in.",
+                      "wording; members tap the **Verify** button to get in. `verify @member` is for staff: people "
+                      "with Manage Server and the roles picked with `verify staff @role`. `verify self on` lets "
+                      "members run `verify` on themselves too.",
             "welcome": "Custom welcome messages for new members — title, text, image, colour, pings and links to your "
                        "rules/roles channels. `welcome channel #c` turns it on; `welcome test` previews it.",
             "awards": "Weekly server awards (funniest, most toxic, etc.), posted automatically. "
@@ -717,7 +719,7 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
 # Sections rendered as a single line of command names (they all work the same way).
 INLINE_SECTIONS = {"Text effects"}
 ACCESS_OF = {"afflict": MODERATOR, "puppet": MODERATOR, "cure": MODERATOR, "afflicted": MODERATOR, "yap": ADMIN, "servers": OWNER, "memory": OWNER, "blacklist": OWNER, "aicost": OWNER, "botupdate": OWNER, "updates": ADMIN,
-             "verify": EVERYONE}
+             "verify": MODERATOR}
 
 BRIEF = {
     "profile": "Full personality report", "iq": "IQ estimate", "aura": "Aura reading", "meter": "Rizz/menace/simp meter",

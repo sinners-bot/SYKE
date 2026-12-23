@@ -146,6 +146,7 @@ from .verify import (
     set_text,
     staff_only,
     turn_off,
+    verify_locked,
 )
 from .yap import (
     CUSTOM_EMOJI_TAG,
@@ -836,6 +837,20 @@ class Syke(commands.Bot):
             for guild in self.guilds:
                 if self.storage.tracked(guild.id):
                     self.spawn(self._warm(guild))
+            self.spawn(self._refresh_verify_panels())
+
+    async def _refresh_verify_panels(self) -> None:
+        """Verify panels with SYKE's own text once told members to run !verify, which is staff-only now:
+        bring them up to date once."""
+        for guild in list(self.guilds):
+            if self.storage.get_config(guild.id, "verify_roles").get("panel_text_v") == 2:
+                continue
+            settings = self.storage.verification(guild.id)
+            if settings[5] and not settings[3]:                        # a panel, with the default text
+                with contextlib.suppress(Exception):
+                    await refresh_panel(self, guild, self.prefix_for(guild.id))
+                await asyncio.sleep(2)
+            self.storage.update_config(guild.id, "verify_roles", panel_text_v=2)
 
     def spawn(self, coro) -> asyncio.Task:
         task = asyncio.create_task(coro)
@@ -2957,7 +2972,7 @@ class SykeCommands(commands.Cog, name="SYKE"):
 
     @commands.hybrid_group(
         name="verify", fallback="me", case_insensitive=True, usage="[@member] [@role]",
-        description="Get the verified role, or give one to somebody",
+        description="Verify a member (staff), or yourself if the server allows it",
     )
     @app_commands.describe(
         member="Member to verify. Leave empty to verify yourself.",
@@ -2977,6 +2992,10 @@ class SykeCommands(commands.Cog, name="SYKE"):
         admin = is_admin(self.bot, ctx.author)
         verifier = admin or self._is_verifier(ctx.guild.id, ctx.author)
         other = target.id != ctx.author.id
+        if not verifier and (other or role is not None or not self._self_verify(ctx.guild.id)):
+            # The command is for staff: admins and the roles they pick. Members get in through the panel.
+            await ctx.reply(embed=verify_locked(self.bot, ctx.guild, self.p(ctx)), ephemeral=True)
+            return
         # Choosing a custom role stays admin-only (no privilege escalation); verifying
         # someone else is allowed for admins and anyone with a configured verifier role.
         if role is not None and not admin:
@@ -3016,8 +3035,32 @@ class SykeCommands(commands.Cog, name="SYKE"):
         assert ctx.guild is not None
         await ctx.reply(embed=set_remove_role(self.bot, ctx.guild, role, prefix=self.p(ctx)), ephemeral=True)
 
+    @verify.command(name="self", aliases=["selfverify"],
+                    description="Let members verify themselves with the command (off by default)")
+    @app_commands.describe(setting="on or off")
+    @admin()
+    async def verify_self(self, ctx: commands.Context, setting: str = "") -> None:
+        assert ctx.guild is not None
+        setting, p = setting.lower().strip(), self.p(ctx)
+        if setting not in ("on", "off", "yes", "no", "true", "false"):
+            now = "can" if self._self_verify(ctx.guild.id) else "can't"
+            await ctx.reply(embed=discord.Embed(
+                title="Self-verify", colour=BRAND,
+                description=f"Members **{now}** run `{p}verify` on themselves. Staff can always verify others, and "
+                            f"the Verify button works either way.\n`{p}verify self on` or `{p}verify self off`"),
+                ephemeral=True)
+            return
+        on = setting in ("on", "yes", "true")
+        self.bot.storage.update_config(ctx.guild.id, "verify_roles", allow_self=on)
+        body = (f"Anyone can run `{p}verify` to verify themselves (in the verify channel, if one is set)." if on else
+                f"Only admins and verifier roles can use `{p}verify`. Members use the Verify button.")
+        await ctx.reply(embed=discord.Embed(title="Saved ✅", description=body, colour=BRAND), ephemeral=True)
+
+    def _self_verify(self, guild_id: int) -> bool:
+        return bool(self.bot.storage.get_config(guild_id, "verify_roles").get("allow_self"))
+
     @verify.command(name="staff", aliases=["verifiers"],
-                    description="Let a role verify others without Manage Server (toggle)")
+                    description="Let a role use !verify without Manage Server (toggle)")
     @app_commands.describe(role="Role to allow/disallow as a verifier. Leave empty to list them.")
     @admin()
     async def verify_staff(self, ctx: commands.Context, role: discord.Role | None = None) -> None:
@@ -3026,8 +3069,8 @@ class SykeCommands(commands.Cog, name="SYKE"):
         roles = list(self.bot.storage.get_config(gid, "verify_roles").get("roles", []))
         if role is None:
             if not roles:
-                body = (f"No verifier roles set. `{self.p(ctx)}verify staff @Role` lets that role run "
-                        f"`{self.p(ctx)}verify @member` without **Manage Server**.")
+                body = (f"No verifier roles set: only people with **Manage Server** can use `{self.p(ctx)}verify`. "
+                        f"`{self.p(ctx)}verify staff @Role` lets that role run `{self.p(ctx)}verify @member` too.")
             else:
                 body = "Roles that can verify others: " + ", ".join(f"<@&{r}>" for r in roles)
             await ctx.reply(embed=discord.Embed(title="Verifier roles", description=body, colour=BRAND),

@@ -177,6 +177,12 @@ SECTIONS: list[Section] = [
         Field("channel_id", "channel", "Verify channel", *_verify("channel_id"),
               help="Where the button is. Empty means any channel."),
         Field("text", "longtext", "Panel text", *_verify("text"), help="What the Verify panel says.", max=1500),
+        Field("verifiers", "roles", "Who can use !verify", cfg_get("verify_roles", "roles", []),
+              cfg_set("verify_roles", "roles"),
+              "Besides people with Manage Server, these roles can verify members with !verify @member.",
+              any_role=True),
+        Field("allow_self", "bool", "Members can verify themselves with !verify",
+              cfg_get("verify_roles", "allow_self", False), cfg_set("verify_roles", "allow_self"), "Off: members use the Verify button, and !verify is staff-only."),
     ], systems=("verify",), action="verify_panel"),
     Section("joinleave", "🚪", "Joins and leaves", "Announcements when people join or leave.", [
         Field("join_channel", "channel", "Joins", cfg_get("memberlog", "join_channel"),

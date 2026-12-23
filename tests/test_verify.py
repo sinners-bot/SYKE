@@ -135,6 +135,7 @@ def test_member_verify_grants_and_removes(cog):
     person = Person()
     person.roles = [newbie]
     ctx = _ctx(guild, person, channel)
+    cog.bot.storage.update_config(42, "verify_roles", allow_self=True)     # members may run !verify on themselves
 
     run(cog.verify.callback(cog, ctx))
     assert ctx.replies[-1].title == "Verification isn't on"
@@ -401,18 +402,30 @@ def test_members_cannot_verify_someone_else_or_pick_a_role(cog):
     cog.bot.storage.update_verification(42, role_id=5, remove_role_id=6)
 
     run(cog.verify.callback(cog, ctx, other))
-    assert ctx.replies[-1].title == "Admins only"
-    assert "another person" in ctx.replies[-1].description
+    assert ctx.replies[-1].title == "Staff only"
     assert other.added == []
 
     run(cog.verify.callback(cog, ctx, None, verified))
-    assert ctx.replies[-1].title == "Admins only"
-    assert "choose the role" in ctx.replies[-1].description
+    assert ctx.replies[-1].title == "Staff only"
     assert person.added == []
 
+    run(cog.verify.callback(cog, ctx))                      # self-verify by command is off by default
+    assert ctx.replies[-1].title == "Staff only"
+    assert "ask one of them" in ctx.replies[-1].description.lower() and person.added == []
+
+    cog.bot.storage.update_verification(42, panel_channel_id=77, panel_message_id=1)
+    guild.get_channel = guild.get_channel_or_thread = \
+        lambda cid: types.SimpleNamespace(id=77, mention="<#77>") if cid == 77 else None
+    run(cog.verify.callback(cog, ctx))
+    assert "Press **Verify** in <#77>" in ctx.replies[-1].description      # sent to the button instead
+
+    admin_ctx = _ctx(guild, Person(uid=1, admin=True), Chan())
+    run(cog.verify_self.callback(cog, admin_ctx, "on"))
     run(cog.verify.callback(cog, ctx))
     assert ctx.replies[-1].title == "You're in ✅"
     assert [role.id for role in person.roles] == [5]
+    run(cog.verify.callback(cog, ctx, Person(uid=9)))      # still can't verify others
+    assert ctx.replies[-1].title == "Staff only"
 
 
 def test_channels_shows_verification(cog):
@@ -457,8 +470,10 @@ def test_verifier_role_can_verify_without_manage_server(cog):
     run(cog.verify.callback(cog, hctx, Person(uid=8), helper_role))
     assert hctx.replies[-1].title == "Admins only"
 
-    # A non-admin without the role can't verify others at all.
+    # A non-admin without the role can't use the command at all.
     rando = Person(uid=4, admin=False)
     rctx = _ctx(guild, rando, channel)
     run(cog.verify.callback(cog, rctx, Person(uid=9)))
-    assert rctx.replies[-1].title == "Admins only"
+    assert rctx.replies[-1].title == "Staff only"
+    run(cog.verify.callback(cog, rctx))
+    assert rctx.replies[-1].title == "Staff only" and not any(r.id == 5 for r in rando.roles)

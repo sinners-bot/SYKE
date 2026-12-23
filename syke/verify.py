@@ -93,11 +93,12 @@ def explain(prefix: str, settings: VerifySettings, *, role: str, remove: str, ch
         f"3. `{prefix}verify role @Verified`\n"
         f"4. `{prefix}verify channel #gate` if they should verify in one channel only.\n"
         f"5. `{prefix}verify panel` to post the button.\n\n"
-        f"Members run `{prefix}verify` or press **Verify**. "
-        f"An admin can run `{prefix}verify @member` for them, "
+        f"Members press **Verify**. Staff (Manage Server, or a role from `{prefix}verify staff`) can run "
+        f"`{prefix}verify @member` for them, "
         f"or `{prefix}verify @member @Role` to grant a role of their choosing. "
         f"`{prefix}verify take @Unverified` also removes a role when they pass. "
         f"`{prefix}verify staff @Role` lets a role verify others without **Manage Server**. "
+        f"`{prefix}verify self on` lets members run `{prefix}verify` on themselves too. "
         f"`{prefix}verify message <text>` changes the panel (`reset` restores it). "
         f"`{prefix}verify off` turns the gate off.\n\n"
         f"**Role:** {role}\n"
@@ -130,7 +131,7 @@ def _channel_role(guild, role_id: int | None):
 
 def panel_embed(prefix: str, settings: VerifySettings) -> discord.Embed:
     body = settings.text or (
-        f"Press **Verify**, or run `{prefix}verify`.\n"
+        "Press **Verify** below.\n"
         "SYKE gives you the role this server uses as a gate. No personality test. Yet."
     )
     embed = discord.Embed(title="Verify to enter", description=body, colour=OK)
@@ -171,6 +172,17 @@ def staff_only(prefix: str, *, other: bool) -> discord.Embed:
         f"Only someone with **Manage Server** can choose the role. `{prefix}verify` uses the one already set.",
         ok=False,
     )
+
+
+def verify_locked(bot, guild, prefix: str) -> discord.Embed:
+    """A member ran the staff-only command: point them at the way in."""
+    settings = VerifySettings.load(bot, guild.id)
+    panel = _channel(guild, settings.panel_channel_id) if settings.panel_message_id else None
+    if panel is not None:
+        body = f"Press **Verify** in {panel.mention} to get in."
+    else:
+        body = "A staff member verifies new people here. Ask one of them."
+    return _embed("Staff only", f"`{prefix}verify` is for staff. {body}", ok=False)
 
 
 def bots_stay_out() -> discord.Embed:
