@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { api, ApiError, type Colour, type Me, type MyPage as Page } from "../api";
 import { Loading } from "./Servers";
 
@@ -32,7 +32,7 @@ export default function MyPage({ me }: { me: Me | null }) {
   if (me && !me.user) {
     return (
       <section className="page">
-        <h1 className="title">Log in first</h1>
+        <h1 className="page-title">Log in first</h1>
         <a className="btn" href={api.loginUrl}>
           Log in with Discord
         </a>
@@ -42,9 +42,6 @@ export default function MyPage({ me }: { me: Me | null }) {
   if (error) {
     return (
       <section className="page">
-        <Link className="back" to={`/servers/${id}`}>
-          Back to the server
-        </Link>
         <p className="banner" role="alert">
           {error.message}
         </p>
@@ -72,10 +69,7 @@ export default function MyPage({ me }: { me: Me | null }) {
 
   return (
     <section className="page mine">
-      <Link className="back" to={`/servers/${id}`}>
-        Back to the server
-      </Link>
-      <h1 className="title">Your page</h1>
+      <h1 className="page-title">Your page</h1>
       <p className="lede">Only you can see this.</p>
 
       <section className="block" aria-labelledby="colour-h">

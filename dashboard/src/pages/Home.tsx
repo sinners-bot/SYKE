@@ -24,8 +24,8 @@ export default function Home({ me }: { me: Me | null }) {
         You press the buttons.
       </h1>
       <p className="lede">
-        This is SYKE's dashboard. Log in with Discord to see the servers you share with SYKE, check what's switched on,
-        and change its settings where you're an admin.
+        This is SYKE's dashboard. Log in with Discord to see how your server is doing, switch SYKE's features on and
+        off, and set up tickets, levels, giveaways and the rest where you're an admin.
       </p>
       <div className="actions">
         {me?.user ? (
@@ -47,15 +47,21 @@ export default function Home({ me }: { me: Me | null }) {
       <dl className="offers">
         <div>
           <dt>
-            <span className="lamp on" aria-hidden="true" /> Your servers
+            <span className="lamp on" aria-hidden="true" /> See how the server's doing
           </dt>
-          <dd>Every server you share with SYKE, and the ones you run that it hasn't joined yet.</dd>
+          <dd>Messages, busiest hours, joins and leaves, moderation and tickets, over the last week, month or quarter.</dd>
         </div>
         <div>
           <dt>
-            <span className="lamp on" aria-hidden="true" /> Settings
+            <span className="lamp on" aria-hidden="true" /> Decide what SYKE does
           </dt>
-          <dd>See each server's setup at a glance. Admins change tickets, welcome cards, automod and more right here.</dd>
+          <dd>Switch whole features on or off, pick where it yaps and how wild it gets, and remove anything it learned.</dd>
+        </div>
+        <div>
+          <dt>
+            <span className="lamp on" aria-hidden="true" /> Run the server from your phone
+          </dt>
+          <dd>Tickets, levels, giveaways, auto-replies, welcome cards and role menus. Add it to your Home Screen like an app.</dd>
         </div>
         <div>
           <dt>

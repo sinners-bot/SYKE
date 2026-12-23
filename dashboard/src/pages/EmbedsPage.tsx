@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { api, ApiError, type EmbedDraft, type EmbedField, type Me } from "../api";
 import { Loading } from "./Servers";
-import { AdminNav, LoginFirst } from "./AdminNav";
+import { LoginFirst } from "./AdminNav";
 import { useSettings } from "./SettingsPage";
 
 const EMPTY: EmbedDraft = { content: "", embed: { title: "", description: "", colour: "#8b5cf6", fields: [] }, buttons: [] };
@@ -65,9 +65,7 @@ export default function EmbedsPage({ me }: { me: Me | null }) {
 
   return (
     <section className="page">
-      <Link className="back" to={`/servers/${id}`}>Back to the server</Link>
-      <AdminNav id={id} current="embeds" />
-      <h1 className="title">Embeds</h1>
+      <h1 className="page-title">Embeds</h1>
       <p className="lede">Build a message with an embed and buttons, then post it as SYKE or update one SYKE already posted. Mentions never ping.</p>
 
       {saved.length > 0 && (

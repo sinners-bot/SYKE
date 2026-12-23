@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 import { api, ApiError, type Me, type ServerCard, type ServerList } from "../api";
 
 export function Icon({ server, size = 44 }: { server: Pick<ServerCard, "name" | "icon">; size?: number }) {
@@ -52,6 +53,9 @@ export default function Servers({ me }: { me: Me | null }) {
   return (
     <section className="page">
       <h1 className="title">Your servers</h1>
+      {list.servers.length > 0 && (
+        <p className="lede">Servers you run open the control panel. Anywhere else, you see your own page.</p>
+      )}
       {list.servers.length === 0 ? (
         <p className="lede">SYKE isn't in any of your servers yet. Add it to one you run and it shows up here.</p>
       ) : (
@@ -65,6 +69,7 @@ export default function Servers({ me }: { me: Me | null }) {
                   <span className="row-sub">{s.members?.toLocaleString()} members</span>
                 </span>
                 <span className={s.admin ? "tag admin" : "tag"}>{s.admin ? "Admin" : "Member"}</span>
+                <ChevronRight className="row-go" size={18} aria-hidden="true" />
               </Link>
             </li>
           ))}

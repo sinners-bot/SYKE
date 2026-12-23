@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { api, ApiError, type Colour, type Me, type Palette } from "../api";
 import { Loading } from "./Servers";
-import { AdminNav, LoginFirst } from "./AdminNav";
+import { LoginFirst } from "./AdminNav";
 import { useSettings } from "./SettingsPage";
 
 function swatch(c: Colour) {
@@ -48,11 +48,7 @@ export default function ColoursPage({ me }: { me: Me | null }) {
 
   return (
     <section className="page">
-      <Link className="back" to={`/servers/${id}`}>
-        Back to the server
-      </Link>
-      <AdminNav id={id} current="colours" />
-      <h1 className="title">Colours</h1>
+      <h1 className="page-title">Colours</h1>
       <p className="lede">
         The name colours members pick from. {data.palette.length} of {data.max}.{" "}
         {data.gradients ? "This server can use gradients." : "Gradients unlock at Boost Level 2."}
@@ -152,12 +148,9 @@ export default function ColoursPage({ me }: { me: Me | null }) {
   );
 }
 
-export function Failed({ id, error }: { id: string; error: ApiError }) {
+export function Failed({ error }: { id?: string; error: ApiError }) {
   return (
     <section className="page">
-      <Link className="back" to={`/servers/${id}`}>
-        Back to the server
-      </Link>
       <p className="banner" role="alert">
         {error.message}
       </p>

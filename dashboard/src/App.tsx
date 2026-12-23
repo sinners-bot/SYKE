@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link, Route, Routes, useNavigate } from "react-router-dom";
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { LogOut } from "lucide-react";
 import { api, type Me } from "./api";
 import Home from "./pages/Home";
 import Servers from "./pages/Servers";
-import Server from "./pages/Server";
 import SettingsPage from "./pages/SettingsPage";
 import MyPage from "./pages/MyPage";
 import Leaderboards from "./pages/Leaderboards";
@@ -11,15 +11,29 @@ import ColoursPage from "./pages/ColoursPage";
 import RoleMenusPage from "./pages/RoleMenusPage";
 import EmbedsPage from "./pages/EmbedsPage";
 import TicketsPage from "./pages/TicketsPage";
+import ServerLayout from "./layout/ServerLayout";
+import Overview from "./pages/Overview";
+import FeaturesPage from "./pages/FeaturesPage";
+import YapPage from "./pages/YapPage";
+import LevelsPage from "./pages/LevelsPage";
+import GiveawaysPage from "./pages/GiveawaysPage";
+import AutoRepliesPage from "./pages/AutoRepliesPage";
+import InstallPage, { InstallBanner } from "./pages/InstallPage";
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [failed, setFailed] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const inServer = /^\/servers\/\d+/.test(location.pathname);
 
   useEffect(() => {
     api.me().then(setMe).catch(() => setFailed(true));
   }, []);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   async function logout() {
     await api.logout();
@@ -28,21 +42,23 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
+    <div className={inServer ? "frame wide" : "frame"}>
+      <a className="skip" href="#main">Skip to content</a>
       <header className="top">
-        <Link to="/" className="mark" aria-label="SYKE home">
-          SYKE<span className="eye" aria-hidden="true" />
+        <Link to={me?.user ? "/servers" : "/"} className="mark" aria-label="SYKE home">
+          <img src="/favicon.svg" alt="" width={28} height={28} />
+          <span>SYKE</span>
         </Link>
-        <nav className="top-nav">
+        <nav className="top-nav" aria-label="Account">
           {me?.user ? (
             <>
-              <Link to="/servers">Servers</Link>
+              <NavLink to="/servers" end className="top-link">Servers</NavLink>
               <span className="who">
                 <img src={me.user.avatar} alt="" width={28} height={28} />
-                <span>{me.user.name}</span>
+                <span className="who-name">{me.user.name}</span>
               </span>
-              <button className="link" onClick={logout}>
-                Log out
+              <button className="icon-btn" type="button" onClick={logout} aria-label="Log out" title="Log out">
+                <LogOut size={18} aria-hidden="true" />
               </button>
             </>
           ) : (
@@ -59,33 +75,43 @@ export default function App() {
           SYKE isn't answering right now, so this page can't load your servers. Try again in a minute.
         </p>
       )}
-      <main>
-        <Routes>
-          <Route path="/" element={<Home me={me} />} />
-          <Route path="/servers" element={<Servers me={me} />} />
-          <Route path="/servers/:id" element={<Server me={me} />} />
-          <Route path="/servers/:id/settings/:section" element={<SettingsPage me={me} />} />
-          <Route path="/servers/:id/me" element={<MyPage me={me} />} />
-          <Route path="/leaderboards/:id" element={<Leaderboards />} />
-          <Route path="/servers/:id/colours" element={<ColoursPage me={me} />} />
-          <Route path="/servers/:id/rolemenus" element={<RoleMenusPage me={me} />} />
-          <Route path="/servers/:id/embeds" element={<EmbedsPage me={me} />} />
-          <Route path="/servers/:id/tickets" element={<TicketsPage me={me} />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </main>
-      <footer className="foot">
-        <span>SYKE is a Discord bot. This site never shows your chats or DMs.</span>
-      </footer>
+      {me?.user && !inServer && location.pathname !== "/install" && <InstallBanner />}
+      <Routes>
+        <Route path="/" element={<main id="main" className="shell"><Home me={me} /></main>} />
+        <Route path="/servers" element={<main id="main" className="shell"><Servers me={me} /></main>} />
+        <Route path="/install" element={<main id="main" className="shell"><InstallPage /></main>} />
+        <Route path="/leaderboards/:id" element={<main id="main" className="shell"><Leaderboards /></main>} />
+        <Route path="/servers/:id" element={<ServerLayout me={me} />}>
+          <Route index element={<Overview />} />
+          <Route path="features" element={<FeaturesPage />} />
+          <Route path="yap" element={<YapPage />} />
+          <Route path="levels" element={<LevelsPage />} />
+          <Route path="giveaways" element={<GiveawaysPage />} />
+          <Route path="autoreplies" element={<AutoRepliesPage />} />
+          <Route path="tickets" element={<TicketsPage />} />
+          <Route path="settings/:section" element={<SettingsPage me={me} />} />
+          <Route path="me" element={<MyPage me={me} />} />
+          <Route path="colours" element={<ColoursPage me={me} />} />
+          <Route path="rolemenus" element={<RoleMenusPage me={me} />} />
+          <Route path="embeds" element={<EmbedsPage me={me} />} />
+        </Route>
+        <Route path="*" element={<main id="main" className="shell"><NotFound /></main>} />
+      </Routes>
+      {!inServer && (
+        <footer className="foot">
+          <span>SYKE is a Discord bot. This site never shows your chats or DMs.</span>
+          <Link to="/install">Get the app</Link>
+        </footer>
+      )}
     </div>
   );
 }
 
 function NotFound() {
   return (
-    <section className="page">
-      <h1 className="title">Nothing here</h1>
-      <p className="lede">That page doesn't exist.</p>
+    <section className="page narrow">
+      <h1 className="page-title">Nothing here</h1>
+      <p className="page-lede">That page doesn't exist.</p>
       <Link className="btn" to="/">
         Go home
       </Link>

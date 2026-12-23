@@ -11,8 +11,7 @@ import {
   type Section,
   type Settings,
 } from "../api";
-import { Loading } from "./Servers";
-import { AdminNav } from "./AdminNav";
+import { Failed, Note, PageHead, Skeleton, Toggle, type Notice } from "../ui/kit";
 
 const ACTION_LABELS: Record<string, string> = {
   tickets_panel: "Update the ticket panel",
@@ -44,40 +43,18 @@ export default function SettingsPage({ me }: { me: Me | null }) {
   const { id = "", section = "general" } = useParams();
   const { settings, setSettings, error } = useSettings(id, me);
 
-  if (me && !me.user) {
-    return (
-      <section className="page">
-        <h1 className="title">Log in first</h1>
-        <a className="btn" href={api.loginUrl}>
-          Log in with Discord
-        </a>
-      </section>
-    );
-  }
-  if (error) {
-    return (
-      <section className="page">
-        <Link className="back" to={`/servers/${id}`}>
-          Back to the server
-        </Link>
-        <h1 className="title">Can't open settings</h1>
-        <p className="banner" role="alert">
-          {error.message}
-        </p>
-      </section>
-    );
-  }
-  if (!settings) return <Loading />;
+  if (error) return <Failed text={error.message} />;
+  if (!settings) return <Skeleton rows={6} />;
 
   const current = settings.sections.find((s) => s.key === section);
   if (!current) {
     return (
-      <section className="page">
-        <h1 className="title">No such settings</h1>
+      <>
+        <PageHead title="No such settings" />
         <Link className="btn" to={`/servers/${id}`}>
-          Back to the server
+          Back to the overview
         </Link>
-      </section>
+      </>
     );
   }
 
@@ -87,38 +64,27 @@ export default function SettingsPage({ me }: { me: Me | null }) {
     setSettings(fresh);
   }
 
-  return (
-    <section className="page settings">
-      <Link className="back" to={`/servers/${id}`}>
-        Back to the server
-      </Link>
-      <AdminNav id={id} current="settings" />
-      <nav className="tabs" aria-label="Settings">
-        {settings.sections.map((s) => (
-          <Link key={s.key} to={`/servers/${id}/settings/${s.key}`} aria-current={s.key === section ? "page" : undefined}>
-            <span aria-hidden="true">{s.icon}</span> {s.name}
-          </Link>
-        ))}
-      </nav>
-      <Form key={current.key} serverId={id} section={current} settings={settings} onSaved={updated} />
-    </section>
-  );
+  return <SectionForm key={current.key} serverId={id} section={current} settings={settings} onSaved={updated} />;
 }
 
-function Form({
+export function SectionForm({
   serverId,
   section,
   settings,
   onSaved,
+  bare,
 }: {
   serverId: string;
   section: Section;
   settings: Settings;
   onSaved: (s: Section) => void;
+  bare?: boolean;
 }) {
   const initial = useMemo(() => Object.fromEntries(section.fields.map((f) => [f.key, f.value])), [section]);
   const [values, setValues] = useState<Record<string, FieldValue>>(initial);
   const [status, setStatus] = useState<{ kind: "ok" | "err"; text: string; field?: string } | null>(null);
+  const toast: Notice = status && !(status.kind === "err" && status.field) ? { ok: status.kind === "ok", text: status.text }
+    : null;
   const [busy, setBusy] = useState(false);
 
   const changed = section.fields.filter((f) => JSON.stringify(values[f.key]) !== JSON.stringify(initial[f.key]));
@@ -157,10 +123,9 @@ function Form({
 
   return (
     <form className="form" onSubmit={save}>
-      <h1 className="title">
-        <span aria-hidden="true">{section.icon}</span> {section.name}
-      </h1>
-      <p className="lede">{section.blurb}</p>
+      {!bare && <PageHead title={section.name} lede={section.blurb} />}
+      <Note note={toast} onDone={() => setStatus(null)} />
+      <div className={bare ? "form-fields" : "card form-card"}>
       {section.fields.map((f) => (
         <Control
           key={f.key}
@@ -173,6 +138,7 @@ function Form({
           onChange={(v) => setValues((old) => ({ ...old, [f.key]: v }))}
         />
       ))}
+      </div>
       <div className={changed.length ? "savebar dirty" : "savebar"}>
         <button className="btn" type="submit" disabled={busy || !changed.length}>
           {busy ? "Saving…" : changed.length ? `Save ${changed.length} change${changed.length > 1 ? "s" : ""}` : "No changes"}
@@ -181,11 +147,6 @@ function Form({
           <button className="btn ghost" type="button" onClick={runAction} disabled={busy || changed.length > 0}>
             {ACTION_LABELS[section.action] ?? "Post again"}
           </button>
-        )}
-        {status && !(status.kind === "err" && status.field) && (
-          <p className={status.kind === "ok" ? "note ok" : "note err"} role="status">
-            {status.text}
-          </p>
         )}
       </div>
     </form>
@@ -228,17 +189,7 @@ function Control({
           {help}
           {err}
         </div>
-        <button
-          type="button"
-          className={on ? "toggle on" : "toggle"}
-          role="switch"
-          aria-checked={on}
-          aria-labelledby={`${id}-l`}
-          onClick={() => onChange(!on)}
-        >
-          <span className={on ? "lamp on" : "lamp"} aria-hidden="true" />
-          {on ? "On" : "Off"}
-        </button>
+        <Toggle on={on} label={field.label} onChange={onChange} />
       </div>
     );
   }

@@ -1,0 +1,21 @@
+{
+  "name": "SYKE",
+  "short_name": "SYKE",
+  "description": "Run your Discord server with SYKE: insights, tickets, yap, levels and every setting.",
+  "id": "/",
+  "start_url": "/servers?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#150c24",
+  "theme_color": "#150c24",
+  "categories": ["social", "utilities", "productivity"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Your servers", "url": "/servers", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

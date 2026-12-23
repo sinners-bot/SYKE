@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { api, ApiError, type Me, type Menus, type RoleMenu, type Settings } from "../api";
 import { Loading } from "./Servers";
-import { AdminNav, LoginFirst } from "./AdminNav";
+import { LoginFirst } from "./AdminNav";
 import { Failed } from "./ColoursPage";
 import { useSettings } from "./SettingsPage";
 
@@ -34,11 +34,7 @@ export default function RoleMenusPage({ me }: { me: Me | null }) {
 
   return (
     <section className="page">
-      <Link className="back" to={`/servers/${id}`}>
-        Back to the server
-      </Link>
-      <AdminNav id={id} current="rolemenus" />
-      <h1 className="title">Role menus</h1>
+      <h1 className="page-title">Role menus</h1>
       <p className="lede">
         Self-roles members pick with buttons, a dropdown or reactions. Saving updates the posted menu.
       </p>

@@ -93,6 +93,60 @@ export type ServerDetail = {
   systems: System[];
 };
 
+export type Feature = { key: string; name: string; icon: string; about: string; group: string; default: boolean;
+  on: boolean };
+export type Features = { groups: { key: string; title: string }[]; features: Feature[] };
+export type Named = { name: string; count: number };
+export type Insights = {
+  days: string[]; since: string | null; timezone: string;
+  activity: { messages: number[]; total: number; change: number | null; hours: number[]; channels: Named[];
+    members: (Named & { id: string; avatar: string | null })[]; active_members: number };
+  members: { count: number; joins: number[]; leaves: number[]; net: number; invites: Named[] };
+  moderation: { cases: number[]; total: number; actions: Named[]; automod: Named[]; security: Named[] };
+  syke: { yaps: number[]; yap_kinds: Named[]; commands: Named[]; command_total: number;
+    tickets: { closed: number; per_day: number[]; first_response: number | null; rating: number | null;
+      ratings: number } };
+};
+export type Level = { n: number; name: string; about: string };
+export type YapChannel = { id: string; name: string; on: boolean; nsfw: boolean; category: string | null;
+  can_talk: boolean; talk: number | null; freaky: number | null; edge: number | null };
+export type Yap = {
+  on: boolean; answers: boolean; talk: number; talk_levels: Level[]; freaky: number; freaky_levels: Level[];
+  edge: number; edge_levels: Level[]; channels: YapChannel[];
+  habits: { key: string; name: string; about: string; on: boolean }[];
+  custom: { lines: string[]; gifs: string[] };
+  gifs: { url: string; blocked: boolean; added: boolean }[]; blocked_gifs: string[];
+  stickers: { id: string; name: string; url: string; blocked: boolean; added: boolean }[];
+  corpus: { messages: number; members: number; tracked: number };
+};
+export type Line = { id: string; text: string; at: number | null; author: string };
+export type Lines = { lines: Line[]; more: boolean; offset: number; q: string };
+export type Person = { id: string; name: string; avatar: string | null };
+export type Levels = {
+  on: boolean; stack: boolean; ranked: number;
+  rewards: { level: number; role: string; name: string; colour: string | null }[];
+  board: (Person & { place: number; xp: number; level: number; messages: number; progress: number })[];
+};
+export type Giveaway = {
+  id: number; prize: string; details: string; winners: number; state: "running" | "ended" | "cancelled";
+  ends_at: number; created_at: number; channel: string; entries: number; required_role: string | null;
+  host: string | null; winner_names: string[]; url: string | null;
+};
+export type Giveaways = { on: boolean; giveaways: Giveaway[] };
+export type StaffRow = Person & { handled: number; claimed: number; closed: number; first_response: number | null;
+  rating: number | null; ratings: number };
+export type TicketStats = {
+  closed: number; first_response: number | null; resolution: number | null; rating: number | null; ratings: number;
+  staff: StaffRow[]; days: string[]; per_day: number[]; autoclose: number; ratings_on: boolean;
+  feedback: { number: number; rating: number; comment: string; member: string; at: number }[];
+};
+export type Responder = { trigger: string; response: string; match: string; reply: boolean; delete: boolean };
+export type Trigger = { trigger: string; emojis: string[]; match: string };
+export type AutoReplies = {
+  responders: Responder[]; triggers: Trigger[]; channels: { id: string; name: string; emojis: string[] }[];
+  modes: string[]; emojis: { id: string; name: string; tag: string; url: string }[];
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -166,6 +220,39 @@ export const api = {
     call<Tickets>(`/servers/${id}/tickets/${thread}/reopen`, { method: "POST", body: "{}" }),
   deleteTicket: (id: string, thread: string) =>
     call<Tickets>(`/servers/${id}/tickets/${thread}/delete`, { method: "POST", body: "{}" }),
+  features: (id: string) => get<Features>(`/servers/${id}/features`),
+  setFeatures: (id: string, changes: Record<string, boolean>) =>
+    call<Features>(`/servers/${id}/features`, { method: "PATCH", body: JSON.stringify(changes) }),
+  insights: (id: string, days: number) => get<Insights>(`/servers/${id}/insights?days=${days}`),
+  yap: (id: string) => get<Yap>(`/servers/${id}/yap`),
+  setYap: (id: string, body: { talk?: number; freaky?: number; edge?: number; habits?: Record<string, boolean> }) =>
+    call<Yap>(`/servers/${id}/yap`, { method: "PATCH", body: JSON.stringify(body) }),
+  setYapChannel: (id: string, channel: string, body: Partial<Pick<YapChannel, "on" | "talk" | "freaky" | "edge">>) =>
+    call<Yap>(`/servers/${id}/yap/channels/${channel}`, { method: "PUT", body: JSON.stringify(body) }),
+  blockYap: (id: string, body: { gif?: string; sticker?: string; unblock?: boolean }) =>
+    call<Yap>(`/servers/${id}/yap/block`, { method: "POST", body: JSON.stringify(body) }),
+  addYap: (id: string, kind: "lines" | "gifs" | "stickers", value: string) =>
+    call<Yap>(`/servers/${id}/yap/custom`, { method: "POST", body: JSON.stringify({ kind, value }) }),
+  removeYap: (id: string, kind: "lines" | "gifs" | "stickers", value: string) =>
+    call<Yap>(`/servers/${id}/yap/custom`, { method: "DELETE", body: JSON.stringify({ kind, value }) }),
+  lines: (id: string, q: string, offset: number) =>
+    get<Lines>(`/servers/${id}/yap/lines?q=${encodeURIComponent(q)}&offset=${offset}`),
+  forgetLine: (id: string, mid: string) => call<{ ok: boolean }>(`/servers/${id}/yap/lines/${mid}`, { method: "DELETE" }),
+  levels: (id: string) => get<Levels>(`/servers/${id}/levels`),
+  setRewards: (id: string, rewards: { level: number; role: string }[], stack: boolean) =>
+    call<Levels>(`/servers/${id}/levels/rewards`, { method: "PUT", body: JSON.stringify({ rewards, stack }) }),
+  resetLevels: (id: string, user: string) =>
+    call<Levels>(`/servers/${id}/levels/reset`, { method: "POST", body: JSON.stringify({ user }) }),
+  giveaways: (id: string) => get<Giveaways>(`/servers/${id}/giveaways`),
+  createGiveaway: (id: string, body: { channel: string; prize: string; details: string; seconds: number;
+    winners: number; role: string | null }) =>
+    call<Giveaways>(`/servers/${id}/giveaways`, { method: "POST", body: JSON.stringify(body) }),
+  giveawayAction: (id: string, gw: number, act: "end" | "reroll" | "cancel") =>
+    call<Giveaways>(`/servers/${id}/giveaways/${gw}/${act}`, { method: "POST", body: "{}" }),
+  ticketStats: (id: string, days: number) => get<TicketStats>(`/servers/${id}/tickets/stats?days=${days}`),
+  autoReplies: (id: string) => get<AutoReplies>(`/servers/${id}/autoreplies`),
+  saveAutoReplies: (id: string, kind: "responders" | "triggers" | "channels", items: unknown[]) =>
+    call<AutoReplies>(`/servers/${id}/autoreplies/${kind}`, { method: "PUT", body: JSON.stringify({ items }) }),
   action: (id: string, name: string) =>
     call<{ ok: boolean }>(`/servers/${encodeURIComponent(id)}/actions/${name}`, { method: "POST" }),
   logout: () =>
