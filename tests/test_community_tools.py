@@ -832,4 +832,7 @@ async def test_closing_saves_a_readable_transcript_and_links_to_it(tmp_path):
     stored = bot.storage.transcript(link.rsplit("/", 1)[1])
     assert stored["opener_id"] == 5 and stored["number"] == 1 and "proof.png" in stored["html"]
     dm_args, dm = member.dms[-1]
-    assert dm["view"].children[0].url == link and dm["files"][0].filename == "transcript-0001.txt"
+    urls = [getattr(c, "url", None) for c in dm["view"].children]
+    assert link in urls and dm["files"][0].filename == "transcript-0001.txt"
+    stars = [c.custom_id for c in dm["view"].children if getattr(c, "custom_id", None)]
+    assert stars == [f"syke:tkrate:{GID}:1:{n}" for n in range(1, 6)]                # rate 1-5 from the DM

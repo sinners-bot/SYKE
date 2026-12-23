@@ -501,3 +501,6 @@ def add_routes(api, app: web.Application) -> None:
     r.add_post(f"{prefix}/tickets/{{thread}}/close", guarded(tickets_close, True))
     r.add_post(f"{prefix}/tickets/{{thread}}/reopen", guarded(tickets_reopen, True))
     r.add_post(f"{prefix}/tickets/{{thread}}/delete", guarded(tickets_delete, True))
+
+    from .api_extra import add_routes as extra_routes
+    extra_routes(api, app, guarded)

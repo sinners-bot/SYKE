@@ -531,6 +531,18 @@ def make_typo(text: str, rng: random.Random | None = None) -> tuple[str, str] | 
 
 # How talkative SYKE is in a server: (name, chance per message, seconds between yaps, conversation starters a day)
 TALK_KEY = "yap"
+YAP_ROOMS_KEY = "yap_rooms"        # {channel id: {"talk": 0-7, "freaky": 0-2, "edge": 0-3}}
+YAP_HABITS_KEY = "yap_habits"      # {"gifs": bool, "stickers": bool, ...}; missing means on
+YAP_CUSTOM_KEY = "yap_custom"      # {"lines": [...], "gifs": [...], "stickers": [ids]}
+HABITS = (
+    ("gifs", "GIFs", "Sometimes answers with a GIF the server uses."),
+    ("stickers", "Stickers", "Sometimes sends one of the server's stickers."),
+    ("emojis", "Server emojis", "Adds the server's emojis to what it says."),
+    ("reactions", "Reactions", "Sometimes just reacts to a message instead of talking."),
+    ("typos", "Typos", "Now and then makes a typo and fixes it with *word."),
+    ("mistakes", "Wrong replies", "Very rarely replies to the wrong message, then owns it."),
+    ("starters", "Chat starters", "Starts conversations when a yap channel goes quiet."),
+)
 TALK_LEVELS = {
     0: ("Silent", 0.0, 0, 0),
     1: ("Rare", 0.03, 600, 1),

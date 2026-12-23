@@ -180,6 +180,8 @@ class Security(commands.Cog, name="Security"):
         if now - self._punished.get(key, 0) < PUNISH_COOLDOWN:
             return "already handled"
         self._punished[key] = now
+        from .insights import count
+        count(self.bot, guild.id, "security", kind)
         action = cfg(config, "an_action")
         member = guild.get_member(actor.id)
         reason = f"SYKE anti-nuke: {WATCHED[kind][0]} too fast"

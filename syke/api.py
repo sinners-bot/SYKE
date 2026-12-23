@@ -136,6 +136,14 @@ def systems(storage, guild) -> list[dict]:
     parts = [n for n, k in (("anti-nuke", "antinuke"), ("anti-raid", "antiraid")) if security.get(k)]
     add("security", "🛡️", "Protection", parts, ", ".join(parts), "Safety")
     add("backups", "💾", "Daily backups", cfg("serverbackup").get("auto"), "", "Safety")
+    from .features import enabled
+    yapping = storage.yap_channels(gid)
+    add("yap", "🗣️", "Yap", enabled(storage, gid, "yap") and yapping, f"{len(yapping)} channel(s)", "SYKE")
+    rewards = cfg("levels").get("rewards") or {}
+    add("levels", "📈", "Chat levels", enabled(storage, gid, "levels"),
+        f"{len(rewards)} reward role(s)" if rewards else "no reward roles yet")
+    running = [g for g in storage.giveaways(gid, 20) if g["ended"] == 0]
+    add("giveaways", "🎉", "Giveaways", running, f"{len(running)} running")
     return out
 
 

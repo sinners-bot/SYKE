@@ -397,6 +397,62 @@ CREATE TABLE IF NOT EXISTS isolations (
     created_at   REAL NOT NULL,
     PRIMARY KEY (guild_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS levels (
+    guild_id  INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    xp        INTEGER NOT NULL DEFAULT 0,
+    messages  INTEGER NOT NULL DEFAULT 0,
+    last_at   REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS levels_rank ON levels (guild_id, xp DESC);
+CREATE TABLE IF NOT EXISTS giveaways (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id      INTEGER NOT NULL,
+    channel_id    INTEGER NOT NULL,
+    message_id    INTEGER NOT NULL DEFAULT 0,
+    host_id       INTEGER NOT NULL DEFAULT 0,
+    prize         TEXT NOT NULL,
+    details       TEXT NOT NULL DEFAULT '',
+    winners       INTEGER NOT NULL DEFAULT 1,
+    required_role INTEGER,
+    ends_at       REAL NOT NULL,
+    ended         INTEGER NOT NULL DEFAULT 0,        -- 0 running, 1 ended, 2 cancelled
+    winner_ids    TEXT NOT NULL DEFAULT '',
+    created_at    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS giveaways_due ON giveaways (ended, ends_at);
+CREATE TABLE IF NOT EXISTS giveaway_entries (
+    giveaway_id INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,
+    PRIMARY KEY (giveaway_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS ticket_history (
+    guild_id         INTEGER NOT NULL,
+    number           INTEGER NOT NULL,
+    kind             TEXT NOT NULL DEFAULT 'support',
+    opener_id        INTEGER NOT NULL DEFAULT 0,
+    opened_at        REAL NOT NULL DEFAULT 0,
+    closed_at        REAL NOT NULL DEFAULT 0,
+    first_response   REAL,                          -- seconds until staff first answered
+    responder_id     INTEGER,
+    claimed_by       INTEGER,
+    closed_by        INTEGER,
+    messages         INTEGER NOT NULL DEFAULT 0,
+    rating           INTEGER,
+    comment          TEXT NOT NULL DEFAULT '',
+    transcript_id    TEXT,
+    PRIMARY KEY (guild_id, number)
+);
+CREATE INDEX IF NOT EXISTS ticket_history_closed ON ticket_history (guild_id, closed_at);
+CREATE TABLE IF NOT EXISTS daily_stats (
+    guild_id INTEGER NOT NULL,
+    day      TEXT NOT NULL,                         -- YYYY-MM-DD, UTC
+    metric   TEXT NOT NULL,                         -- msg (key channel), hour (key 0-23), user, join, leave, ...
+    key      TEXT NOT NULL DEFAULT '',
+    value    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, day, metric, key)
+);
 CREATE TABLE IF NOT EXISTS ticket_transcripts (
     id         TEXT PRIMARY KEY,               -- random: the link is /transcripts/<id>, behind a Discord login
     guild_id   INTEGER NOT NULL,
@@ -803,8 +859,11 @@ class Storage:
         """
         if not rows:
             return 0
+        forgotten = set(self.get_config(guild_id, "yap_memory").get("lines") or ())
         full = []
         for row in rows:
+            if forgotten and row[0] in forgotten:          # an admin removed this line: never collect it again
+                continue
             content = row[3]
             full.append((
                 guild_id, row[0], row[1], row[2], content,
@@ -966,6 +1025,27 @@ class Storage:
             "UPDATE corpus SET total_reactions = MAX(0, total_reactions + ?), "
             "laugh_reactions = MAX(0, laugh_reactions + ?) WHERE guild_id = ? AND message_id = ?",
             (total, laugh, guild_id, message_id))
+
+    def corpus_lines(self, guild_id: int, query: str = "", limit: int = 50, offset: int = 0) -> list[tuple]:
+        """(message_id, author_id, author_name, content, created_at) of stored lines SYKE can repeat, newest first;
+        `query` filters by words in them."""
+        where, params = "guild_id = ? AND length(content) BETWEEN 3 AND 400", [guild_id]
+        for word in (query or "").lower().split()[:5]:
+            where += " AND lower(content) LIKE ?"
+            params.append(f"%{word.replace('%', '').replace('_', '')}%")
+        return self._read(f"SELECT message_id, author_id, author_name, content, created_at FROM corpus WHERE {where} "
+                          "ORDER BY message_id DESC LIMIT ? OFFSET ?", (*params, limit, offset))
+
+    def forget_line(self, guild_id: int, message_id: int) -> bool:
+        """Drop one stored line so SYKE never repeats it (it isn't collected again: the id stays known)."""
+        gone = self._write("DELETE FROM corpus WHERE guild_id = ? AND message_id = ?", (guild_id, message_id)) > 0
+        if gone:
+            cfg = self.get_config(guild_id, "yap_memory")
+            ids = list(cfg.get("lines") or [])[-2000:]
+            if message_id not in ids:
+                ids.append(message_id)
+            self.update_config(guild_id, "yap_memory", lines=ids)
+        return gone
 
     def corpus_contents(self, guild_id: int, limit: int) -> list[str]:
         """Newest stored messages, for building the server's vocabulary and Markov voice."""
@@ -1913,6 +1993,176 @@ class Storage:
 
     def release(self, guild_id: int, user_id: int) -> bool:
         return bool(self._write("DELETE FROM isolations WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)))
+
+    # Chat levels
+
+    def level_row(self, guild_id: int, user_id: int) -> tuple[int, int, float]:
+        rows = self._read("SELECT xp, messages, last_at FROM levels WHERE guild_id = ? AND user_id = ?",
+                          (guild_id, user_id))
+        return (int(rows[0][0]), int(rows[0][1]), float(rows[0][2])) if rows else (0, 0, 0.0)
+
+    def add_xp(self, guild_id: int, user_id: int, xp: int, now: float) -> int:
+        """Add XP for one counted message; returns the new total."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO levels (guild_id, user_id, xp, messages, last_at) VALUES (?, ?, ?, 1, ?) "
+                "ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = xp + excluded.xp, messages = messages + 1, "
+                "last_at = excluded.last_at", (guild_id, user_id, max(0, xp), now))
+            self._conn.commit()
+            row = self._conn.execute("SELECT xp FROM levels WHERE guild_id = ? AND user_id = ?",
+                                     (guild_id, user_id)).fetchone()
+        return int(row[0]) if row else 0
+
+    def set_xp(self, guild_id: int, user_id: int, xp: int) -> None:
+        self._write("INSERT INTO levels (guild_id, user_id, xp) VALUES (?, ?, ?) "
+                    "ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = excluded.xp", (guild_id, user_id, max(0, xp)))
+
+    def level_board(self, guild_id: int, limit: int = 10, offset: int = 0) -> list[tuple[int, int, int]]:
+        """(user, xp, messages), most XP first."""
+        return [(int(u), int(x), int(m)) for u, x, m in self._read(
+            "SELECT user_id, xp, messages FROM levels WHERE guild_id = ? AND xp > 0 ORDER BY xp DESC, user_id "
+            "LIMIT ? OFFSET ?", (guild_id, limit, offset))]
+
+    def level_place(self, guild_id: int, user_id: int) -> tuple[int, int]:
+        """(place, out of how many) on the server's level board."""
+        xp = self.level_row(guild_id, user_id)[0]
+        above = self._read("SELECT COUNT(*) FROM levels WHERE guild_id = ? AND xp > ?", (guild_id, xp))[0][0]
+        total = self._read("SELECT COUNT(*) FROM levels WHERE guild_id = ? AND xp > 0", (guild_id,))[0][0]
+        return int(above) + 1, int(total)
+
+    def reset_levels(self, guild_id: int, user_id: int | None = None) -> int:
+        if user_id is None:
+            return self._write("DELETE FROM levels WHERE guild_id = ?", (guild_id,))
+        return self._write("DELETE FROM levels WHERE guild_id = ? AND user_id = ?", (guild_id, user_id))
+
+    # Giveaways
+
+    GIVEAWAY_COLUMNS = ("id", "guild_id", "channel_id", "message_id", "host_id", "prize", "details", "winners",
+                        "required_role", "ends_at", "ended", "winner_ids", "created_at")
+
+    def _giveaway(self, row) -> dict:
+        out = dict(zip(self.GIVEAWAY_COLUMNS, row))
+        out["winner_ids"] = [int(x) for x in str(out["winner_ids"] or "").split(",") if x.strip().isdigit()]
+        return out
+
+    def add_giveaway(self, guild_id: int, channel_id: int, host_id: int, prize: str, winners: int, ends_at: float,
+                     details: str = "", required_role: int | None = None) -> int:
+        return self._insert("INSERT INTO giveaways (guild_id, channel_id, host_id, prize, details, winners, "
+                            "required_role, ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            (guild_id, channel_id, host_id, prize[:200], details[:1000], max(1, min(winners, 20)),
+                             required_role, ends_at, time.time()))
+
+    def giveaway(self, giveaway_id: int) -> dict | None:
+        rows = self._read(f"SELECT {', '.join(self.GIVEAWAY_COLUMNS)} FROM giveaways WHERE id = ?", (giveaway_id,))
+        return self._giveaway(rows[0]) if rows else None
+
+    def giveaway_by_message(self, message_id: int) -> dict | None:
+        rows = self._read(f"SELECT {', '.join(self.GIVEAWAY_COLUMNS)} FROM giveaways WHERE message_id = ?",
+                          (message_id,))
+        return self._giveaway(rows[0]) if rows else None
+
+    def giveaways(self, guild_id: int, limit: int = 50) -> list[dict]:
+        """Running ones first (soonest ending), then the newest finished."""
+        rows = self._read(f"SELECT {', '.join(self.GIVEAWAY_COLUMNS)} FROM giveaways WHERE guild_id = ? "
+                          "ORDER BY ended = 0 DESC, CASE WHEN ended = 0 THEN ends_at ELSE -created_at END LIMIT ?",
+                          (guild_id, limit))
+        return [self._giveaway(r) for r in rows]
+
+    def due_giveaways(self, now: float) -> list[dict]:
+        rows = self._read(f"SELECT {', '.join(self.GIVEAWAY_COLUMNS)} FROM giveaways WHERE ended = 0 AND ends_at <= ?",
+                          (now,))
+        return [self._giveaway(r) for r in rows]
+
+    def update_giveaway(self, giveaway_id: int, **changes) -> None:
+        allowed = {"message_id", "ended", "winner_ids", "ends_at", "prize", "details", "winners"}
+        changes = {k: v for k, v in changes.items() if k in allowed}
+        if "winner_ids" in changes and not isinstance(changes["winner_ids"], str):
+            changes["winner_ids"] = ",".join(str(int(x)) for x in changes["winner_ids"])
+        if not changes:
+            return
+        sets = ", ".join(f"{k} = ?" for k in changes)
+        self._write(f"UPDATE giveaways SET {sets} WHERE id = ?", (*changes.values(), giveaway_id))
+
+    def toggle_entry(self, giveaway_id: int, user_id: int) -> bool:
+        """Enter, or leave if already in. True: entered now."""
+        with self._lock:
+            gone = self._conn.execute("DELETE FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?",
+                                      (giveaway_id, user_id)).rowcount
+            if not gone:
+                self._conn.execute("INSERT INTO giveaway_entries VALUES (?, ?)", (giveaway_id, user_id))
+            self._conn.commit()
+        return not gone
+
+    def entries(self, giveaway_id: int) -> list[int]:
+        return [int(r[0]) for r in self._read("SELECT user_id FROM giveaway_entries WHERE giveaway_id = ?",
+                                              (giveaway_id,))]
+
+    def entry_count(self, giveaway_id: int) -> int:
+        return int(self._read("SELECT COUNT(*) FROM giveaway_entries WHERE giveaway_id = ?", (giveaway_id,))[0][0])
+
+    # Ticket history: one row per closed ticket, for staff stats
+
+    def record_ticket(self, guild_id: int, number: int, **fields) -> None:
+        cols = ("kind", "opener_id", "opened_at", "closed_at", "first_response", "responder_id", "claimed_by",
+                "closed_by", "messages", "transcript_id")
+        values = {k: fields.get(k) for k in cols if k in fields}
+        names = ", ".join(("guild_id", "number", *values))
+        marks = ", ".join("?" for _ in range(len(values) + 2))
+        updates = ", ".join(f"{k} = excluded.{k}" for k in values) or "number = number"
+        self._write(f"INSERT INTO ticket_history ({names}) VALUES ({marks}) "
+                    f"ON CONFLICT (guild_id, number) DO UPDATE SET {updates}", (guild_id, number, *values.values()))
+
+    def rate_ticket(self, guild_id: int, number: int, stars: int, comment: str | None = None) -> bool:
+        if comment is None:
+            return self._write("UPDATE ticket_history SET rating = ? WHERE guild_id = ? AND number = ?",
+                               (max(1, min(5, stars)), guild_id, number)) > 0
+        return self._write("UPDATE ticket_history SET rating = ?, comment = ? WHERE guild_id = ? AND number = ?",
+                           (max(1, min(5, stars)), comment[:500], guild_id, number)) > 0
+
+    def ticket_rows(self, guild_id: int, since: float = 0) -> list[dict]:
+        cols = ("number", "kind", "opener_id", "opened_at", "closed_at", "first_response", "responder_id",
+                "claimed_by", "closed_by", "messages", "rating", "comment", "transcript_id")
+        rows = self._read(f"SELECT {', '.join(cols)} FROM ticket_history WHERE guild_id = ? AND closed_at >= ? "
+                          "ORDER BY closed_at DESC", (guild_id, since))
+        return [dict(zip(cols, r)) for r in rows]
+
+    # Daily counters for the dashboard's insights
+
+    def bump_stats(self, rows: list[tuple[int, str, str, str, int]]) -> None:
+        """Add (guild, day, metric, key, amount) counts in one go."""
+        if not rows:
+            return
+        with self._lock:
+            self._conn.executemany(
+                "INSERT INTO daily_stats (guild_id, day, metric, key, value) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (guild_id, day, metric, key) DO UPDATE SET value = value + excluded.value", rows)
+            self._conn.commit()
+
+    def stats(self, guild_id: int, since_day: str, metrics: tuple[str, ...] | None = None) -> list[tuple]:
+        """(day, metric, key, value) rows from `since_day` on."""
+        if metrics:
+            marks = ", ".join("?" for _ in metrics)
+            return self._read(f"SELECT day, metric, key, value FROM daily_stats WHERE guild_id = ? AND day >= ? "
+                              f"AND metric IN ({marks})", (guild_id, since_day, *metrics))
+        return self._read("SELECT day, metric, key, value FROM daily_stats WHERE guild_id = ? AND day >= ?",
+                          (guild_id, since_day))
+
+    def first_stats_day(self, guild_id: int) -> str | None:
+        rows = self._read("SELECT MIN(day) FROM daily_stats WHERE guild_id = ?", (guild_id,))
+        return rows[0][0] if rows and rows[0][0] else None
+
+    def prune_stats(self, before_day: str) -> int:
+        return self._write("DELETE FROM daily_stats WHERE day < ?", (before_day,))
+
+    def mod_case_rows(self, guild_id: int, since: float) -> list[tuple[str, float, int]]:
+        return [(a, float(t), int(u)) for a, t, u in self._read(
+            "SELECT action, created_at, user_id FROM mod_cases WHERE guild_id = ? AND created_at >= ?",
+            (guild_id, since))]
+
+    def join_rows(self, guild_id: int, since: float) -> list[tuple[int, str, str, float]]:
+        return [(int(i or 0), n or "", k or "", float(t)) for i, n, k, t in self._read(
+            "SELECT inviter_id, inviter_name, kind, joined_at FROM joins WHERE guild_id = ? AND joined_at >= ?",
+            (guild_id, since))]
 
     # Ticket transcripts: the readable page behind a closed ticket's "View transcript" link.
 

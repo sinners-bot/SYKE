@@ -21,6 +21,11 @@ button on the panel. `ticket type verify @Verified [@Unverified]`, `ticket type 
 `ticket mode threads` switches new tickets back to private threads in the panel's channel (the old way);
 tickets opened that way keep working either way.
 
+Quality of life: staff can ask the member to confirm it's sorted (`ticket closerequest`); quiet tickets close by
+themselves after a set time (`ticket autoclose 24`), with a warning an hour before; members rate their ticket 1-5
+stars from the closing DM (`ticket ratings on|off`); `ticket stats` shows staff numbers (first reply time, tickets
+handled, ratings), which the dashboard charts too.
+
 The buttons use fixed custom ids and are registered as persistent views, so they keep working after
 a restart. Open tickets live in the server's "tickets" config ("open"; closed channels wait in "closed").
 """
@@ -76,6 +81,12 @@ PANEL_STYLE = 2                           # bumped when the panel's look changes
 CATEGORY_NAME = "🎫 Tickets"
 CATEGORY_LIMIT = 50                       # Discord's channels-per-category limit
 TRANSCRIPT_ID = "syke:ticket:transcript"
+CR_CLOSE_ID = "syke:ticket:cr:close"
+CR_KEEP_ID = "syke:ticket:cr:keep"
+RATE_ID = r"syke:tkrate:(?P<g>\d+):(?P<n>\d+):(?P<s>[1-5])"
+AUTOCLOSE_CHOICES = (0, 12, 24, 48, 72, 168)       # hours; 0 is off
+AUTOCLOSE_WARNING = 3600                           # a quiet ticket gets this long after the warning
+ACTIVITY_GAP = 60                                  # seconds between saving "last message" times
 REOPEN_ID = "syke:ticket:reopen"
 DELETE_ID = "syke:ticket:delete"
 THREAD_TYPES = (discord.ChannelType.private_thread, discord.ChannelType.public_thread)
@@ -464,6 +475,90 @@ class ControlView(discord.ui.View):
     async def delete_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await delete_clicked(self.cog, interaction)
 
+    @discord.ui.button(label="Yes, close it", emoji="✅", style=discord.ButtonStyle.success, custom_id=CR_CLOSE_ID)
+    async def cr_close_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await close_request_clicked(self.cog, interaction, True)
+
+    @discord.ui.button(label="Keep it open", style=discord.ButtonStyle.secondary, custom_id=CR_KEEP_ID)
+    async def cr_keep_button(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await close_request_clicked(self.cog, interaction, False)
+
+
+async def close_request_clicked(cog: "Tickets", interaction: discord.Interaction, close: bool) -> None:
+    config, ticket = cog.ticket_of(interaction.channel)
+    if ticket is None:
+        await interaction.response.send_message("This ticket is already closed.", ephemeral=True)
+        return
+    if interaction.user.id != ticket.get("user") and not is_staff(interaction.user, config):
+        await interaction.response.send_message("Only the person who opened the ticket can answer this.",
+                                                ephemeral=True)
+        return
+    if not close:
+        await interaction.response.edit_message(
+            embed=embed("Staying open", f"{interaction.user.mention} kept the ticket open.", BRAND), view=None)
+        return
+    await interaction.response.edit_message(
+        embed=embed("Closing", f"{interaction.user.mention} confirmed it's sorted.", OK), view=None)
+    await cog.close_ticket(interaction.channel, interaction.user, "Sorted (close request accepted)")
+
+
+class RateButton(discord.ui.DynamicItem[discord.ui.Button], template=RATE_ID):
+    """A star in the closing DM. Works after restarts: the server and ticket are in the ID."""
+
+    def __init__(self, guild_id: int, number: int, stars: int) -> None:
+        super().__init__(discord.ui.Button(label="★" * stars, style=discord.ButtonStyle.secondary,
+                                           custom_id=f"syke:tkrate:{guild_id}:{number}:{stars}"))
+        self.guild_id, self.number, self.stars = guild_id, number, stars
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match: re.Match):
+        return cls(int(match["g"]), int(match["n"]), int(match["s"]))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        cog = interaction.client.get_cog("Tickets")
+        if cog is None:
+            await interaction.response.send_message("Ratings aren't available right now.", ephemeral=True)
+            return
+        await cog.rate(interaction, self.guild_id, self.number, self.stars)
+
+
+class FeedbackModal(discord.ui.Modal):
+    def __init__(self, cog: "Tickets", guild_id: int, number: int, stars: int) -> None:
+        super().__init__(title=f"Thanks for the {stars}★")
+        self.cog, self.guild_id, self.number, self.stars = cog, guild_id, number, stars
+        self.comment = discord.ui.TextInput(label="Anything to add? (optional)", style=discord.TextStyle.paragraph,
+                                            required=False, max_length=500,
+                                            placeholder="What went well, or what could be better")
+        self.add_item(self.comment)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        comment = str(self.comment.value or "").strip()
+        if comment:
+            self.cog.bot.storage.rate_ticket(self.guild_id, self.number, self.stars, comment)
+            await self.cog.post_rating(self.guild_id, self.number, self.stars, comment, interaction.user)
+        await interaction.response.edit_message(view=rated_view(self.stars, interaction.message))
+
+
+def rating_view(guild_id: int, number: int, link: str | None) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    for stars in range(1, 6):
+        view.add_item(RateButton(guild_id, number, stars))
+    if link:
+        view.add_item(discord.ui.Button(label="View transcript", emoji="📄", url=link, row=1))
+    return view
+
+
+def rated_view(stars: int, message) -> discord.ui.View:
+    """After rating: a disabled row showing the stars, and the transcript link if there was one."""
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label=f"You rated {'★' * stars}{'☆' * (5 - stars)}", disabled=True,
+                                    style=discord.ButtonStyle.secondary))
+    for row in getattr(message, "components", None) or []:
+        for item in getattr(row, "children", []) or []:
+            if getattr(item, "url", None):
+                view.add_item(discord.ui.Button(label=item.label or "View transcript", url=item.url, emoji="📄"))
+    return view
+
 
 async def _closed_staff(cog: "Tickets", interaction: discord.Interaction) -> dict | None:
     config, ticket = cog.closed_of(interaction.channel)
@@ -591,6 +686,48 @@ def panel_view(cog: "Tickets", config: dict) -> discord.ui.View:
     return view
 
 
+def staff_report(rows: list[dict]) -> dict:
+    """Totals and per-staff numbers from closed-ticket history rows."""
+    def median(values):
+        values = sorted(v for v in values if v)
+        return round(values[len(values) // 2]) if values else None
+
+    people: dict[int, dict] = {}
+
+    def person(uid) -> dict | None:
+        if not uid:
+            return None
+        return people.setdefault(int(uid), {"id": int(uid), "handled": 0, "claimed": 0, "closed": 0, "replies": [],
+                                            "ratings": []})
+    for row in rows:
+        helper = row.get("claimed_by") or row.get("responder_id") or (
+            row.get("closed_by") if row.get("closed_by") != row.get("opener_id") else None)
+        if (p := person(helper)) is not None:
+            p["handled"] += 1
+            if row.get("rating"):
+                p["ratings"].append(row["rating"])
+        if (p := person(row.get("claimed_by"))) is not None:
+            p["claimed"] += 1
+        if (p := person(row.get("closed_by"))) is not None and row.get("closed_by") != row.get("opener_id"):
+            p["closed"] += 1
+        if (p := person(row.get("responder_id"))) is not None and row.get("first_response"):
+            p["replies"].append(row["first_response"])
+    staff = []
+    for p in people.values():
+        if not (p["handled"] or p["claimed"] or p["closed"]):
+            continue
+        staff.append({"id": p["id"], "handled": p["handled"], "claimed": p["claimed"], "closed": p["closed"],
+                      "first_response": median(p["replies"]),
+                      "rating": round(sum(p["ratings"]) / len(p["ratings"]), 2) if p["ratings"] else None,
+                      "ratings": len(p["ratings"])})
+    staff.sort(key=lambda r: (-r["handled"], -(r["rating"] or 0)))
+    ratings = [r["rating"] for r in rows if r.get("rating")]
+    resolved = [r["closed_at"] - r["opened_at"] for r in rows if r.get("opened_at") and r.get("closed_at")]
+    return {"closed": len(rows), "first_response": median(r.get("first_response") for r in rows),
+            "resolution": median(resolved), "rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
+            "ratings": len(ratings), "staff": staff}
+
+
 KIND_COLOURS = {"support": BRAND, "verify": OK, "nsfw": DANGER}
 
 
@@ -633,6 +770,7 @@ class Tickets(commands.Cog):
         self.bot = bot
         self.closing: set[int] = set()
         self._restyle: asyncio.Task | None = None
+        self._open_cache: dict[int, tuple[float, set[int]]] = {}
         self.delete_after = DELETE_AFTER
         self._tasks: set[asyncio.Task] = set()
 
@@ -654,7 +792,108 @@ class Tickets(commands.Cog):
     async def cog_load(self) -> None:
         self.bot.add_view(PanelView(self))
         self.bot.add_view(ControlView(self))
-        self.bot.add_dynamic_items(KindButton)
+        self.bot.add_dynamic_items(KindButton, RateButton)
+        self._quiet_task = asyncio.create_task(self._quiet_loop())
+
+    async def cog_unload(self) -> None:
+        task = getattr(self, "_quiet_task", None)
+        if task is not None:
+            task.cancel()
+
+    # Activity: last message, first staff reply, auto-close
+
+    def open_ids(self, guild_id: int) -> set[int]:
+        """Open ticket channels of a server, cached for a few seconds (this runs on every message)."""
+        hit = self._open_cache.get(guild_id)
+        now = time.monotonic()
+        if hit and now - hit[0] < 10:
+            return hit[1]
+        ids = {int(c) for c in (self.config(guild_id).get("open") or {})}
+        self._open_cache[guild_id] = (now, ids)
+        return ids
+
+    @commands.Cog.listener("on_message")
+    async def ticket_activity(self, message: discord.Message) -> None:
+        if message.guild is None or message.author.bot or message.channel.id not in self.open_ids(message.guild.id):
+            return
+        config, ticket = self.ticket_of(message.channel)
+        if ticket is None:
+            return
+        now = time.time()
+        change = {}
+        if message.author.id != ticket.get("user") and not ticket.get("first_at") and is_staff(message.author, config):
+            change.update(first_at=now, responder=message.author.id)
+        if ticket.get("warned"):
+            change["warned"] = None
+        if change or now - float(ticket.get("last_at") or 0) >= ACTIVITY_GAP:
+            change["last_at"] = now
+        if change:
+            tickets = dict(config.get("open") or {})
+            tickets[str(message.channel.id)] = {**ticket, **change}
+            self.bot.storage.update_config(message.guild.id, CONFIG, open=tickets)
+
+    async def _quiet_loop(self) -> None:
+        await self.bot.wait_until_ready()
+        while True:
+            try:
+                await self.close_quiet()
+            except Exception:
+                log.exception("Auto-close pass failed")
+            await asyncio.sleep(300)
+
+    async def close_quiet(self, now: float | None = None) -> int:
+        """Warn about, then close, tickets nobody has written in for the server's auto-close time."""
+        now = time.time() if now is None else now
+        closed = 0
+        for guild in list(getattr(self.bot, "guilds", []) or []):
+            config = self.config(guild.id)
+            hours = int(config.get("autoclose") or 0)
+            if not hours or not config.get("open"):
+                continue
+            for channel_id, ticket in list((config.get("open") or {}).items()):
+                channel = guild.get_channel(int(channel_id)) or (guild.get_thread(int(channel_id))
+                                                                  if hasattr(guild, "get_thread") else None)
+                if channel is None:
+                    continue
+                last = float(ticket.get("last_at") or ticket.get("at") or now)
+                warned = float(ticket.get("warned") or 0)
+                if warned and now - warned >= AUTOCLOSE_WARNING:
+                    await self.close_ticket(channel, guild.me, f"No replies for {hours} hours")
+                    closed += 1
+                elif not warned and now - last >= hours * 3600:
+                    tickets = dict(self.config(guild.id).get("open") or {})
+                    if channel_id in tickets:
+                        tickets[channel_id] = {**ticket, "warned": now}
+                        self.bot.storage.update_config(guild.id, CONFIG, open=tickets)
+                    opener = f"<@{ticket.get('user')}> " if ticket.get("user") else ""
+                    with contextlib.suppress(discord.HTTPException):
+                        await channel.send(opener, embed=embed(
+                            "⏰ Still need help?", f"This ticket has been quiet for {hours} hours. It closes "
+                            f"<t:{int(now + AUTOCLOSE_WARNING)}:R> unless someone replies.", WARN),
+                            allowed_mentions=discord.AllowedMentions(users=True))
+        return closed
+
+    # Ratings
+
+    async def rate(self, interaction: discord.Interaction, guild_id: int, number: int, stars: int) -> None:
+        rows = [r for r in self.bot.storage.ticket_rows(guild_id) if r["number"] == number]
+        if not rows or rows[0]["opener_id"] != interaction.user.id:
+            await interaction.response.send_message("This rating isn't yours to give.", ephemeral=True)
+            return
+        self.bot.storage.rate_ticket(guild_id, number, stars)
+        self._later(self.post_rating(guild_id, number, stars, "", interaction.user))
+        await interaction.response.send_modal(FeedbackModal(self, guild_id, number, stars))
+
+    async def post_rating(self, guild_id: int, number: int, stars: int, comment: str, user) -> None:
+        guild = self.bot.get_guild(guild_id)
+        channel = guild.get_channel(self.config(guild_id).get("log") or 0) if guild else None
+        if channel is None:
+            return
+        card = embed(f"{'★' * stars}{'☆' * (5 - stars)} Ticket #{number:04d}",
+                     (f"> {comment}\n" if comment else "") + f"Rated by {user.mention}", OK if stars >= 4 else
+                     (WARN if stars == 3 else DANGER))
+        with contextlib.suppress(discord.HTTPException):
+            await channel.send(embed=card, allowed_mentions=discord.AllowedMentions.none())
 
     def config(self, guild_id: int) -> dict:
         return self.bot.storage.get_config(guild_id, CONFIG)
@@ -752,6 +991,7 @@ class Tickets(commands.Cog):
         tickets[str(thread.id)] = {"user": member.id, "n": number, "at": time.time(), "topic": topic[:TOPIC_MAX],
                                    "claimed": None, "kind": kind}
         self.bot.storage.update_config(guild.id, CONFIG, counter=number, open=tickets)
+        self._open_cache.pop(guild.id, None)
         role = guild.get_role(kind_role(config, kind) or 0)
         with contextlib.suppress(discord.HTTPException):
             await thread.send(**ticket_message(self, number, member, topic, staff, kind, role),
@@ -956,6 +1196,14 @@ class Tickets(commands.Cog):
                     await log_channel.send(embed=log_card, view=link_view(link) or discord.utils.MISSING,
                                            files=self.transcript_files(number, text, None if link else page))
                     saved = True
+            self.bot.storage.record_ticket(
+                guild.id, number, kind=ticket.get("kind") or "support", opener_id=int(ticket.get("user") or 0),
+                opened_at=float(ticket.get("at") or 0), closed_at=time.time(),
+                first_response=(float(ticket["first_at"]) - float(ticket.get("at") or ticket["first_at"]))
+                if ticket.get("first_at") else None, responder_id=ticket.get("responder"),
+                claimed_by=ticket.get("claimed"), closed_by=getattr(closer, "id", None), messages=count,
+                transcript_id=link.rsplit("/", 1)[1] if link else None)
+            self._open_cache.pop(guild.id, None)
             opener = guild.get_member(ticket.get("user") or 0)
             if opener is None and ticket.get("user") and hasattr(guild, "fetch_member"):
                 with contextlib.suppress(discord.HTTPException):
@@ -963,8 +1211,12 @@ class Tickets(commands.Cog):
             if opener is not None and page:
                 dm = embed(f"Your ticket in {guild.name} was closed", (reason or "Thanks for reaching out.") +
                            ("\nThe whole conversation is below, and behind **View transcript**." if link else ""), OK)
+                rate = bool(config.get("ratings", True))
+                if rate:
+                    dm.add_field(name="How did we do?", value="Rate this ticket from 1 to 5 stars.", inline=False)
+                view = rating_view(guild.id, number, link) if rate else link_view(link)
                 with contextlib.suppress(discord.HTTPException, AttributeError):
-                    await opener.send(embed=dm, view=link_view(link) or discord.utils.MISSING,
+                    await opener.send(embed=dm, view=view or discord.utils.MISSING,
                                       files=self.transcript_files(number, text, None if link else page))
                     saved = True
             delete = not keeps_closed(config) and (saved or not page)
@@ -1016,7 +1268,10 @@ class Tickets(commands.Cog):
         done = dict(config.get("closed") or {})
         done.pop(str(channel.id), None)
         tickets = dict(config.get("open") or {})
-        tickets[str(channel.id)] = {k: v for k, v in ticket.items() if k not in ("closed_by", "closed_at", "reason")}
+        tickets[str(channel.id)] = {k: v for k, v in ticket.items()
+                                    if k not in ("closed_by", "closed_at", "reason", "warned")}
+        tickets[str(channel.id)]["last_at"] = time.time()
+        self._open_cache.pop(guild.id, None)
         self.bot.storage.update_config(guild.id, CONFIG, open=tickets, closed=done)
         opener = guild.get_member(ticket.get("user") or 0)
         if opener is not None:
@@ -1078,11 +1333,12 @@ class Tickets(commands.Cog):
         return (f"Press a button on the ticket panel, or run `{p}ticket` (a topic is optional).\n"
                 f"In a ticket: `{p}ticket close [reason]`, `{p}ticket add @member`, `{p}ticket remove @member`.\n"
                 f"Staff: `{p}ticket claim`, `{p}ticket unclaim`, `{p}ticket rename <name>`, `{p}ticket reopen`, "
-                f"`{p}ticket delete`.\n"
+f"`{p}ticket delete`, `{p}ticket closerequest`, `{p}ticket stats`.\n"
                 f"Admins: `{p}ticket setup #channel @staff #logs`, `{p}ticket staff @role @role`, "
                 f"`{p}ticket panel title|text|colour|image`, "
                 f"`{p}ticket settings`, "
-                f"`{p}ticket autodelete on|off`, `{p}ticket mode channels|threads`, `{p}ticket off`.")
+                f"`{p}ticket autoclose 24|off`, `{p}ticket ratings on|off`, `{p}ticket autodelete on|off`, "
+                f"`{p}ticket mode channels|threads`, `{p}ticket off`.")
 
     @ticket.command(name="setup", description="Post the ticket panel and pick who handles tickets")
     @app_commands.describe(channel="Where the panel goes",
@@ -1400,6 +1656,88 @@ class Tickets(commands.Cog):
             body += (f"\n⚠️ {' '.join(r.mention for r in quiet)} won't be pinged: make them mentionable, or give SYKE "
                      "**Mention @everyone, @here and All Roles**.")
         await ctx.reply(embed=embed("🎫 Saved", body, OK), ephemeral=True,
+                        allowed_mentions=discord.AllowedMentions.none())
+
+    @ticket.command(name="closerequest", aliases=["cr", "askclose"],
+                    description="Ask the member to confirm their ticket is sorted (staff)")
+    @app_commands.describe(reason="Why it looks done")
+    @app_commands.guild_only()
+    @commands.guild_only()
+    async def ticket_closerequest(self, ctx: commands.Context, *, reason: str = "") -> None:
+        config, ticket = self.ticket_of(ctx.channel)
+        if ticket is None or not is_staff(ctx.author, config):
+            await ctx.reply("Staff can send a close request from inside an open ticket.", ephemeral=True)
+            return
+        view = discord.ui.View(timeout=None)
+        view.add_item(_button("Yes, close it", "✅", discord.ButtonStyle.success, CR_CLOSE_ID,
+                              lambda cog, i: close_request_clicked(cog, i, True), self))
+        view.add_item(_button("Keep it open", "💬", discord.ButtonStyle.secondary, CR_KEEP_ID,
+                              lambda cog, i: close_request_clicked(cog, i, False), self))
+        body = (f"{ctx.author.mention} thinks this is sorted" + (f": {reason[:300]}" if reason else ".")
+                + "\nPress **Yes, close it** if you're all set, or **Keep it open** if you still need help.")
+        await ctx.send(f"<@{ticket.get('user')}>", embed=embed("Can we close this ticket?", body, BRAND), view=view,
+                       allowed_mentions=discord.AllowedMentions(users=True))
+
+    @ticket.command(name="autoclose", description="Close tickets nobody has written in for a while")
+    @app_commands.describe(hours="12, 24, 48, 72 or 168 hours, or off")
+    @moderator("manage_guild")
+    async def ticket_autoclose(self, ctx: commands.Context, hours: str = "") -> None:
+        text = hours.lower().strip().rstrip("h")
+        if text in ("off", "0", "no"):
+            value = 0
+        elif text.isdigit():
+            value = min((c for c in AUTOCLOSE_CHOICES if c), key=lambda c: abs(c - int(text)))
+        else:
+            now = int(self.config(ctx.guild.id).get("autoclose") or 0)
+            await ctx.reply(embed=embed("⏰ Auto-close", (f"Quiet tickets close after **{now} hours**." if now else
+                                        "Quiet tickets stay open.") + f"\n`{self.p(ctx)}ticket autoclose 24` or "
+                                        f"`off`. SYKE warns an hour before closing; any reply keeps it open."),
+                            ephemeral=True)
+            return
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, autoclose=value)
+        await ctx.reply(embed=embed("⏰ Saved", f"Tickets with no messages for **{value} hours** get a warning, then "
+                                    "close an hour later." if value else "Quiet tickets stay open.", OK),
+                        ephemeral=True)
+
+    @ticket.command(name="ratings", description="Ask members to rate their ticket when it closes")
+    @app_commands.describe(setting="on or off")
+    @moderator("manage_guild")
+    async def ticket_ratings(self, ctx: commands.Context, setting: str = "") -> None:
+        if setting.lower() not in ("on", "off"):
+            now = "on" if self.config(ctx.guild.id).get("ratings", True) else "off"
+            await ctx.reply(embed=embed("⭐ Ratings", f"Ratings are **{now}**. Members get 1-5 stars in the closing DM;"
+                                        f" ratings show in the log channel and `{self.p(ctx)}ticket stats`."),
+                            ephemeral=True)
+            return
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, ratings=setting.lower() == "on")
+        await ctx.reply(embed=embed("⭐ Saved", f"Ratings are {setting.lower()}.", OK), ephemeral=True)
+
+    @ticket.command(name="stats", aliases=["leaderboard"], description="How staff handle tickets (30 days)")
+    @app_commands.guild_only()
+    @commands.guild_only()
+    async def ticket_stats(self, ctx: commands.Context, days: int = 30) -> None:
+        config = self.config(ctx.guild.id)
+        if not is_staff(ctx.author, config):
+            await ctx.reply("Ticket stats are for staff.", ephemeral=True)
+            return
+        days = max(1, min(days, 365))
+        report = staff_report(self.bot.storage.ticket_rows(ctx.guild.id, time.time() - days * 86400))
+        if not report["closed"]:
+            await ctx.reply(embed=embed("📊 Ticket stats", f"No tickets closed in the last {days} days."),
+                            ephemeral=True)
+            return
+        lines = [f"**{report['closed']}** closed {DOT} first reply in **{duration(report['first_response'])}** "
+                 "(median)" if report["first_response"] else f"**{report['closed']}** closed",
+                 (f"Rated **{report['rating']:.1f}★** from {report['ratings']} rating(s)" if report["rating"]
+                  else "No ratings yet"), ""]
+        for row in report["staff"][:10]:
+            bits = [f"{row['handled']} handled"]
+            if row["first_response"]:
+                bits.append(f"replies in {duration(row['first_response'])}")
+            if row["rating"]:
+                bits.append(f"{row['rating']:.1f}★")
+            lines.append(f"<@{row['id']}> {DOT} " + f" {DOT} ".join(bits))
+        await ctx.reply(embed=embed(f"📊 Tickets, last {days} days", "\n".join(lines)), ephemeral=True,
                         allowed_mentions=discord.AllowedMentions.none())
 
     @ticket.command(name="autodelete", aliases=["keep"], description="Delete tickets when they're closed, or keep them")

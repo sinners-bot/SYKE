@@ -84,7 +84,7 @@ class Regular(commands.Cog, name="Regular"):
 
     def chatty(self, guild_id: int) -> bool:
         """Silent servers get none of this."""
-        return self.bot.yap_pace(guild_id)[0] > 0
+        return self.bot.feature_on(guild_id, "yap") and self.bot.yap_pace(guild_id)[0] > 0
 
     def ready(self, scope: int, kind: str, now: float | None = None) -> bool:
         now = time.time() if now is None else now

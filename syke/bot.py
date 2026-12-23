@@ -71,6 +71,9 @@ from .cards import MESSAGE_VIEW_TIMEOUT, ProfileView, aura_page, build_pages, iq
 from .config import Settings, load_settings
 from .dexify import dexify_text
 from . import expressions
+from . import features, insights
+from .giveaways import Giveaways
+from .levels import Levels
 from . import help as help_menu
 from .demo import PERSONAS, build_demo_server
 from .invites import (
@@ -158,6 +161,9 @@ from .yap import (
     emoji_id,
     pick_gif,
     TALK_KEY,
+    YAP_CUSTOM_KEY,
+    YAP_HABITS_KEY,
+    YAP_ROOMS_KEY,
     TALK_LEVELS,
     folded,
     gif_name,
@@ -355,6 +361,13 @@ def public() -> Callable[[F], F]:
     return decorator
 
 
+def feature_off_card(bot, guild_id: int, feature) -> discord.Embed:
+    p = bot.display_prefix(guild_id) if guild_id else bot.settings.default_prefix
+    return notice(f"{feature.name} is off here",
+                  f"An admin switched **{feature.name}** off in this server. Admins can switch it back on in the "
+                  f"dashboard's Features page, or with `{p}feature {feature.key} on`.")
+
+
 def is_admin(bot: Syke, member: discord.abc.User) -> bool:
     if member.id in bot.settings.owner_ids:
         return True
@@ -453,6 +466,7 @@ class Syke(commands.Bot):
             allowed_mentions=discord.AllowedMentions.none(),
         )
         self.settings = settings
+        self._feature_commands: dict[str, str] | None = None
         set_owners(settings.owner_ids)
         self.storage = Storage(settings.db_path)
         blacklist.load(self.storage, seed=BLACKLIST_SEED)
@@ -508,6 +522,8 @@ class Syke(commands.Bot):
 
     async def setup_hook(self) -> None:
         ai.set_daily_budget(self.settings.ai_daily_usd)     # hard cap on estimated AI spend per day
+        self.add_check(self.feature_gate)
+        self.tree.interaction_check = self.slash_feature_gate
         await self.add_cog(blacklist.Blacklist(self))
         await self.add_cog(SykeCommands(self))
         await self.add_cog(Moderation(self))
@@ -550,7 +566,8 @@ class Syke(commands.Bot):
         await self.add_cog(AutoChannels(self))
         for cog in (TempRoles, Reminders, AutoRole, Snipe, ServerBackup, Boosts, EmbedTools, AutoResponse,
                     MessageLogs, LastFM, VanityRole, Learn, Tools, PermCheck, ServerTools, SetupWizardCog,
-                    BotUpdates, Intro, Awareness, Colours, Confessions, ChainGames):
+                    BotUpdates, Intro, Awareness, Colours, Confessions, ChainGames, insights.Insights, Levels,
+                    Giveaways):
             await self.add_cog(cog(self))        # persistent voice-control buttons survive restarts
         log.info("Owners pass the permission checks of %d commands", bypass_checks(self))
         if self.settings.web_enabled:
@@ -944,13 +961,20 @@ class Syke(commands.Bot):
                         await self.answer_yap_reply(message, said)
             return
         persona = self.get_cog("Persona")
-        if persona is not None and message.guild is not None:
+        if persona is not None and message.guild is not None and self.feature_on(message.guild.id, "persona"):
             try:
                 await persona.observe(message)   # feelings, mood and promises, before SYKE replies
             except Exception:
                 log.exception("persona observe failed")
         if message.guild is None:
             await self.dm_chat(message)   # DMs: SYKE talks like he does in the server, never as Q&A
+            return
+        if not self.feature_on(message.guild.id, "chat"):
+            if message.channel.id in self.storage.tracked(message.guild.id) \
+                    and message.author.id not in self.storage.optouts(message.guild.id) \
+                    and not self.is_command_text(message.guild.id, message.content):
+                self.storage.add_corpus(message.guild.id, [corpus_row(message)])
+            await self.maybe_yap(message)
             return
         if await self.maybe_answer(message):
             return
@@ -1244,8 +1268,10 @@ class Syke(commands.Bot):
         Returns (candidates, the tone-tagged subset).
         """
         labelled = self.storage.labelled_messages(guild_id, tone, YAP_TONED)
+        custom = list(self.yap_custom(guild_id).get("lines") or [])
         pool = (self.storage.search_messages(guild_id, search_terms(weights), YAP_SEARCH)
-                + labelled + self.storage.random_messages(guild_id, YAP_RANDOM))
+                + labelled + random.sample(custom, min(len(custom), 12))
+                + self.storage.random_messages(guild_id, YAP_RANDOM))
         return self.usable_lines(guild_id, pool, exclude), labelled
 
     def usable_lines(self, guild_id: int, lines: list[str], exclude: set[str]) -> list[str]:
@@ -1319,13 +1345,71 @@ class Syke(commands.Bot):
                                    roles=await self.roles_text(message.guild, message.author, chat),
                                    now=self.awareness_text(message.guild, message.channel))
 
+    # Feature switches (the dashboard's Features page, or !feature)
+
+    def feature_on(self, guild_id: int | None, key: str) -> bool:
+        return features.enabled(self.storage, guild_id, key)
+
+    def command_feature(self, name: str) -> features.Feature | None:
+        if self._feature_commands is None:
+            self._feature_commands = features.command_map(
+                {c.key: list(c.commands) for c in help_menu.CATALOG})
+        key = self._feature_commands.get(name)
+        return features.BY_KEY.get(key) if key else None
+
+    async def feature_gate(self, ctx: commands.Context) -> bool:
+        """Commands of a switched-off feature don't run in that server."""
+        if ctx.guild is None or ctx.command is None:
+            return True
+        root = ctx.command.root_parent or ctx.command
+        feature = self.command_feature(root.name)
+        if feature is not None and not self.feature_on(ctx.guild.id, feature.key):
+            raise features.FeatureOff(feature)
+        return True
+
+    async def slash_feature_gate(self, interaction: discord.Interaction) -> bool:
+        """The same for slash-only commands (hybrid ones go through feature_gate)."""
+        command = getattr(interaction, "command", None)
+        if interaction.guild is None or command is None or isinstance(command, commands.hybrid.HybridAppCommand):
+            return True
+        root = getattr(command, "root_parent", None) or command
+        feature = self.command_feature(getattr(root, "name", ""))
+        if feature is None or self.feature_on(interaction.guild.id, feature.key):
+            return True
+        with contextlib.suppress(discord.HTTPException):
+            await interaction.response.send_message(embed=feature_off_card(self, interaction.guild.id, feature),
+                                                    ephemeral=True)
+        return False
+
     def talk_level_of(self, guild_id: int) -> int | None:
         """The server's talkativeness level, or None when it's never been set (the Railway defaults apply)."""
         level = self.storage.get_config(guild_id, TALK_KEY).get("level")
         return level if isinstance(level, int) and level in TALK_LEVELS else None
 
-    def yap_pace(self, guild_id: int) -> tuple[float, float, int]:
-        """(chance per message, seconds between yaps, conversation starters a day) for this server."""
+    # Per-channel yap levels, habits and the server's own lines (the dashboard's Yap page)
+
+    def yap_room(self, guild_id: int, channel_id: int | None) -> dict:
+        """A channel's own talk / freaky / edge levels, if an admin set any."""
+        if not channel_id:
+            return {}
+        return (self.storage.get_config(guild_id, YAP_ROOMS_KEY).get(str(channel_id)) or {})
+
+    def habit(self, guild_id: int | None, name: str) -> bool:
+        """One of SYKE's habits (gifs, stickers, emojis, typos, reactions, starters, mistakes); all on by default."""
+        if not guild_id:
+            return True
+        value = self.storage.get_config(guild_id, YAP_HABITS_KEY).get(name)
+        return True if value is None else bool(value)
+
+    def yap_custom(self, guild_id: int) -> dict:
+        return self.storage.get_config(guild_id, YAP_CUSTOM_KEY)
+
+    def yap_pace(self, guild_id: int, channel_id: int | None = None) -> tuple[float, float, int]:
+        """(chance per message, seconds between yaps, conversation starters a day) for this server (or channel)."""
+        room = self.yap_room(guild_id, channel_id).get("talk")
+        if isinstance(room, int) and room in TALK_LEVELS:
+            _, chance, cooldown, openers = TALK_LEVELS[room]
+            return chance, cooldown, openers
         level = self.talk_level_of(guild_id)
         if level is None:
             return self.settings.yap_chance, self.settings.yap_cooldown, TALK_LEVELS[4][3]
@@ -1334,23 +1418,30 @@ class Syke(commands.Bot):
 
     # How dark SYKE is here, and what he remembers about people
 
-    def edge_level(self, guild_id: int) -> int:
+    def edge_level(self, guild_id: int, channel_id: int | None = None) -> int:
+        room = self.yap_room(guild_id, channel_id).get("edge")
+        if isinstance(room, int):
+            return edge_clamp(room)
         return edge_clamp(self.storage.get_config(guild_id, EDGE_KEY).get("level", 0))
 
-    def edge_text(self, guild_id: int, upset_text: str = "") -> str:
-        return edge_rules(self.edge_level(guild_id), upset_text)
+    def edge_text(self, guild_id: int, upset_text: str = "", channel_id: int | None = None) -> str:
+        return edge_rules(self.edge_level(guild_id, channel_id), upset_text)
 
-    def freaky_level(self, guild_id: int) -> int:
+    def freaky_level(self, guild_id: int, channel_id: int | None = None) -> int:
+        room = self.yap_room(guild_id, channel_id).get("freaky")
+        if isinstance(room, int):
+            return freaky_clamp(room)
         return freaky_clamp(self.storage.get_config(guild_id, FREAKY_KEY).get("level", 0))
 
     def freaky_text(self, guild_id: int, channel, user_id: int) -> str:
         """The freaky rules for this server, this channel (18+ or not) and this person (minor or not).
         `channel` None means a DM: never freaky there."""
         adult = bool(getattr(channel, "is_nsfw", lambda: False)()) if channel is not None else False
-        return freaky_rules(self.freaky_level(guild_id), adult, self.storage.is_minor(user_id), dm=channel is None)
+        level = self.freaky_level(guild_id, getattr(channel, "id", None))
+        return freaky_rules(level, adult, self.storage.is_minor(user_id), dm=channel is None)
 
     def reply_rules(self, guild_id: int, upset_text: str, channel, user_id: int) -> str:
-        return "\n\n".join(r for r in (self.edge_text(guild_id, upset_text),
+        return "\n\n".join(r for r in (self.edge_text(guild_id, upset_text, getattr(channel, "id", None)),
                                         self.freaky_text(guild_id, channel, user_id)) if r)
 
     def note_age(self, message) -> None:
@@ -1595,9 +1686,11 @@ class Syke(commands.Bot):
             return
         voice = await self.server_voice(guild.id)
         text = self._text_with_emoji(guild, voice, reply)
-        typo = make_typo(text) if random.random() < TYPO_CHANCE else None
+        gid = getattr(guild, "id", None)
+        typo = make_typo(text) if self.habit(gid, "typos") and random.random() < TYPO_CHANCE else None
         am = discord.AllowedMentions.none()
         wrong = await self.wrong_message(message) if (message.guild is not None and not typo
+                                                      and self.habit(gid, "mistakes")
                                                       and random.random() < WRONG_REPLY) else None
         try:
             sent = await (wrong or message).reply(typo[0] if typo else text, mention_author=False, allowed_mentions=am)
@@ -1737,6 +1830,8 @@ class Syke(commands.Bot):
         by_id = {s.id: s for s in getattr(guild, "stickers", ()) or () if s.id not in blocked}
         if not by_id:
             return []
+        added = {int(x) for x in (self.yap_custom(guild.id).get("stickers") or []) if str(x).isdigit()}
+        picked = [by_id[i] for i in added if i in by_id]
         history = getattr(message.channel, "history", None)
         if history is None:
             return []
@@ -1747,8 +1842,8 @@ class Syke(commands.Bot):
                     if st.id in by_id:
                         seen[st.id] = by_id[st.id]
         except discord.HTTPException:
-            return []
-        return list(seen.values())
+            return picked
+        return list({s.id: s for s in picked + list(seen.values())}.values())
 
     def blocked_gifs(self, guild_id: int) -> set[str]:
         """GIF links an admin removed from this server's memory."""
@@ -1766,9 +1861,10 @@ class Syke(commands.Bot):
         return out
 
     def remembered_gifs(self, guild_id: int, voice: Voice) -> list[str]:
-        """The server's GIFs with the removed ones filtered out."""
+        """The server's GIFs with the removed ones filtered out, plus the ones admins added."""
         blocked = self.blocked_gifs(guild_id)
-        return [g for g in (voice.gifs or []) if g not in blocked]
+        added = [g for g in (self.yap_custom(guild_id).get("gifs") or []) if g not in blocked]
+        return added + [g for g in (voice.gifs or []) if g not in blocked and g not in added]
 
     def block_memory(self, guild_id: int, *, gif: str | None = None, sticker: int | None = None) -> None:
         """Drop a GIF or sticker from a server's yap memory for good."""
@@ -1793,6 +1889,8 @@ class Syke(commands.Bot):
 
     def _text_with_emoji(self, guild, voice: Voice, text: str) -> str:
         """Maybe append a server emoji members use (stays part of the text form)."""
+        if not self.habit(getattr(guild, "id", None), "emojis"):
+            return text
         available = {e.id for e in getattr(guild, "emojis", ()) or ()}
         pool = [e for e in (voice.emojis or []) if emoji_id(e) in available][:12]
         if pool and not CUSTOM_EMOJI_TAG.search(text) and random.random() < YAP_EMOJI_CHANCE:
@@ -1809,10 +1907,10 @@ class Syke(commands.Bot):
         if not reply_to:
             roll = random.random()
             if roll < YAP_STICKER_CHANCE:
-                found = await self.recent_stickers(message)
+                found = await self.recent_stickers(message) if self.habit(guild.id, "stickers") else []
                 if found:
                     sticker = random.choice(found)
-            elif roll < YAP_STICKER_CHANCE + YAP_GIF_CHANCE:
+            elif roll < YAP_STICKER_CHANCE + YAP_GIF_CHANCE and self.habit(guild.id, "gifs"):
                 gif = await self.yap_gif(message, text, voice)
         am = discord.AllowedMentions.none()
 
@@ -1822,6 +1920,8 @@ class Syke(commands.Bot):
             else:
                 await message.channel.send(allowed_mentions=am, **kwargs)
 
+        if not reply_to:
+            insights.count(self, guild.id, "yap", "sticker" if sticker is not None else "gif" if gif else "line")
         with contextlib.suppress(discord.HTTPException):
             if sticker is not None:
                 await deliver(stickers=[sticker])
@@ -1882,7 +1982,9 @@ class Syke(commands.Bot):
         fallback = None
         known = self.member_words(guild_id) if answering is not None else set()
         allowed = name_words(answering or "")
-        for raw in self.storage.random_messages(guild_id, 40, exclude_id):
+        custom = list(self.yap_custom(guild_id).get("lines") or [])
+        extra = random.sample(custom, min(len(custom), 4)) if custom and random.random() < 0.25 else []
+        for raw in extra + self.storage.random_messages(guild_id, 40, exclude_id):
             if self.is_command_text(guild_id, raw):
                 continue
             text = strip_links(raw)
@@ -1921,8 +2023,10 @@ class Syke(commands.Bot):
         """In yap channels, now and then answer chat with something a member said in the past."""
         if message.channel.id not in self.storage.yap_channels(message.guild.id):
             return
+        if not self.feature_on(message.guild.id, "yap"):
+            return
         now = time.monotonic()
-        chance, cooldown, _ = self.yap_pace(message.guild.id)
+        chance, cooldown, _ = self.yap_pace(message.guild.id, message.channel.id)
         if now - self._last_yap.get(message.channel.id, -1e9) < cooldown:
             return
         if random.random() >= chance:
@@ -1931,7 +2035,8 @@ class Syke(commands.Bot):
         reactions: list = []
         line = await self.contextual_yap(message, reactions)
         react = self.usable_reaction(message.guild, reactions[0]) if reactions else None
-        if react and random.random() < YAP_REACT_ONLY:
+        if react and self.habit(message.guild.id, "reactions") and random.random() < YAP_REACT_ONLY:
+            insights.count(self, message.guild.id, "yap", "reaction")
             with contextlib.suppress(discord.HTTPException):
                 await message.add_reaction(react)   # sometimes a reaction says it all
             if line is None or random.random() >= YAP_REACT_LATER:
@@ -2127,7 +2232,9 @@ class Syke(commands.Bot):
         if ctx.command:
             signature = f" {ctx.command.signature}" if ctx.command.signature else ""
             usage = f"`{p}{ctx.command.qualified_name}{signature}`"
-        if isinstance(err, (commands.CommandOnCooldown, app_commands.CommandOnCooldown)):
+        if isinstance(err, features.FeatureOff):
+            embed = feature_off_card(self.bot, ctx.guild.id if ctx.guild else 0, err.feature)
+        elif isinstance(err, (commands.CommandOnCooldown, app_commands.CommandOnCooldown)):
             embed = notice("Easy there 🧪", f"The lab is still recovering. Try again in {err.retry_after:.0f}s.")
         elif isinstance(err, (commands.MissingPermissions, app_commands.MissingPermissions)):
             needed = getattr(err, "missing_permissions", None) or ["manage_guild"]
@@ -3507,6 +3614,41 @@ class SykeCommands(commands.Cog, name="SYKE"):
             f"\nYap isn't on in any channel yet: use `{p}yap on` in one."
         await ctx.reply(embed=notice("🗣️ Talkativeness set", f"SYKE is now **{self.talk_summary(ctx.guild.id)}**.{tip}",
                                      BRAND))
+
+    @commands.command(name="feature", aliases=["modules", "module", "toggle"],
+                      help="Switch SYKE's features on or off here: feature, feature levels on")
+    @commands.guild_only()
+    async def feature(self, ctx: commands.Context, name: str = "", setting: str = "") -> None:
+        p = self.p(ctx)
+        state = features.states(self.bot.storage, ctx.guild.id)
+        if not name:
+            lines = []
+            for group, title in features.GROUPS:
+                items = [f for f in features.FEATURES if f.group == group]
+                lines.append(f"**{title}**")
+                lines += [f"{'🟢' if state[f.key] else '⚫'} `{f.key}` {f.name}: {f.about}" for f in items]
+            await ctx.reply(embed=notice("🔌 Features", "\n".join(lines) + f"\n\nAdmins: `{p}feature levels on`, "
+                                         f"`{p}feature casino off`, or the dashboard's Features page."), ephemeral=True)
+            return
+        feature = features.find(name)
+        if feature is None:
+            await ctx.reply(embed=notice("Which feature?", f"Pick one from `{p}feature`."), ephemeral=True)
+            return
+        setting = setting.lower().strip()
+        if setting not in ("on", "off", "enable", "disable", "yes", "no"):
+            now = "on" if state[feature.key] else "off"
+            await ctx.reply(embed=notice(feature.name, f"{feature.about}\nIt's **{now}** here. "
+                                         f"`{p}feature {feature.key} on` or `off`."), ephemeral=True)
+            return
+        if not is_admin(self.bot, ctx.author):
+            await ctx.reply(embed=notice("Admins only", "You need **Manage Server** to switch features."),
+                            ephemeral=True)
+            return
+        on = setting in ("on", "enable", "yes")
+        features.set_enabled(self.bot.storage, ctx.guild.id, feature.key, on)
+        await ctx.reply(embed=notice(f"{feature.name} {'on 🟢' if on else 'off'}",
+                                     f"{feature.about}" if on else f"Its commands and what it does on its own are "
+                                     f"off here until an admin switches it back on.", BRAND))
 
     @commands.command(name="talkative", aliases=["chatty", "yaplevel", "talkativeness"],
                       help="How often SYKE yaps here: talkative 0-7 (managers change it)")

@@ -285,7 +285,8 @@ class Human(commands.Cog, name="Human"):
         day = datetime.now(self.bot.tz_for(guild.id)).date().isoformat()
         if datetime.now(self.bot.tz_for(guild.id)).hour not in OPENER_HOURS:
             return None
-        daily = self.bot.yap_pace(guild.id)[2]
+        daily = (self.bot.yap_pace(guild.id)[2] if self.bot.feature_on(guild.id, "yap")
+                 and self.bot.habit(guild.id, "starters") else 0)
         if daily <= 0 or (moments.get("opener_day") == day and int(moments.get("opener_count") or 0) >= daily):
             return None
         for channel_id in self.storage.yap_channels(guild.id):
