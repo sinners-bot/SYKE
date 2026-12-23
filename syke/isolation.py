@@ -83,6 +83,12 @@ class Isolation(commands.Cog, name="Isolation"):
     def mod_roles(self, guild) -> list[discord.Role]:
         return [r for r in guild.roles if not r.is_default() and any(getattr(r.permissions, p) for p in MOD_PERMS)]
 
+    def setup_perms(self, guild) -> tuple[str, ...]:
+        """Manage Roles hides channels from the role; Manage Channels only while the holding channel is missing."""
+        if self.holding(guild) is None:
+            return ("manage_roles", "manage_channels")
+        return ("manage_roles",)
+
     async def ensure_setup(self, guild) -> tuple[discord.Role, object, bool]:
         """The isolation role and holding channel, created if missing. Third value: anything was created."""
         created = False
@@ -227,7 +233,7 @@ class Isolation(commands.Cog, name="Isolation"):
         if why_not:
             await ctx.reply(embed=problem("Can't contaminate them", why_not))
             return
-        missing = bot_lacks(guild, "manage_roles", "manage_channels")
+        missing = bot_lacks(guild, *self.setup_perms(guild))
         if missing:
             await ctx.reply(embed=needs(missing))
             return
@@ -298,7 +304,7 @@ class Isolation(commands.Cog, name="Isolation"):
         guild = ctx.guild
         p = self.p(ctx)
         if action.lower() in ("sync", "setup", "fix"):
-            missing = bot_lacks(guild, "manage_roles", "manage_channels")
+            missing = bot_lacks(guild, *self.setup_perms(guild))
             if missing:
                 await ctx.reply(embed=needs(missing))
                 return

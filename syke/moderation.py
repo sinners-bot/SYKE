@@ -265,6 +265,39 @@ def bot_lacks(guild, *permissions: str) -> list[str]:
     return [p for p in permissions if not getattr(perms, p, False)]
 
 
+LOCK_PERMS = ("send_messages", "send_messages_in_threads", "create_public_threads")
+
+
+def lock_lacks(channel, me) -> list[str]:
+    """What SYKE is missing to change @everyone's talking permissions in this channel.
+
+    Changing a channel's permissions takes Manage Roles (Discord calls it Manage Permissions in a channel)
+    and nothing else: no Manage Channels. Discord also only lets a bot allow or deny a permission it has in
+    that channel itself, unless SYKE has its own Manage Permissions override there.
+    """
+    perms_for = getattr(channel, "permissions_for", None)
+    if perms_for is None or me is None:
+        return []
+    perms = perms_for(me)
+    if perms.administrator:
+        return []
+    if not perms.manage_roles:
+        return ["manage_roles"]
+    targets = [me, *getattr(me, "roles", [])]
+    if any(channel.overwrites_for(target).manage_roles is True for target in targets):
+        return []
+    return [p for p in LOCK_PERMS if not getattr(perms, p, False)]
+
+
+def lock_needs(channel, missing: list[str]) -> discord.Embed:
+    listed = ", ".join(f"**{pretty(p)}**" for p in missing)
+    if missing == ["manage_roles"]:
+        return needs(missing)
+    return problem("SYKE can't do that yet",
+                   f"SYKE needs {listed} in {channel.mention}: Discord only lets a bot take away permissions it has "
+                   "itself. Give SYKE's role those, or allow them for SYKE in the channel's permissions.")
+
+
 def pretty(permission: str) -> str:
     return permission.replace("_", " ").title().replace("Guild", "Server").replace("Emojis", "Expressions")
 
@@ -282,6 +315,16 @@ def problem(title: str, body: str) -> discord.Embed:
 def needs(guild_perms: list[str]) -> discord.Embed:
     listed = ", ".join(f"**{pretty(p)}**" for p in guild_perms)
     return problem("SYKE can't do that yet", f"Give SYKE's role {listed}, then try again.")
+
+
+def refused(channel, action: str, err: Exception) -> discord.Embed:
+    """Discord turned down a channel change that SYKE had the permissions for: say what Discord said."""
+    said = getattr(err, "text", "") or ""
+    if isinstance(err, discord.Forbidden):
+        body = f"Discord wouldn't let SYKE {action} {channel.mention}{f' ({said})' if said else ''}."
+    else:
+        body = f"Discord couldn't {action} {channel.mention} right now{f' ({said})' if said else ''}. Try again."
+    return problem("Discord said no", body)
 
 
 def until(seconds: float | None) -> str:
@@ -935,6 +978,10 @@ class Moderation(commands.Cog, name="Moderation"):
                     "send_messages_in_threads": overwrite.send_messages_in_threads,
                     "create_public_threads": overwrite.create_public_threads}
         reason = clean_reason(reason)
+        missing = lock_lacks(channel, guild.me)
+        if missing:
+            await ctx.reply(embed=lock_needs(channel, missing), ephemeral=True)
+            return
         try:
             mine = channel.overwrites_for(guild.me)
             if mine.send_messages is not True:
@@ -943,8 +990,8 @@ class Moderation(commands.Cog, name="Moderation"):
             for name in previous:
                 setattr(overwrite, name, False)
             await channel.set_permissions(everyone, overwrite=overwrite, reason=f"SYKE lock by {ctx.author}: {reason}")
-        except (discord.HTTPException, AttributeError):
-            await ctx.reply(embed=needs(["manage_roles"]), ephemeral=True)
+        except (discord.HTTPException, AttributeError) as err:
+            await ctx.reply(embed=refused(channel, "lock", err), ephemeral=True)
             return
         self.bot.storage.unlock_channel(guild.id, channel.id)
         self.bot.storage.lock_channel(guild.id, channel.id, previous)
@@ -971,15 +1018,21 @@ class Moderation(commands.Cog, name="Moderation"):
         if saved is None and overwrite.send_messages is not False:
             await ctx.reply(embed=problem("Not locked", f"{channel.mention} isn't locked."), ephemeral=True)
             return
-        for name in ("send_messages", "send_messages_in_threads", "create_public_threads"):
+        for name in LOCK_PERMS:
             value = (saved or {}).get(name)
             setattr(overwrite, name, value if value is None else bool(value))
-        try:
-            await channel.set_permissions(everyone, overwrite=overwrite, reason=f"SYKE unlock by {ctx.author}")
-        except (discord.HTTPException, AttributeError):
+        missing = lock_lacks(channel, guild.me)
+        if missing:
             if saved is not None:
                 self.bot.storage.lock_channel(guild.id, channel.id, saved)
-            await ctx.reply(embed=needs(["manage_roles"]), ephemeral=True)
+            await ctx.reply(embed=lock_needs(channel, missing), ephemeral=True)
+            return
+        try:
+            await channel.set_permissions(everyone, overwrite=overwrite, reason=f"SYKE unlock by {ctx.author}")
+        except (discord.HTTPException, AttributeError) as err:
+            if saved is not None:
+                self.bot.storage.lock_channel(guild.id, channel.id, saved)
+            await ctx.reply(embed=refused(channel, "unlock", err), ephemeral=True)
             return
         result = embed("🔓 Unlocked", f"{channel.mention} is open again.", OK)
         await ctx.reply(embed=result)

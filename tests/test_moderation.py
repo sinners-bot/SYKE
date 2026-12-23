@@ -439,3 +439,43 @@ def test_softban_bans_then_unbans(mod):
     run(mod.softban.callback(mod, Ctx(guild, boss), target, reason="spam"))
     assert target.id not in guild.banned          # unbanned immediately
     assert any(c[2] == "softban" for c in mod.bot.storage.cases(guild.id, target.id))
+
+
+class _Perms(Channel):
+    """A channel where SYKE has only the permissions given."""
+    def __init__(self, cid, **perms):
+        super().__init__(cid)
+        self.perms = discord.Permissions(**perms)
+
+    def permissions_for(self, member):
+        return self.perms
+
+
+def test_lock_only_asks_for_manage_roles(mod):
+    guild, boss, _ = _setup(mod)
+    talk = dict(send_messages=True, send_messages_in_threads=True, create_public_threads=True)
+    bare = _Perms(20, **talk)
+    ctx = Ctx(guild, boss)
+    run(mod.lock.callback(mod, ctx, bare, reason=""))
+    assert "**Manage Roles**" in ctx.replies[-1].description
+    assert "Manage Channels" not in ctx.replies[-1].description
+    assert bare.overwrites == {}
+    enough = _Perms(21, manage_roles=True, **talk)   # no Manage Channels
+    run(mod.lock.callback(mod, ctx, enough, reason=""))
+    assert ctx.replies[-1].title == "🔒 Locked"
+    assert enough.overwrites_for(guild.default_role).send_messages is False
+    run(mod.unlock.callback(mod, ctx, enough))
+    assert ctx.replies[-1].title == "🔓 Unlocked"
+
+
+def test_lock_names_the_talking_permissions_syke_lacks(mod):
+    guild, boss, _ = _setup(mod)
+    channel = _Perms(22, manage_roles=True, send_messages=True)
+    ctx = Ctx(guild, boss)
+    run(mod.lock.callback(mod, ctx, channel, reason=""))
+    said = ctx.replies[-1].description
+    assert "Send Messages In Threads" in said and "Create Public Threads" in said
+    assert "Manage Channels" not in said and channel.overwrites == {}
+    channel.overwrites[guild.me.id] = discord.PermissionOverwrite(manage_roles=True)
+    run(mod.lock.callback(mod, ctx, channel, reason=""))
+    assert ctx.replies[-1].title == "🔒 Locked"

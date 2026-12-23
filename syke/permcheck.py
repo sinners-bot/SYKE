@@ -22,12 +22,12 @@ EVERYONE_DANGER = ("administrator", "manage_guild", "manage_roles", "manage_chan
 CHANNEL_DANGER = ("manage_webhooks", "mention_everyone", "manage_messages", "manage_channels", "manage_roles")
 SYKE_NEEDS = {
     "view_audit_log": "anti-nuke, logs, kick/ban detection",
-    "manage_roles": "auto-role, temp roles, verification, booster roles",
+    "manage_roles": "auto-role, temp roles, verification, booster roles, lock/unlock",
     "moderate_members": "timeouts",
     "ban_members": "bans",
     "kick_members": "kicks",
     "manage_messages": "automod, purge, media-only, autodelete",
-    "manage_channels": "VoiceMaster, lock/unlock, counters",
+    "manage_channels": "VoiceMaster, slowmode, counters",
     "embed_links": "almost every reply",
     "attach_files": "images, Wrapped, charts",
     "manage_nicknames": "nickname cleanup",
