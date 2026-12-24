@@ -104,7 +104,7 @@ bottle-cap ring and one wildflower a day are free. Also `/love marry`, `/love di
 | Command | What it does |
 | --- | --- |
 | `!afk [reason]` | Anyone who pings you hears you're away (your name gets `[AFK]` if SYKE can change it). Your next message brings you back, with a list of who pinged you |
-| `!birthday set 24.12` | SYKE wishes you in the birthday channel on the day, gives the birthday role for 24 hours and a cash gift when the Strip is open. `birthday list/remove/@user`; admins `birthday channel/role/off` |
+| `!birthday set 24.12` | SYKE wishes you in the birthday channel on the day, gives the birthday role for 24 hours and a SykeBucks gift when SYKE Inc. is open. `birthday list/remove/@user`; admins `birthday channel/role/off` |
 | `!wrapped [@user]` | Your year on the server as a Wrapped card (messages, words, busiest hour, top words, favourite emoji, who you talk to most, rank). Also `/recap wrapped` |
 | `!vibe` | Scores the last 100 messages here: hype, chaos, wholesome, toxic, drama, brainrot. Also `/recap vibe` |
 | `!catchup` | What happened here since you last talked, plus who mentioned you. Also `/recap catchup` |
@@ -118,9 +118,15 @@ bottle-cap ring and one wildflower a day are free. Also `/love marry`, `/love di
 | `!forgive @user` | SYKE drops a grudge. Only his father or a server manager can ask |
 | `!achievements [@user]` | Badges that unlock on their own: Chatterbox, Night Owl, Early Bird, Lore Starter, Radio DJ, Tastemaker, Party Starter, Musical Soulmate, Name That Tune, Kept 10 Promises, Serial Promise Breaker, Survived SYKE's Grudge, SYKE's Favourite, Beef Champion, High Roller (and a secret one for SYKE's dad). Badges unlock quietly (never announced in chat) and show in `!wrapped`; `!achievements` shows unlocked badges and progress bars |
 
-The Strip also has `!weekly` (a growing weekly payout), `!jobs` / `!job` (shifts are quick mini-games; better jobs
-unlock as you work) and `!stocks` (six tickers that move every 15 minutes with the server's chat, laughs, voice,
-casino action, late nights and deleted messages). Music has `!radio <station>` (45 stations: genres from drill to classical, Russian, French, Italian, Brazilian, Persian and more, plus moods like gym, sad, sleep and christmas; each station mixes a hand-picked list with songs the AI picks for that station's description, and every song is matched to its real upload on YouTube Music/YouTube with backups if one is blocked), `!songquiz [genre] [rounds]` and
+**SYKE Inc.** is the economy: the server is a company, SYKE is the CEO and everyone works for him. Money is
+SykeBucks; the casino ("Mandatory Fun") uses Credits. `!payday` (with a payslip), `!weekly` (a growing weekly bonus),
+`!job` (a department shift: a quick mini-game in the Mailroom, Break Room, Finance, HR or Marketing), `!career` (the
+ladder from Intern to SYKE's Favourite; every title pays more), `!review` (a weekly performance review), `!eotm`
+(Employee of the Month), `!memo` (company memos: surprise bonuses, pizza parties, audits, restructurings, an IPO or a
+crash, all-hands quizzes), `!sykex` (six tickers that move every 15 minutes with the server's chat, laughs, voice,
+casino action, late nights and deleted messages), the company store, office crime (`!fraud`, `!espionage`,
+`!takeover`, a meeting with HR and a `!settle`ment) and subsidiaries you can own. Admins set memos, Employee of the
+Month and starting money on the dashboard's SYKE Inc. page. Music has `!radio <station>` (45 stations: genres from drill to classical, Russian, French, Italian, Brazilian, Persian and more, plus moods like gym, sad, sleep and christmas; each station mixes a hand-picked list with songs the AI picks for that station's description, and every song is matched to its real upload on YouTube Music/YouTube with backups if one is blocked), `!songquiz [genre] [rounds]` and
 
 **Liked songs:** tap **❤️ Like** on the now-playing card (anyone can) or use `!like` to save the song that's playing to your own library, which follows you to every server. `!liked [@user]` shows a library with buttons to play, shuffle, add (by name or link), edit (remove, move to the top) and clear; also `!liked play|shuffle|add <song>|remove <n>|move <from> <to>|clear`, and `/music like`, `/music liked`. Up to 500 songs each.
 

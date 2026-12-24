@@ -187,7 +187,7 @@ def test_commands_blocked_when_an_admin_closes_it(eco):
     eco.bot.storage.update_config(42, econ.CONFIG_KEY, open=False)   # on by default; !economy off closes it
     ctx = FakeCtx()
     run(eco.daily.callback(eco, ctx))
-    assert "dark" in ctx.replies[-1].title.lower()          # closed notice
+    assert "closed" in ctx.replies[-1].title.lower()        # closed notice
     assert eco.bot.storage.econ_wallet(42, 1)["cash"] == 0   # no wallet seeded
 
 
@@ -236,7 +236,7 @@ def test_bare_chips_only_shows_the_cage(eco):
     _open(eco)
     ctx = FakeCtx()
     run(eco.chips.callback(eco, ctx, None, None))
-    assert "cash cage" in ctx.replies[-1].title.lower()
+    assert "credit desk" in ctx.replies[-1].title.lower()
     assert eco.bot.storage.econ_wallet(42, 1)["chips"] == 0
 
 
@@ -257,7 +257,7 @@ def test_bets_top_up_from_cash_automatically(eco, monkeypatch):
     run(eco.slots.callback(eco, ctx, "100"))
     w = eco.bot.storage.econ_wallet(42, 1)
     assert w["cash"] == econ.STARTING_CASH - 100 and w["chips"] == 0
-    assert "cage swapped" in ctx.replies[-1].description
+    assert "Credit desk swapped" in ctx.replies[-1].description
     assert ctx.sent[-1].kwargs["file"].filename == "slots.png"     # result comes with the art
 
 
@@ -497,7 +497,7 @@ async def test_art_failure_falls_back_to_text(eco, monkeypatch):
     _open(eco)
     ctx = FakeCtx()
     await eco.slots.callback(eco, ctx, "50")
-    assert "file" not in ctx.sent[-1].kwargs and "Slots" in ctx.replies[-1].title
+    assert "file" not in ctx.sent[-1].kwargs and "Vending machine" in ctx.replies[-1].title
 
 
 # ── custom emojis ────────────────────────────────────────────────────────────

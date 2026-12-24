@@ -56,13 +56,22 @@ def test_other_games_render():
     assert png(art.hilo_table(h, higher_mult=1.5, lower_mult=2.0)).size == (1200, 700)
 
 
-def test_players_card_tiers_and_avatar_fallback():
-    assert art.tier_for(0)[0] == "BRONZE"
-    assert art.tier_for(10_000)[0] == "GOLD"
-    assert art.tier_for(5_000_000)[0] == "BLACK"
-    im = png(art.players_card(name="Ekoramm", cash=1, chips=2, bank=3, rank=1, member_no=42,
-                              avatar=b"not an image"))
-    assert im.size == (1000, 560)
+def test_clearance_levels_and_company_paperwork():
+    from datetime import datetime
+    from syke import company_art
+    assert art.tier_for(0)[0] == "VISITOR"
+    assert art.tier_for(10_000)[0] == "CONFIDENTIAL"
+    assert art.tier_for(5_000_000)[0] == "BOARD ONLY"
+    im = png(company_art.badge_card(name="Ekoramm", title="Intern", department="Mailroom", cash=1, chips=2, bank=3,
+                                    rank=1, employee_no=42, avatar=b"not an image", eotm=2))
+    assert im.size == (1000, 620)
+    slip = png(company_art.payslip(name="E", title="Intern", employee_no=1, base=250, streak=3, streak_pay=120,
+                                   title_mult=1.0, bonus_mult=2.0, net=740, when=datetime(2026, 12, 24)))
+    assert slip.size == (1000, 600)
+    memo = png(company_art.memo_card(title="Audit", kind="audit", text="Frozen until <t:1800000000:t>. **Act natural.**",
+                                     when=datetime(2026, 12, 24)))
+    assert memo.size[0] == 1000 and memo.size[1] >= 560
+    assert company_art.plain("**Hi** <@1> at <t:0:t>", datetime(2026, 1, 1)).startswith("Hi a colleague at ")
 
 
 @pytest.mark.parametrize("kind", art.EMOJI_NAMES)

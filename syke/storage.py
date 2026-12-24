@@ -34,6 +34,12 @@ WALLET_EXTRA_COLUMNS = (
     ("week_streak", "INTEGER NOT NULL DEFAULT 0"),
     ("job_at", "REAL NOT NULL DEFAULT 0"),
     ("job_shifts", "INTEGER NOT NULL DEFAULT 0"),
+    ("career_xp", "INTEGER NOT NULL DEFAULT 0"),      # SYKE Inc. performance points: your title on the ladder
+    ("review_at", "REAL NOT NULL DEFAULT 0"),
+    ("review_xp", "INTEGER NOT NULL DEFAULT 0"),      # career_xp and job_shifts at the last performance review
+    ("review_shifts", "INTEGER NOT NULL DEFAULT 0"),
+    ("month_xp", "INTEGER NOT NULL DEFAULT 0"),       # points this month (Employee of the Month)
+    ("month_tag", "INTEGER NOT NULL DEFAULT 0"),      # which month month_xp is for, e.g. 202612
 )
 # (message_id, channel_id, author_id, content[, created_at, author_name, laugh_reactions, total_reactions])
 CorpusRow = tuple
@@ -1470,12 +1476,14 @@ class Storage:
                 found[guild_id] = data
         return found
 
-    # Economy — THE STRIP
+    # Economy — SYKE Inc.
 
+    _CAREER_COLS = ("career_xp", "review_at", "review_xp", "review_shifts", "month_xp", "month_tag")
     _WALLET_COLS = ("cash", "chips", "bank", "streak", "daily_at", "work_at", "hustle_at", "seen",
-                    "rob_at", "crime_at", "heist_at", "jail_until", "week_at", "week_streak", "job_at", "job_shifts")
+                    "rob_at", "crime_at", "heist_at", "jail_until", "week_at", "week_streak", "job_at", "job_shifts",
+                    *_CAREER_COLS)
     _WALLET_TIMES = {"streak", "daily_at", "work_at", "hustle_at", "rob_at", "crime_at", "heist_at", "jail_until",
-                     "week_at", "week_streak", "job_at", "job_shifts"}
+                     "week_at", "week_streak", "job_at", "job_shifts", *_CAREER_COLS}
 
     def _wallet_row(self, conn, guild_id: int, user_id: int) -> dict:
         row = conn.execute(
@@ -1484,7 +1492,8 @@ class Storage:
         ).fetchone()
         if row is None:
             blank = {c: 0.0 for c in self._WALLET_COLS}
-            blank.update(cash=0, chips=0, bank=0, streak=0, seen=0, week_streak=0, job_shifts=0)
+            blank.update(cash=0, chips=0, bank=0, streak=0, seen=0, week_streak=0, job_shifts=0, career_xp=0,
+                         review_xp=0, review_shifts=0, month_xp=0, month_tag=0)
             return blank
         return dict(zip(self._WALLET_COLS, row))
 
@@ -1530,6 +1539,40 @@ class Storage:
             self._write_wallet(conn, guild_id, user_id, w)
             conn.commit()
             return w
+
+    def econ_career(self, guild_id: int, user_id: int, xp: int, month: int, **fields) -> dict:
+        """Add performance points (never below zero) to a wallet: to the career total and to this month's
+        count, which starts again when `month` (e.g. 202612) changes. `fields` set other wallet fields too."""
+        bad = set(fields) - self._WALLET_TIMES
+        if bad:
+            raise ValueError(f"unknown wallet fields: {sorted(bad)}")
+        with self._lock:
+            conn = self._conn
+            w = self._wallet_row(conn, guild_id, user_id)
+            w["seen"] = 1
+            w["career_xp"] = max(0, int(w["career_xp"]) + int(xp))
+            month_xp = int(w["month_xp"]) if int(w["month_tag"]) == int(month) else 0
+            w["month_xp"], w["month_tag"] = max(0, month_xp + int(xp)), int(month)
+            w.update(fields)
+            self._write_wallet(conn, guild_id, user_id, w)
+            conn.commit()
+            return w
+
+    def econ_month_top(self, guild_id: int, month: int, limit: int = 10) -> list[dict]:
+        """Who earned the most performance points in a month, most first."""
+        rows = self._read(
+            "SELECT user_id, month_xp, career_xp FROM econ_wallets WHERE guild_id = ? AND month_tag = ? "
+            "AND month_xp > 0 ORDER BY month_xp DESC, career_xp DESC, user_id ASC LIMIT ?", (guild_id, month, limit))
+        return [{"user_id": r[0], "month_xp": r[1], "career_xp": r[2]} for r in rows]
+
+    def econ_title_counts(self, guild_id: int, thresholds: list[int]) -> list[int]:
+        """How many employees hold each title, given each title's minimum points (lowest first)."""
+        rows = self._read("SELECT career_xp FROM econ_wallets WHERE guild_id = ? AND seen = 1", (guild_id,))
+        counts = [0] * len(thresholds)
+        for (xp,) in rows:
+            rank = max(i for i, need in enumerate(thresholds) if int(xp or 0) >= need)
+            counts[rank] += 1
+        return counts
 
     def _write_wallet(self, conn, guild_id: int, user_id: int, w: dict) -> None:
         cols = [c for c in self._WALLET_COLS if c != "seen"]
@@ -1591,7 +1634,7 @@ class Storage:
             return from_chips, from_cash
 
     def econ_rank(self, guild_id: int, user_id: int) -> int | None:
-        """A player's position on the Strip's rich list (1 = richest), or None if they're broke."""
+        """A player's position on the Forbes list (1 = richest), or None if they're broke."""
         w = self.econ_wallet(guild_id, user_id)
         net = w["cash"] + w["chips"] + w["bank"]
         if not w["seen"] or net <= 0:

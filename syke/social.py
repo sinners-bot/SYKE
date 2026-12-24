@@ -5,7 +5,7 @@
   (pings, with links) you have; ▶️ Play messages shows them only to you. Your nickname gets "[AFK]" while you're
   gone if SYKE can change it. `voicemail` opens your inbox any time.
 * `birthday set 24.12`: SYKE wishes you a happy birthday in the birthday channel on the day (server
-  timezone), gives you the birthday role for 24 hours, and a cash gift if the Strip is open.
+  timezone), gives you the birthday role for 24 hours, and a SykeBucks gift if SYKE Inc. is open.
 * `wrapped [@user]`: a year-in-review card, Spotify Wrapped style, from the messages SYKE has stored.
 * `vibe`: reads the last 100 messages here and sums up the mood.
 * `catchup`: what happened in this channel since you last spoke, plus who mentioned you.
@@ -1016,7 +1016,7 @@ class Social(commands.Cog, name="Social"):
                 if eco is not None and eco._open(guild.id):
                     self.bot.storage.econ_touch(guild.id, member.id, 0)
                     self.bot.storage.econ_adjust(guild.id, member.id, cash=BDAY_GIFT)
-                    gift = f"\nThe Strip sends {eco.money(BDAY_GIFT)} as a gift. 🎁"
+                    gift = f"\nSYKE Inc. sends {eco.money(BDAY_GIFT)} as a birthday bonus. 🎁"
                 card = embed(f"🎂 Happy birthday, {member.display_name}!",
                              f"Everyone wish {member.mention} a happy birthday! 🎉🥳{gift}",
                              discord.Colour.from_str(BDAY_COLOUR))

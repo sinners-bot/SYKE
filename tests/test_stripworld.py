@@ -38,7 +38,9 @@ async def world(tmp_path, owners=frozenset({1})):
     await bot.add_cog(eco)
     await bot.add_cog(strip)
     from syke.strip_extras import StripExtras
+    from syke.company import Company
     await bot.add_cog(StripExtras(bot))
+    await bot.add_cog(Company(bot))
     bot.storage.update_config(GID, econ.CONFIG_KEY, open=True)
     return eco, strip, bot.storage
 
@@ -65,11 +67,13 @@ def test_storefront_economics():
 
 
 def test_lookups_are_forgiving():
-    assert sw.find_store("golden dragon").key == "dragon"
-    assert sw.find_store("Video 2000").key == "video"
+    assert sw.find_store("syke catering").key == "dragon"
+    assert sw.find_store("SykeTube").key == "video"
+    assert sw.find_store("syke legal").key == "bail"
     assert sw.find_store("bail").key == "bail"
     assert sw.find_item("lo mein").key == "lomein"
-    assert sw.find_item("Get Out of Jail").key == "jailcard"
+    assert sw.find_item("Signed NDA").key == "jailcard"
+    assert sw.find_item("desk lock").key == "padlock"
     assert sw.find_store("nowhere") is None and sw.find_item("unicorn") is None
 
 
@@ -181,7 +185,7 @@ async def test_padlock_stops_a_robbery(tmp_path):
     strip.rng = Rigged(0.0)
     ctx = FakeCtx()
     await strip.rob.callback(strip, ctx, FakeAuthor(2))
-    assert "padlock" in last(ctx).lower()
+    assert "desk was locked" in last(ctx).lower()
     assert wallet(db, 2)["cash"] == 1_000 + 150 and wallet(db)["cash"] == 850   # fine paid to the victim
     assert not db.econ_items(GID, 2)                                # the padlock is spent
 
@@ -206,8 +210,8 @@ async def test_jail_blocks_earning_and_gambling_until_bailed(tmp_path):
     for attempt in (eco.work.callback(eco, ctx), eco.slots.callback(eco, ctx, "50"),
                     strip.crime.callback(strip, ctx)):
         await attempt
-        assert "jail" in last(ctx).lower()
-    # a friend who owns Bail Bonds gets a cut of the bail
+        assert "meeting with hr" in last(ctx).lower()
+    # a friend who owns Syke Legal gets a cut of the settlement
     db.econ_adjust(GID, 9, cash=70_000)
     assert db.econ_shop_buy(GID, "bail", 9, 60_000, time.time())
     friend = FakeCtx(uid=3)
@@ -227,7 +231,7 @@ async def test_foresight_keeps_you_out_of_jail(tmp_path):
     strip.rng = Rigged(0.99)
     ctx = FakeCtx()
     await strip.crime.callback(strip, ctx)
-    assert "saw it coming" in last(ctx).lower() and wallet(db)["jail_until"] == 0
+    assert "lawyer got you off" in last(ctx).lower() and wallet(db)["jail_until"] == 0
 
 
 async def test_jail_card_walks_you_out(tmp_path):
@@ -245,7 +249,7 @@ async def test_heist_takes_half_the_register(tmp_path):
     db.econ_shop_update(GID, "general", register=1_000)
     db.econ_adjust(GID, 1, cash=500)
     strip.rng = Rigged(0.0)
-    await strip.heist.callback(strip, FakeCtx(), store="general store")
+    await strip.heist.callback(strip, FakeCtx(), store="company store")
     assert wallet(db)["cash"] == 1_000
     assert db.econ_shop(GID, "general")["register"] == 500
 
@@ -256,7 +260,7 @@ async def test_cant_heist_your_own_store(tmp_path):
     db.econ_shop_buy(GID, "general", 1, 18_000, time.time())
     ctx = FakeCtx()
     await strip.heist.callback(strip, ctx, store="general")
-    assert "your store" in last(ctx).lower()
+    assert "that's yours" in last(ctx).lower()
 
 
 # ── property ─────────────────────────────────────────────────────────────────
@@ -264,7 +268,7 @@ async def test_buy_upgrade_cashup_and_sell_a_storefront(tmp_path):
     eco, strip, db = await world(tmp_path)
     db.econ_adjust(GID, 1, cash=30_000)
     ctx = FakeCtx()
-    await strip.property_buy.callback(strip, ctx, store="video 2000")
+    await strip.property_buy.callback(strip, ctx, store="syketube")
     assert db.econ_shop(GID, "video")["owner_id"] == 1 and wallet(db)["cash"] == 22_000
     # someone else can't buy it now
     db.econ_adjust(GID, 2, cash=30_000)
@@ -289,7 +293,7 @@ async def test_property_map_renders(tmp_path):
     ctx = FakeCtx()
     ctx.guild.get_member = lambda uid: None
     await strip.property_group.callback(strip, ctx)
-    assert ctx.sent[-1].kwargs["file"].filename == "the-strip.png"
+    assert ctx.sent[-1].kwargs["file"].filename == "syke-inc.png"
 
 
 # ── the House ────────────────────────────────────────────────────────────────
@@ -314,7 +318,7 @@ async def test_house_controls(tmp_path):
     await eco.house_ban.callback(eco, ctx, target)
     banned = FakeCtx(uid=5)
     await eco.daily.callback(eco, banned)
-    assert "86" in last(banned)
+    assert "terminated" in last(banned)
     await eco.house_unban.callback(eco, ctx, target)
     await eco.house_jail.callback(eco, ctx, target, 10, None)
     assert wallet(db, 5)["jail_until"] > time.time()
@@ -331,7 +335,7 @@ async def test_house_happy_hour_and_maintenance(tmp_path):
     assert wallet(db)["cash"] == econ.STARTING_CASH + 2 * econ.daily_reward(1)
     await eco.house_maintenance.callback(eco, ctx, "on")
     await eco.slots.callback(eco, ctx, "50")
-    assert "maintenance" in last(ctx).lower()
+    assert "mandatory fun is closed" in last(ctx).lower()
     await eco.house_maintenance.callback(eco, ctx, "off")
     await eco.house_happy.callback(eco, ctx, 1.0, 1.0, None)
     assert eco.happy(GID) == 1.0
@@ -404,7 +408,7 @@ def test_free_text_parsing():
 async def test_buy_quantity_and_multiword_names(tmp_path):
     eco, strip, db = await world(tmp_path)
     db.econ_adjust(GID, 1, cash=1_000)
-    await strip.buy.callback(strip, FakeCtx(), item="scratch ticket 3")
+    await strip.buy.callback(strip, FakeCtx(), item="scratch card 3")
     assert db.econ_items(GID, 1) == {"scratch": 3} and wallet(db)["cash"] == 700
 
 
@@ -416,7 +420,7 @@ async def test_shop_card_browses_stores_and_buys_off_the_shelf(tmp_path):
     await strip.shop.callback(strip, ctx)
     menu = ctx.sent[-1].kwargs["view"]
     words = lambda v: "\n".join(i.content for i in v.walk_children() if isinstance(i, discord.ui.TextDisplay))
-    assert isinstance(menu, sw.ShopMenu) and "Shopping on the Strip" in words(menu)
+    assert isinstance(menu, sw.ShopMenu) and "The company store" in words(menu)
     assert all(s.name in words(menu) for s in sw.STORES if sw.shelf(s.key))
     await strip.shop.callback(strip, ctx, store="general")
     shelf_card = ctx.sent[-1].kwargs["view"]

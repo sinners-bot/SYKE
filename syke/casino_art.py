@@ -1,4 +1,4 @@
-"""THE STRIP's casino graphics, drawn from scratch with Pillow.
+"""SYKE Inc.'s casino (Mandatory Fun) graphics, drawn from scratch with Pillow.
 
 Everything here is vector-drawn (no image assets besides the bundled fonts) at
 2x and downsampled, so edges stay crisp at any Discord zoom level. One design
@@ -241,12 +241,15 @@ def pill(cv: Canvas, cx, cy, text, colour, size=18, text_colour=WHITE, pad=14) -
     cv.text((cx, cy + size * .04), text, "bold", size, fill=text_colour)
 
 
+BRAND_SIGN = "SYKE INC."
+
+
 def header(cv: Canvas, title: str, right: str = "") -> None:
     """The neon sign strip across the top of every casino image."""
     cv.rect((0, 0, cv.w, 66), fill=(8, 4, 16, 235))
     cv.line([(0, 66), (cv.w, 66)], fill=GOLD_DEEP + (255,), width=2)
-    neon_text(cv, (28, 34), "THE STRIP", PINK, 30, anchor="lm", glow=9)
-    x = 28 + cv.text_width("THE STRIP", "bold", 30) + 22
+    neon_text(cv, (28, 34), BRAND_SIGN, PINK, 30, anchor="lm", glow=9)
+    x = 28 + cv.text_width(BRAND_SIGN, "bold", 30) + 22
     cv.circle(x - 11, 34, 3.5, fill=GOLD)
     cv.text((x, 35), title, "bold", 24, fill=GOLD, anchor="lm")
     if right:
@@ -383,7 +386,7 @@ def _crown(cv: Canvas, cx, cy, w, colour, points=5) -> None:
 
 
 def card_image(card: Card | None, w: int = 130, scale: int = 2) -> Image.Image:
-    """A full playing card (or the STRIP card back when `card` is None) as an RGBA image
+    """A full playing card (or the SYKE card back when `card` is None) as an RGBA image
     already at `scale`x, ready to be pasted onto a canvas with the same scale. Cached —
     treat the result as read-only."""
     key = (card.rank, card.suit) if card is not None else None
@@ -547,7 +550,7 @@ def blackjack_table(game, *, player_name: str = "You", shoe_left: int | None = N
     W, H = BJ_W, BJ_H
     cv = Canvas(W, H)
     cv.img.alpha_composite(_felt(W, H, cv.S))
-    header(cv, "BLACKJACK", f"6 DECKS  •  {shoe_left} CARDS IN SHOE" if shoe_left is not None else "6 DECKS")
+    header(cv, "BLACKJACK VS THE BOARD", f"6 DECKS  •  {shoe_left} CARDS IN SHOE" if shoe_left is not None else "6 DECKS")
 
     done = game.phase == "done"
     show_hole = done if reveal is None else reveal
@@ -690,7 +693,7 @@ def slot_symbol(cv: Canvas, sym: str, cx, cy, s) -> None:
         cv.text((cx + s * .02, cy + s * .03), "7", "bold", s * .92, fill=(120, 0, 20), stroke=s * .05,
                 stroke_fill=GOLD_DEEP)
         cv.text((cx, cy), "7", "bold", s * .92, fill=(232, 22, 52), stroke=s * .035, stroke_fill=GOLD)
-    else:  # 🎰 — the STRIP jackpot badge
+    else:  # 🎰 — the SYKE jackpot badge
         cv.circle(cx, cy, s * .4, fill=(40, 10, 70), outline=GOLD, width=s * .045)
         for i in range(10):
             a = math.radians(i * 36 - 90)
@@ -720,7 +723,7 @@ def slots_machine(reels: list[str], *, bet: int, won: int, multiplier: int, seed
     W, H = 1100, 700
     cv = Canvas(W, H)
     night_sky(cv, seed=11)
-    header(cv, "SLOTS", "3 REELS  •  1 LINE")
+    header(cv, "THE VENDING MACHINE", "3 REELS  •  1 LINE")
     # cabinet
     cx0, cy0, cx1, cy1 = 150, 92, W - 150, H - 28
     shadow(cv, (cx0, cy0, cx1, cy1), 40, blur=18, offset=(0, 12), alpha=180)
@@ -742,7 +745,7 @@ def slots_machine(reels: list[str], *, bet: int, won: int, multiplier: int, seed
             bulbs.circle(x, y, 5, fill=col + (255,))
     cv.blur_over(bulbs, 5)
     cv.over(bulbs)
-    title = "STRIP SLOTS"
+    title = "VENDING MACHINE"
     tx = (mx0 + mx1) / 2
     ty = (my0 + my1) / 2 + 1
     neon_text(cv, (tx, ty), title, PINK, 40, glow=11)
@@ -804,7 +807,7 @@ def roulette_wheel(number: int, *, space: str, bet: int, won: int, red: set[int]
     W, H = 1200, 700
     cv = Canvas(W, H)
     night_sky(cv, seed=5)
-    header(cv, "ROULETTE", "SINGLE ZERO  •  EUROPEAN WHEEL")
+    header(cv, "THE PERFORMANCE WHEEL", "SINGLE ZERO")
     cx, cy, R = 360, 384, 286
     shadow(cv, (cx - R, cy - R, cx + R, cy + R), R, blur=20, offset=(0, 14), alpha=200)
     # wooden bowl
@@ -920,7 +923,7 @@ def coin_flip(result: str, *, pick: str, bet: int, won: int) -> bytes:
     W, H = 1000, 560
     cv = Canvas(W, H)
     night_sky(cv, seed=3)
-    header(cv, "COIN FLIP", "PAYS 1.95×")
+    header(cv, "COIN TOSS", "PAYS 1.95×")
     glow_shape(cv, (140, 130, 520, 510), 40, lambda g: g.circle(330, 320, 190, fill=GOLD + (120,)))
     coin(cv, 330, 320, 170, result)
     win = won > 0
@@ -940,7 +943,7 @@ def hilo_table(game, *, higher_mult: float, lower_mult: float) -> bytes:
     W, H = 1200, 700
     cv = Canvas(W, H)
     cv.img.alpha_composite(radial(*cv.img.size, (36, 30, 96), (10, 6, 30)))
-    header(cv, "HI-LO", "ACES HIGH  •  TIES LOSE")
+    header(cv, "STOCK TIP", "ACES HIGH  •  TIES LOSE")
     history = game.cards[:-1][-7:]
     if history:
         cv.text((40, 112), "PREVIOUS", "bold", 14, fill=(180, 170, 220), anchor="lm")
@@ -983,7 +986,7 @@ def hilo_table(game, *, higher_mult: float, lower_mult: float) -> bytes:
     return cv.png()
 
 
-# ── the Strip property map ─────────────────────────────────────────────────
+# ── the subsidiaries map ───────────────────────────────────────────────────
 def fit(cv: Canvas, text: str, kind: str, max_w: float, size: float, floor: float = 10) -> float:
     while size > floor and cv.text_width(text, kind, size) > max_w:
         size -= 1
@@ -1055,11 +1058,11 @@ def _storefront(cv: Canvas, x, y, w, h, store: dict) -> None:
 
 
 def strip_map(stores: list[dict]) -> bytes:
-    """The Strip's storefronts as a neon street: who owns what, and what's for sale."""
+    """SYKE Inc.'s subsidiaries as a neon street: who owns what, and what's for sale."""
     W, H = 1200, 900
     cv = Canvas(W, H)
     night_sky(cv, seed=21)
-    header(cv, "PROPERTY", f"{sum(1 for s in stores if s.get('owner'))} / {len(stores)} STOREFRONTS OWNED")
+    header(cv, "SUBSIDIARIES", f"{sum(1 for s in stores if s.get('owner'))} / {len(stores)} OWNED")
     cols, gap, margin = 4, 16, 22
     tw = (W - 2 * margin - (cols - 1) * gap) / cols
     th = (H - 66 - 2 * 18 - 2 * gap) / 3
@@ -1067,11 +1070,11 @@ def strip_map(stores: list[dict]) -> bytes:
     for i, store in enumerate(tiles[:12]):
         x = margin + (i % cols) * (tw + gap)
         y = 66 + 18 + (i // cols) * (th + gap)
-        if store is None:  # the Strip's own sign fills the last lot
+        if store is None:  # the company's own sign fills the last lot
             glow_shape(cv, (x, y, x + tw, y + th), 18, lambda g: g.rrect((x + 20, y + 20, x + tw - 20, y + th - 20),
                                                                          20, outline=PINK + (200,), width=4))
             cv.rrect((x + 20, y + 20, x + tw - 20, y + th - 20), 20, outline=(255, 150, 205, 220), width=1.8)
-            neon_text(cv, (x + tw / 2, y + th / 2 - 26), "THE STRIP", PINK, 38, glow=10)
+            neon_text(cv, (x + tw / 2, y + th / 2 - 26), "SYKE INC.", PINK, 38, glow=10)
             for k in range(3):
                 star(cv, x + tw / 2 - 30 + k * 30, y + th / 2 + 18, 8, GOLD)
             cv.text((x + tw / 2, y + th / 2 + 52), "OWN A PIECE OF IT", "bold", 14, fill=(225, 214, 245))
@@ -1080,14 +1083,14 @@ def strip_map(stores: list[dict]) -> bytes:
     return cv.png()
 
 
-# ── players club card (wallet) ─────────────────────────────────────────────
-TIERS = [  # (minimum net worth, name, base colour, accent)
-    (1_000_000, "BLACK", (18, 16, 22), (220, 220, 230)),
-    (250_000, "DIAMOND", (30, 110, 160), (190, 240, 255)),
-    (50_000, "PLATINUM", (120, 126, 140), (245, 245, 250)),
-    (10_000, "GOLD", (176, 124, 26), (255, 236, 170)),
-    (2_000, "SILVER", (130, 136, 150), (240, 242, 248)),
-    (0, "BRONZE", (130, 74, 36), (255, 214, 170)),
+# ── clearance levels (by net worth) ────────────────────────────────────────
+TIERS = [  # (minimum net worth, clearance, base colour, accent)
+    (1_000_000, "BOARD ONLY", (18, 16, 22), (220, 220, 230)),
+    (250_000, "TOP SECRET", (30, 110, 160), (190, 240, 255)),
+    (50_000, "SECRET", (120, 126, 140), (245, 245, 250)),
+    (10_000, "CONFIDENTIAL", (176, 124, 26), (255, 236, 170)),
+    (2_000, "STAFF", (130, 136, 150), (240, 242, 248)),
+    (0, "VISITOR", (130, 74, 36), (255, 214, 170)),
 ]
 
 
@@ -1096,79 +1099,6 @@ def tier_for(net: int) -> tuple[str, tuple, tuple]:
         if net >= minimum:
             return name, base, accent
     return TIERS[-1][1:]
-
-
-def players_card(*, name: str, cash: int, chips: int, bank: int, rank: int | None, member_no: int,
-                 avatar: bytes | None = None, streak: int = 0) -> bytes:
-    W, H = 1000, 560
-    cv = Canvas(W, H)
-    net = cash + chips + bank
-    tier, base, accent = tier_for(net)
-    cx0, cy0, cx1, cy1 = 40, 30, W - 40, H - 30
-    shadow(cv, (cx0, cy0, cx1, cy1), 34, blur=16, offset=(0, 12), alpha=170)
-    dark = tuple(max(0, int(c * .45)) for c in base)
-    card = gradient(int((cx1 - cx0) * cv.S), int((cy1 - cy0) * cv.S), base, dark)
-    sheen = Image.new("RGBA", card.size, (0, 0, 0, 0))
-    sd = ImageDraw.Draw(sheen)
-    for k in range(0, card.size[0] + card.size[1], 6 * cv.S):
-        sd.line([(k, 0), (k - card.size[1], card.size[1])], fill=(255, 255, 255, 10), width=2 * cv.S)
-    sd.polygon([(card.size[0] * .55, 0), (card.size[0] * .78, 0), (card.size[0] * .45, card.size[1]),
-                (card.size[0] * .22, card.size[1])], fill=(255, 255, 255, 26))
-    card.alpha_composite(sheen)
-    m = Image.new("L", card.size, 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, card.size[0] - 1, card.size[1] - 1), radius=34 * cv.S, fill=255)
-    cv.img.paste(card, tuple(cv.p(cx0, cy0)), m)
-    cv.d = ImageDraw.Draw(cv.img)
-    cv.rrect((cx0, cy0, cx1, cy1), 34, outline=accent + (140,), width=2)
-    # brand + tier
-    neon_text(cv, (cx0 + 44, cy0 + 56), "THE STRIP", PINK, 34, anchor="lm", glow=8)
-    cv.text((cx0 + 46, cy0 + 96), "PLAYERS CLUB", "bold", 16, fill=accent, anchor="lm")
-    cv.text((cx1 - 44, cy0 + 56), tier, "bold", 30, fill=accent, anchor="rm")
-    cv.text((cx1 - 44, cy0 + 92), "MEMBER", "medium", 14, fill=accent + (200,), anchor="rm")
-    # EMV chip
-    ex, ey = cx0 + 52, cy0 + 150
-    cv.rrect((ex, ey, ex + 78, ey + 60), 10, fill=(230, 190, 90), outline=(150, 110, 40), width=1.5)
-    for k in (1, 2):
-        cv.line([(ex, ey + 20 * k), (ex + 78, ey + 20 * k)], fill=(170, 125, 45), width=1.4)
-    cv.line([(ex + 39, ey), (ex + 39, ey + 60)], fill=(170, 125, 45), width=1.4)
-    # avatar
-    ax, ay, ar = cx1 - 110, cy0 + 182, 58
-    cv.circle(ax, ay, ar + 4, fill=accent)
-    if avatar:
-        try:
-            im = Image.open(io.BytesIO(avatar)).convert("RGBA").resize((int(ar * 2 * cv.S),) * 2, Image.LANCZOS)
-            am = Image.new("L", im.size, 0)
-            ImageDraw.Draw(am).ellipse((0, 0, im.size[0] - 1, im.size[1] - 1), fill=255)
-            cv.img.paste(im, (int((ax - ar) * cv.S), int((ay - ar) * cv.S)), am)
-            cv.d = ImageDraw.Draw(cv.img)
-        except Exception:
-            avatar = None
-    if not avatar:
-        cv.circle(ax, ay, ar, fill=dark)
-        cv.text((ax, ay + 2), (name[:1] or "?").upper(), "bold", 52, fill=accent)
-    # net worth
-    cv.text((cx0 + 52, cy0 + 262), "NET WORTH", "medium", 15, fill=accent + (210,), anchor="lm")
-    cv.text((cx0 + 50, cy0 + 308), f"{net:,}", "bold", 54, fill=WHITE, anchor="lm")
-    # balances row with drawn icons
-    row_y = cy0 + 388
-    cols = [(cx0 + 52, "CASH", cash, "cash"), (cx0 + 300, "CHIPS", chips, "chip"), (cx0 + 548, "BANK", bank, "bank")]
-    for x, label, value, icon in cols:
-        _mini_icon(cv, icon, x + 16, row_y + 18, 34)
-        cv.text((x + 44, row_y + 6), label, "medium", 13, fill=accent + (210,), anchor="lm")
-        cv.text((x + 44, row_y + 32), f"{value:,}", "bold", 24, fill=WHITE, anchor="lm")
-    # embossed name + member number
-    digits = f"{member_no % 10**16:016d}"
-    groups = " ".join(digits[i:i + 4] for i in range(0, 16, 4))
-    cv.text((cx0 + 52, cy1 - 42), name.upper()[:24], "bold", 22, fill=(255, 255, 255, 235), anchor="lm")
-    cv.text((cx1 - 44, cy1 - 42), groups, "medium", 17, fill=accent + (200,), anchor="rm")
-    extra = []
-    if rank:
-        extra.append(f"#{rank} ON THE STRIP")
-    if streak:
-        extra.append(f"{streak}-DAY STREAK")
-    if extra:
-        cv.text((cx1 - 44, cy0 + 300), "  •  ".join(extra), "bold", 15, fill=accent, anchor="rm")
-    return cv.png()
 
 
 def _mini_icon(cv: Canvas, kind: str, cx, cy, s) -> None:
@@ -1233,7 +1163,7 @@ def emoji_icon(kind: str) -> bytes:
     elif kind == "slots":
         cv.rrect((14, 16, 114, 118), 14, fill=(200, 30, 70), outline=GOLD, width=4)
         cv.rrect((24, 28, 104, 50), 6, fill=(30, 8, 40))
-        cv.text((c, 39), "STRIP", "bold", 14, fill=PINK)
+        cv.text((c, 39), "SYKE", "bold", 14, fill=PINK)
         cv.rrect((24, 58, 104, 94), 6, fill=CREAM)
         for k in range(3):
             cv.text((37 + k * 27, 77), "7", "bold", 30, fill=(220, 20, 50), stroke=1.2, stroke_fill=GOLD_DEEP)

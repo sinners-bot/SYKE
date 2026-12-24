@@ -46,7 +46,7 @@ async def test_weekly_pays_grows_and_breaks(strip):
     ctx = FakeCtx()
     await extras.weekly.callback(extras, ctx)
     first = bot_cash = eco.bot.storage.econ_wallet(GID, 1)["cash"]
-    assert "Weekly collected" in ctx.replies[-1].title
+    assert "Weekly bonus" in ctx.replies[-1].title
     await extras.weekly.callback(extras, ctx)
     assert "Already claimed" in ctx.replies[-1].title and eco.bot.storage.econ_wallet(GID, 1)["cash"] == bot_cash
     eco.bot.storage.econ_adjust(GID, 1, week_at=time.time() - 7 * 86400)
@@ -66,53 +66,6 @@ async def test_losing_the_daily_streak_is_called_out(strip):
     eco.bot.storage.econ_adjust(GID, 1, daily_at=time.time() - 5 * 86400, streak=6)
     await eco.daily.callback(eco, ctx)
     assert "lost your 6-day streak" in ctx.replies[-1].description
-
-
-# Jobs
-
-@pytest.mark.parametrize("job", list(sx.JOBS))
-def test_every_job_has_exactly_one_right_answer(job):
-    rng = random.Random(7)
-    for _ in range(40):
-        question, options, right = sx.make_task(job, rng, year=2026)
-        assert len(options) == 4 and len(set(options)) == 4 and 0 <= right < 4 and question
-        if job == "dealer":
-            cards = [c.strip("`")[:-1] for c in question.split("\n")[0].split(": ", 1)[1].split()]
-            assert options[right] == str(sx.blackjack_total(cards))
-        if job == "bouncer":
-            ages = [2026 - int(o.rsplit(" ", 1)[1]) for o in options]
-            assert [a < 21 for a in ages].count(True) == 1 and ages[right] < 21
-        if job == "valet":
-            plate = question.split("**`")[1].split("`**")[0]
-            assert options[right] == plate
-
-
-def test_shift_pay_rewards_right_and_fast():
-    rng = random.Random(1)
-    fast, _ = sx.shift_pay(100, 100, True, 3, rng)
-    slow, _ = sx.shift_pay(100, 100, True, 15, rng)
-    wrong, _ = sx.shift_pay(100, 100, False, 3, rng)
-    assert fast > slow > wrong and sx.blackjack_total(["A", "A", "9"]) == 21
-
-
-async def test_job_shift_pays_and_unlocks(strip):
-    eco, extras = strip
-    ctx = FakeCtx()
-    eco.bot.storage.econ_touch(GID, 1, econ.STARTING_CASH)
-    eco.bot.storage.econ_adjust(GID, 1, job_shifts=9)
-    await extras.jobs.callback(extras, ctx, job="dealer")
-    assert "Not yet" in ctx.replies[-1].title
-    await extras.job.callback(extras, ctx)
-    view = ctx.sent[-1].kwargs["view"]
-    before = eco.bot.storage.econ_wallet(GID, 1)["cash"]
-    card = await view.finish(0, 2.0)
-    after = eco.bot.storage.econ_wallet(GID, 1)
-    assert after["job_shifts"] == 10 and after["cash"] >= before
-    assert any(f.name == "Unlocked" for f in card.fields)
-    await extras.job.callback(extras, ctx)
-    assert "Off the clock" in ctx.replies[-1].title
-    await extras.jobs.callback(extras, ctx, job="card dealer")
-    assert extras.job_of(GID, 1) == "dealer"
 
 
 # Stocks
@@ -145,7 +98,7 @@ async def test_market_ticks_and_trading(strip):
     await extras.trade(ctx, "NOPE", "1", buying=True)
     assert "Unknown" in ctx.replies[-1].title
     await extras.stocks.callback(extras, ctx)
-    assert "Stock Exchange" in ctx.replies[-1].title
+    assert "SYKEX" in ctx.replies[-1].title
 
 
 # Birthdays

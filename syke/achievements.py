@@ -1,7 +1,7 @@
 """Achievements: badges that unlock on their own from what people actually do.
 
 Most badges are worked out from data SYKE already keeps (stored messages, Liked songs, promises, how SYKE
-feels about you, rivalries, Strip cash). A few come from counters other features bump (radio starts, parties,
+feels about you, rivalries, SykeBucks). A few come from counters other features bump (radio starts, parties,
 song quiz wins, a blend score, starting lore). `check` runs when someone chats (at most every few minutes per
 person) or right after a counted event. Badges unlock quietly and are shown in Wrapped (never announced in chat).
 """
@@ -49,7 +49,7 @@ BADGES: list[Badge] = [
     Badge("survived_grudge", "🛡️", "Survived SYKE's Grudge", "Fall to SYKE's bad side, then win him back"),
     Badge("syke_fave", "💖", "SYKE's Favourite", "Become one of SYKE's besties"),
     Badge("beef_champ", "🥊", "Beef Champion", "Win 5 rounds of a rivalry", 5),
-    Badge("high_roller", "💰", "High Roller", "Have $100,000 on THE STRIP", 100_000),
+    Badge("high_roller", "💰", "High Roller", "Be worth 100,000 SykeBucks at SYKE Inc.", 100_000),
     Badge("father", "👑", "SYKE's Dad", "Create SYKE"),
 ]
 BY_KEY = {b.key: b for b in BADGES}

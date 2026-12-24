@@ -146,8 +146,9 @@ SECTIONS: list[Section] = [
         Field("timezone", "timezone", "Timezone", lambda st, g: st.timezone(g.id) or "",
               lambda st, g, v: st.set_timezone(g.id, v or "UTC"), "Used for birthdays, awards and reminders.",
               placeholder="Europe/Vienna"),
-        Field("economy", "bool", "The Strip (economy and casino)", cfg_get("economy", "open", True),
-              cfg_set("economy", "open"), "Daily cash, jobs, the shop and the casino."),
+        Field("economy", "bool", "SYKE Inc. (economy and casino)", cfg_get("economy", "open", True),
+              cfg_set("economy", "open"), "Payday, departments, the company store and the casino. More on the "
+              "SYKE Inc. page."),
         Field("leaderboards", "bool", "Public leaderboards", cfg_get("dashboard", "public", False),
               cfg_set("dashboard", "public"), "A page anyone with the link can open: the richest members, top "
               "counters, word chainers and badge collectors. Members who opted out of SYKE are left off."),

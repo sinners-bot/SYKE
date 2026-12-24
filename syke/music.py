@@ -2265,7 +2265,7 @@ class Music(commands.Cog):
         return [app_commands.Choice(name=g, value=g) for g in [*lists.all_genres(), "off"]
                 if current.lower() in g][:25]
 
-    @music.command(name="quiz", description="Guess the song from 15 seconds of it, for Strip cash")
+    @music.command(name="quiz", description="Guess the song from 15 seconds of it, for SykeBucks")
     @app_commands.describe(genre="A genre, or leave empty for a mix", rounds="How many songs (1-15)")
     @app_commands.choices(genre=[app_commands.Choice(name=g, value=g) for g in lists.GENRES])
     async def m_quiz(self, ctx: commands.Context, genre: str | None = None,

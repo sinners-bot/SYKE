@@ -103,6 +103,7 @@ from .rolemenus import RoleMenus
 from .music import Music
 from .social import Social
 from .strip_extras import StripExtras
+from .company import Company
 from .slurs import SlurCount
 from .memory_archive import MemoryArchive
 from .persona import Persona
@@ -546,6 +547,7 @@ class Syke(commands.Bot):
         await self.add_cog(Music(self))
         await self.add_cog(Social(self))
         await self.add_cog(StripExtras(self))
+        await self.add_cog(Company(self))
         await self.add_cog(SlurCount(self))
         await self.add_cog(MemoryArchive(self))
         await self.add_cog(Persona(self))

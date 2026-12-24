@@ -1,4 +1,4 @@
-"""Casino-accurate card games for THE STRIP: blackjack and Hi-Lo.
+"""Casino-accurate card games for Mandatory Fun, SYKE Inc.'s casino: blackjack and Hi-Lo.
 
 Pure logic only — no Discord, no images — so every rule is unit-testable with a
 stacked shoe. The blackjack rules mirror a classic Las Vegas Strip table:

@@ -1,13 +1,12 @@
-"""More ways to earn on THE STRIP: a weekly reward, job shifts with mini-games, and a stock market.
+"""More ways to earn at SYKE Inc.: the weekly bonus and SYKEX, the company's stock exchange.
 
-* `weekly`: a big payout once a week. Claim every week and it grows; skip a week and the streak is gone.
-* `jobs` / `job`: pick a job (bartender, valet, card dealer, bouncer, DJ) and work shifts. Each shift is a
-  quick mini-game; get it right and fast for full pay. Better jobs unlock as you work more shifts.
-* `stocks`: six made-up companies whose prices move with what actually happens in the server: chat
-  volume, laughs, voice, casino action, late-night chatter, deleted messages. Buy low, sell high.
+* `weekly`: a big bonus once a week. Claim every week and it grows; skip a week and the streak is gone.
+* `stocks` / `sykex`: six made-up companies whose prices move with what actually happens in the server:
+  chat volume, laughs, voice, casino action, late-night chatter, deleted messages. Buy low, sell high.
+  Company memos (an IPO or a crash) can move the whole market at once.
 
-Everything pays in Strip cash and needs the economy to be open (`economy on`). Money moves through the
-same storage calls as the rest of the Strip, so the game, the dashboard and the bot all agree.
+Departments, shifts and promotions live in company.py. Everything pays in SykeBucks and needs the
+company to be open (`economy on`).
 """
 
 from __future__ import annotations
@@ -40,166 +39,16 @@ def next_week_streak(last_at: float, now: float, streak: int) -> int:
     return max(1, streak) + 1 if last_at and now - last_at <= WEEK_WINDOW else 1
 
 
-# Jobs
-
-JOB_COOLDOWN = 45 * 60
-JOB_SECONDS = 20
-JOBS = {
-    # key: (title, icon, unlock after N shifts, low pay, high pay, what the shift is)
-    "valet": ("Valet", "🚗", 0, 140, 320, "Find the right car key"),
-    "bartender": ("Bartender", "🍸", 0, 150, 340, "Know your cocktails"),
-    "dealer": ("Card dealer", "🃏", 10, 220, 460, "Count the hand"),
-    "bouncer": ("Bouncer", "🕶️", 25, 260, 540, "Spot the fake ID"),
-    "dj": ("DJ", "🎧", 45, 320, 650, "Read the crowd"),
-}
-COCKTAILS = {
-    "Mojito": ["white rum", "mint", "lime", "soda"], "Margarita": ["tequila", "triple sec", "lime", "salt"],
-    "Old Fashioned": ["bourbon", "bitters", "sugar", "orange peel"],
-    "Cosmopolitan": ["vodka", "cranberry", "triple sec", "lime"],
-    "Piña Colada": ["rum", "coconut cream", "pineapple", "ice"], "Negroni": ["gin", "campari", "sweet vermouth"],
-    "Espresso Martini": ["vodka", "espresso", "coffee liqueur"], "Moscow Mule": ["vodka", "ginger beer", "lime"],
-    "Daiquiri": ["white rum", "lime", "sugar syrup"], "Aperol Spritz": ["aperol", "prosecco", "soda"],
-}
-CARD_VALUES = {"A": 11, "K": 10, "Q": 10, "J": 10, "10": 10, "9": 9, "8": 8, "7": 7, "6": 6, "5": 5, "4": 4,
-               "3": 3, "2": 2}
-SUITS = "♠♥♦♣"
-FIRST_NAMES = ["Jade", "Marco", "Tia", "Dre", "Nina", "Leo", "Kai", "Rosa", "Vince", "Lou", "Mia", "Zeke"]
-CROWDS = {"drill": (138, 145), "house": (122, 128), "hip-hop": (85, 98), "techno": (130, 136), "reggaeton": (88, 96),
-          "drum & bass": (170, 176), "lo-fi": (70, 85)}
-
-
-def blackjack_total(cards: list[str]) -> int:
-    total = sum(CARD_VALUES[c] for c in cards)
-    aces = cards.count("A")
-    while total > 21 and aces:
-        total -= 10
-        aces -= 1
-    return total
-
-
-def make_task(job: str, rng: random.Random, year: int | None = None) -> tuple[str, list[str], int]:
-    """(question, four answers, index of the right one) for a job's mini-game."""
-    if job == "valet":
-        letters = "ABCDEFGHJKLMNPRSTVWXYZ"
-        plate = f"NV {rng.choice(letters)}{rng.randint(1, 9)}{rng.choice(letters)}-{rng.randint(10, 99)}"
-        fakes = set()
-        while len(fakes) < 3:
-            chars = list(plate)
-            spots = [i for i, ch in enumerate(chars) if ch.isalnum() and i > 2]
-            i = rng.choice(spots)
-            chars[i] = rng.choice(letters) if chars[i].isalpha() else str(rng.randint(0, 9))
-            fake = "".join(chars)
-            if fake != plate:
-                fakes.add(fake)
-        options = list(fakes) + [plate]
-        rng.shuffle(options)
-        return f"A guest hands you their ticket: **`{plate}`**. Which key?", options, options.index(plate)
-    if job == "bartender":
-        drink, parts = rng.choice(list(COCKTAILS.items()))
-        right = rng.choice(parts)
-        wrong_pool = sorted({p for d, ps in COCKTAILS.items() if d != drink for p in ps} - set(parts))
-        options = rng.sample(wrong_pool, 3) + [right]
-        rng.shuffle(options)
-        return f"Someone orders a **{drink}**. Which of these goes in it?", options, options.index(right)
-    if job == "dealer":
-        hand = [rng.choice(list(CARD_VALUES)) for _ in range(rng.randint(2, 4))]
-        total = blackjack_total(hand)
-        shown = "  ".join(f"`{c}{rng.choice(SUITS)}`" for c in hand)
-        wrong = set()
-        while len(wrong) < 3:
-            guess = total + rng.choice([-10, -3, -2, -1, 1, 2, 3, 10])
-            if guess > 0 and guess != total:
-                wrong.add(guess)
-        options = [str(x) for x in list(wrong) + [total]]
-        rng.shuffle(options)
-        return f"The player's hand: {shown}\nWhat does it count as? (Aces are 11 or 1)", options, options.index(str(total))
-    if job == "bouncer":
-        year = year or datetime.now().year
-        names = rng.sample(FIRST_NAMES, 4)
-        fake = rng.randrange(4)
-        options = []
-        for i, name in enumerate(names):
-            age = rng.randint(17, 20) if i == fake else rng.randint(21, 58)
-            options.append(f"{name}, born {year - age}")
-        return f"It's {year}. Entry is 21+. Who's **underage**?", options, fake
-    # dj
-    crowd, (low, high) = rng.choice(list(CROWDS.items()))
-    right = rng.randint(low, high)
-    others = [g for g in CROWDS if g != crowd]
-    options = [f"{rng.randint(*CROWDS[g])} BPM" for g in rng.sample(others, 3)] + [f"{right} BPM"]
-    rng.shuffle(options)
-    return f"The crowd wants **{crowd}**. Which track do you drop next?", options, options.index(f"{right} BPM")
-
-
-def shift_pay(low: int, high: int, correct: bool, seconds: float, rng: random.Random) -> tuple[int, str]:
-    base = rng.randint(low, high)
-    if not correct:
-        return int(base * 0.25), "Wrong call. The manager docks most of your pay."
-    if seconds <= 6:
-        return int(base * 1.25), "Fast and flawless: a tip on top."
-    if seconds <= 12:
-        return base, "Solid shift."
-    return int(base * 0.8), "Right, but slow. The customer tipped less."
-
-
-class ShiftView(discord.ui.View):
-    """The shift's four answers. Calls `finish(picked or None, seconds)` once: on a pick or when time runs out."""
-
-    def __init__(self, owner: int, options: list[str], finish) -> None:
-        super().__init__(timeout=JOB_SECONDS)
-        self.owner = owner
-        self.finish = finish
-        self.picked: int | None = None
-        self.started = time.monotonic()
-        self.message: discord.Message | None = None
-        self._over = False
-        for i, label in enumerate(options):
-            button = discord.ui.Button(label=label[:80], style=discord.ButtonStyle.secondary)
-            button.callback = self._choose(i)
-            self.add_item(button)
-
-    def _choose(self, index: int):
-        async def callback(interaction: discord.Interaction) -> None:
-            if interaction.user.id != self.owner:
-                await interaction.response.send_message("This isn't your shift.", ephemeral=True)
-                return
-            if self._over:
-                await interaction.response.defer()
-                return
-            self._over = True
-            self.picked = index
-            took = time.monotonic() - self.started
-            for child in self.children:
-                child.disabled = True
-            self.stop()
-            card = await self.finish(index, took)
-            await interaction.response.edit_message(embed=card, view=self)
-        return callback
-
-    async def on_timeout(self) -> None:
-        if self._over:
-            return
-        self._over = True
-        for child in self.children:
-            child.disabled = True
-        card = await self.finish(None, float(JOB_SECONDS))
-        if self.message is not None:
-            try:
-                await self.message.edit(embed=card, view=self)
-            except discord.HTTPException:
-                pass
-
-
 # Stocks
 
 TICKERS = {
     # ticker: (company, icon, what moves it)
-    "SYKE": ("SYKE Inc", "🟣", "how busy the chat is"),
+    "SYKE": ("SYKE Inc.", "🟣", "how busy the chat is"),
     "LOL": ("LOL Corp", "😂", "laughs (lol, lmao, 😂, 💀)"),
-    "VOX": ("Vox Media", "🎙️", "people in voice channels"),
-    "CHIP": ("Chip & Co", "🎰", "casino action"),
-    "NITE": ("Night Owl", "🦉", "late-night chatter"),
-    "DRMA": ("Drama Ltd", "🍿", "deleted and edited messages"),
+    "VOX": ("Vox Conference Calls", "🎙️", "people in voice channels"),
+    "CHIP": ("Mandatory Fun Ltd", "🎰", "casino action"),
+    "NITE": ("Night Shift Co.", "🦉", "late-night chatter"),
+    "DRMA": ("HR Incidents plc", "🍿", "deleted and edited messages"),
 }
 TICK_SECONDS = 15 * 60
 HISTORY = 96                    # 24h of ticks
@@ -264,7 +113,7 @@ class StripExtras(commands.Cog, name="StripExtras"):
     # Weekly
 
     @commands.hybrid_command(name="weekly", aliases=["week"], with_app_command=False,
-                             description="Claim your weekly cash (claim every week for more)")
+                             description="Claim your weekly bonus (claim every week for more)")
     async def weekly(self, ctx: commands.Context) -> None:
         eco = self.eco
         w = await eco._guard(ctx) if eco else None
@@ -278,7 +127,7 @@ class StripExtras(commands.Cog, name="StripExtras"):
         streak = next_week_streak(w.get("week_at") or 0, now, int(w.get("week_streak") or 0))
         amount = int(weekly_reward(streak) * eco.happy(ctx.guild.id))
         self.bot.storage.econ_adjust(ctx.guild.id, ctx.author.id, cash=amount, week_at=now, week_streak=streak)
-        body = f"You picked up {eco.money(amount)}."
+        body = f"The Board approved a bonus of {eco.money(amount)}."
         lost = int(w.get("week_streak") or 0) if streak == 1 and w.get("week_at") else 0
         if lost >= 2:
             body += (f"\n💔 **You lost your {lost}-week streak.** That's "
@@ -286,92 +135,7 @@ class StripExtras(commands.Cog, name="StripExtras"):
         elif streak > 1:
             body += f"\n🔥 **{streak}-week streak.** Next week pays {eco.money(weekly_reward(streak + 1))}."
         body += f"\nNext weekly <t:{int(now + WEEK_COOLDOWN)}:R> · miss a week and the streak resets."
-        await ctx.reply(embed=embed(f"{eco.e('bank')} Weekly collected", body, OK))
-
-    # Jobs
-
-    def job_of(self, guild_id: int, user_id: int) -> str:
-        return (self.bot.storage.get_config(guild_id, "jobs").get(str(user_id))) or "valet"
-
-    @commands.hybrid_command(name="jobs", aliases=["careers"], with_app_command=False,
-                             description="See the Strip's jobs and switch to one you've unlocked")
-    async def jobs(self, ctx: commands.Context, *, job: str = "") -> None:
-        eco = self.eco
-        w = await eco._guard(ctx) if eco else None
-        if w is None:
-            return
-        shifts = int(w.get("job_shifts") or 0)
-        current = self.job_of(ctx.guild.id, ctx.author.id)
-        p = self.p(ctx)
-        if job:
-            key = job.strip().lower().replace("card ", "").replace(" ", "")
-            key = {"card": "dealer", "carddealer": "dealer", "bar": "bartender", "door": "bouncer",
-                   "security": "bouncer", "parking": "valet"}.get(key, key)
-            if key not in JOBS:
-                await ctx.reply(embed=embed("No such job", f"Pick one of: {', '.join(JOBS)}.", WARN), ephemeral=True)
-                return
-            title, icon, needs, *_ = JOBS[key]
-            if shifts < needs:
-                await ctx.reply(embed=embed("Not yet", f"{icon} **{title}** unlocks after **{needs}** shifts. "
-                                                       f"You've worked {shifts}.", WARN), ephemeral=True)
-                return
-            self.bot.storage.update_config(ctx.guild.id, "jobs", **{str(ctx.author.id): key})
-            await ctx.reply(embed=embed("New job 🪪", f"You're a **{title}** {icon} now. Clock in with `{p}job`.", OK))
-            return
-        lines = []
-        for key, (title, icon, needs, low, high, what) in JOBS.items():
-            state = "← your job" if key == current else ("🔒 " + f"{needs} shifts" if shifts < needs else "")
-            lines.append(f"{icon} **{title}** · {eco.money(low)}–{high:,} · *{what}* {state}")
-        card = embed("🪪 Jobs on the Strip", "\n".join(lines))
-        card.set_footer(text=f"{shifts} shifts worked · switch with {p}jobs <name> · work with {p}job")
-        await ctx.reply(embed=card)
-
-    @commands.hybrid_command(name="job", aliases=["clockin", "jobshift"], with_app_command=False,
-                             description="Work a shift at your job: a quick mini-game for cash")
-    async def job(self, ctx: commands.Context) -> None:
-        eco = self.eco
-        w = await eco._guard(ctx) if eco else None
-        if w is None or not await eco._free(ctx, w):
-            return
-        now = time.time()
-        if w.get("job_at") and now - w["job_at"] < JOB_COOLDOWN:
-            await ctx.reply(embed=embed("Off the clock", f"Your next shift starts <t:{int(w['job_at'] + JOB_COOLDOWN)}:R>.",
-                                        WARN), ephemeral=True)
-            return
-        key = self.job_of(ctx.guild.id, ctx.author.id)
-        title, icon, _, low, high, what = JOBS[key]
-        question, options, right = make_task(key, self.rng)
-        self.bot.storage.econ_adjust(ctx.guild.id, ctx.author.id, job_at=now)  # the shift starts now
-        shifts_before = int(w.get("job_shifts") or 0)
-        guild_id, user_id, p = ctx.guild.id, ctx.author.id, self.p(ctx)
-
-        async def finish(picked: int | None, took: float) -> discord.Embed:
-            return self.settle_shift(guild_id, user_id, key, question, options, right, picked, took, shifts_before, p)
-
-        view = ShiftView(ctx.author.id, options, finish)
-        card = embed(f"{icon} {title} shift", f"{question}\n\n*{JOB_SECONDS} seconds.*")
-        view.message = await ctx.reply(embed=card, view=view)
-
-    def settle_shift(self, guild_id: int, user_id: int, key: str, question: str, options: list[str], right: int,
-                     picked: int | None, took: float, shifts_before: int, p: str) -> discord.Embed:
-        eco = self.eco
-        title, icon, _, low, high, _ = JOBS[key]
-        correct = picked == right
-        if picked is None:
-            pay, verdict = 0, "You froze. No pay this shift."
-        else:
-            pay, verdict = shift_pay(low, high, correct, took, self.rng)
-        pay = int(pay * eco.happy(guild_id))
-        shifts = shifts_before + 1
-        self.bot.storage.econ_adjust(guild_id, user_id, cash=pay, job_shifts=shifts)
-        result = embed(f"{icon} Shift done", f"{question}\n\n{'✅' if correct else '❌'} The answer was "
-                                             f"**{options[right]}**.\n{verdict} You earned {eco.money(pay)}.",
-                       OK if correct else WARN)
-        unlocked = [f"{JOBS[k][1]} {JOBS[k][0]}" for k in JOBS if JOBS[k][2] == shifts]
-        if unlocked:
-            result.add_field(name="Unlocked", value=f"{', '.join(unlocked)}: switch with `{p}jobs <name>`")
-        result.set_footer(text=f"{shifts} shifts worked · next shift in {JOB_COOLDOWN // 60} min")
-        return result
+        await ctx.reply(embed=embed(f"{eco.e('bank')} Weekly bonus", body, OK))
 
     # Stocks: activity counters
 
@@ -442,6 +206,19 @@ class StripExtras(commands.Cog, name="StripExtras"):
         self.bot.storage.set_config(guild.id, STOCKS_KEY, data)
         return data
 
+    def shock(self, guild_id: int, factor: float, tickers: list[str] | None = None) -> dict:
+        """Move prices at once (a memo's IPO or crash): multiply by `factor`, recorded in the history."""
+        data = self.market(guild_id)
+        for t in tickers or list(TICKERS):
+            price = round(max(1.0, float(data["prices"][t]) * factor), 2)
+            data["prices"][t] = price
+            hist = list(data["history"].get(t) or [])
+            hist.append(price)
+            data["history"][t] = hist[-HISTORY:]
+        data["updated"] = time.time()
+        self.bot.storage.set_config(guild_id, STOCKS_KEY, data)
+        return data
+
     @tasks.loop(seconds=TICK_SECONDS)
     async def market_loop(self) -> None:
         eco = self.eco
@@ -476,15 +253,15 @@ class StripExtras(commands.Cog, name="StripExtras"):
             arrow = "🟢" if change > 0.05 else ("🔴" if change < -0.05 else "⚪")
             lines.append(f"{icon} **{t}** · {company}\n`{sparkline(hist)}` **{price:,.2f}** "
                          f"{arrow} {change:+.1f}% · *moves with {driver}*")
-        card = embed("📈 Strip Stock Exchange", "\n".join(lines), BRAND)
+        card = embed("📈 SYKEX — the SYKE Inc. stock exchange", "\n".join(lines), BRAND)
         updated = data.get("updated")
         card.set_footer(text="Prices move every 15 minutes with what happens in this server · last 24h shown"
                         + ("" if updated else " · market opens on the next tick"))
         return card
 
-    @commands.group(name="stocks", aliases=["stock", "sx", "stonks"], case_insensitive=True,
+    @commands.group(name="stocks", aliases=["stock", "sx", "stonks", "sykex"], case_insensitive=True,
                     invoke_without_command=True,
-                    description="The Strip Stock Exchange: prices move with what happens in the server")
+                    description="SYKEX, the company stock exchange: prices move with what happens in the server")
     async def stocks(self, ctx: commands.Context) -> None:
         eco = self.eco
         if eco is None or await eco._guard(ctx) is None:
@@ -527,7 +304,7 @@ class StripExtras(commands.Cog, name="StripExtras"):
                 return
             total = math.ceil(qty * price * (1 + FEE))
             if not self.bot.storage.econ_spend(ctx.guild.id, ctx.author.id, total):
-                await ctx.reply(embed=embed("Not enough cash", f"{qty:,} {t} costs {eco.money(total)} with the fee.",
+                await ctx.reply(embed=embed("Not enough SykeBucks", f"{qty:,} {t} costs {eco.money(total)} with the fee.",
                                             WARN), ephemeral=True)
                 return
             held[t] = [shares + qty, round(cost + total, 2)]

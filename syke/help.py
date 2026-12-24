@@ -219,7 +219,7 @@ CATALOG: list[Category] = [
          "feature"],
         {
             "feature": "Switch whole features on or off for this server: yap, answers, SYKE's moods, profiles, games, "
-                       "social, love, learn, music, the Strip economy, the casino, chat levels and giveaways. "
+                       "social, love, learn, music, SYKE Inc. (the economy), the casino, chat levels and giveaways. "
                        "`feature` lists them; `feature levels on`, `feature casino off`. The dashboard has the same "
                        "switches. Chat levels start off.",
             "setupwizard": "Set up a community server with buttons. Each step can **make it for you**, **use one "
@@ -266,61 +266,77 @@ CATALOG: list[Category] = [
         access_of={"autorole": MODERATOR, "counter": MODERATOR},
     ),
     Category(
-        "economy", "💸", "The Strip", EVERYONE,
-        "A neon Vegas economy: earn, shop, scheme and own a storefront.",
-        ["daily", "weekly", "work", "jobs", "job", "hustle", "stocks", "pay", "balance", "deposit", "withdraw", "rich",
-         "shop", "buy", "use", "inventory", "pawn", "rob", "crime", "heist", "jail", "bail",
-         "property", "cashup", "economy", "house"],
+        "economy", "🏢", "SYKE Inc.", EVERYONE,
+        "The server is a company and SYKE is the CEO. Work shifts, get promoted, scheme, and own a subsidiary.",
+        ["daily", "weekly", "work", "career", "job", "review", "eotm", "memo", "hustle", "stocks", "pay", "balance",
+         "deposit", "withdraw", "rich", "shop", "buy", "use", "inventory", "pawn", "rob", "crime", "heist", "jail",
+         "bail", "property", "cashup", "economy", "house"],
         {
-            "balance": "Your Players Club card — cash, chips, bank, net worth and tier (Bronze up to Black). "
-                       "@mention someone to see theirs.",
-            "daily": "Claim your daily cash — claim on consecutive days to build a streak for bigger payouts. Miss two "
-                     "days and the streak is gone (SYKE tells you how much it cost you).",
-            "weekly": "A big weekly payout. Claim every week and it grows by 500 a week (up to 8 weeks); skip a week "
-                      "and you're back to week 1.",
-            "jobs": "The Strip's jobs: valet and bartender to start, card dealer after 10 shifts, bouncer after 25, "
-                    "DJ after 45. `jobs dealer` switches job.",
-            "job": "Work a shift at your job: a quick mini-game (find the car key, know the cocktail, count the hand, "
-                   "spot the fake ID, read the crowd). Right and fast pays most. Every 45 minutes.",
-            "stocks": "The Strip Stock Exchange: SYKE, LOL, VOX, CHIP, NITE and DRMA move every 15 minutes with what "
-                      "happens in the server (chat, laughs, voice, casino, late nights, deleted messages). "
-                      "`stocks buy LOL 10`, `stocks sell LOL all`, `stocks portfolio`.",
-            "work": "Clock a themed shift on the Strip for cash. Hourly cooldown. Food and a fresh set of nails "
-                    "boost your pay.",
-            "hustle": "A risky earn: usually pays, sometimes flops, occasionally backfires.",
-            "pay": "Send cash to another member. A small tax is skimmed off the top.",
-            "deposit": "Bank your cash. Money in the bank can't be robbed — cash on hand can.",
-            "rich": "The leaderboard — richest net worth on the Strip.",
-            "shop": "Every storefront sells something: scratchers and padlocks at the General Store, food buffs at "
-                    "the Golden Dragon, luck from Madame Rose, rare vinyl at Dead Air Records, a custom name colour "
-                    "at Sherwin Williams. `shop <store>` looks inside one.",
-            "buy": "Buy an item with cash: `buy padlock`, `buy scratch 5`. The store's owner gets 10% of the sale.",
-            "use": "Use an item: `use scratch`, `use crate`, `use lomein`. Paint jobs take a colour: "
+            "balance": "Your employee badge — title, department, SykeBucks, Credits, offshore money, net worth and "
+                       "clearance level (Visitor up to Board Only). @mention someone to see theirs. Aliases: `badge`, "
+                       "`bal`, `wallet`.",
+            "daily": "Payday (`payday`, `salary`): your daily pay, with a payslip. It grows with your title (up to ×3 "
+                     "for SYKE's Favourite) and with a streak of consecutive days. Miss two days and the streak is gone.",
+            "weekly": "The weekly bonus. Claim every week and it grows by 500 a week (up to 8 weeks); skip a week and "
+                      "you're back to week 1.",
+            "career": "Your title, points and the promotion ladder: Intern → Associate → Senior Associate → Team Lead "
+                      "→ Middle Manager → Director → VP of Vibes → SYKE's Favourite. Each title pays more. Departments: "
+                      "Mailroom and Break Room to start, Finance from Associate, HR from Senior Associate, Marketing "
+                      "from Team Lead. `career finance` moves you. Aliases: `jobs`, `ladder`.",
+            "job": "Work a shift in your department (`clockin`): find the right parcel, get the coffee order right, "
+                   "balance the books, spot the fake expense report, or pick the buzzword. Right and fast pays most "
+                   "and earns performance points (up to 3). Every 45 minutes.",
+            "review": "Your weekly performance review: rated on your shifts since the last one (at least 3). Exceeds "
+                      "expectations pays a bonus and points; a performance plan costs points and can demote you.",
+            "eotm": "Employee of the Month: who's leading this month on performance points. The winner is crowned when "
+                    "the month ends: 5,000 SykeBucks, a badge on their employee card and (if an admin set one) a role.",
+            "memo": "SYKE's company memos: surprise bonuses, pizza parties, mandatory fun, audits, restructurings, an "
+                    "IPO or a crash, and all-hands quizzes. `memo` lists the latest. Admins: `memo send [kind]`, "
+                    "`memo channel #channel`, `memo every <hours>`, `memo off`, or set it all up in the dashboard.",
+            "stocks": "SYKEX (`sykex`), the company stock exchange: SYKE, LOL, VOX, CHIP, NITE and DRMA move every 15 "
+                      "minutes with what happens in the server (chat, laughs, voice, casino, late nights, deleted "
+                      "messages). `stocks buy LOL 10`, `stocks sell LOL all`, `stocks portfolio`.",
+            "work": "A quick office shift (`shift`) for SykeBucks and a performance point. Hourly. Pays more as you get "
+                    "promoted; lunch and a spa day boost it too.",
+            "hustle": "Moonlight on a side gig (`moonlight`): usually pays, sometimes flops, occasionally HR finds out.",
+            "pay": "Wire SykeBucks to a coworker (`wire`). A small processing fee comes off the top.",
+            "deposit": "Move SykeBucks to your offshore account (`offshore`). Offshore money can't be taken by expense "
+                       "fraud. An audit memo freezes offshore accounts for an hour.",
+            "rich": "The Forbes list (`forbes`): the richest employees here by net worth.",
+            "shop": "The company store (`store`): every subsidiary sells something. Scratch cards and desk locks in the "
+                    "Company Store, lunch at Syke Catering, a Lucky Tie from Syke Consulting, Lawyer on Retainer and "
+                    "a Signed NDA from Syke Legal, a custom nameplate from Syke Design. `store <subsidiary>`.",
+            "buy": "Buy an item with SykeBucks: `buy padlock`, `buy scratch 5`. The subsidiary's owner gets 10%.",
+            "use": "Use an item: `use scratch`, `use crate`, `use lomein`. A custom nameplate takes a colour: "
                    "`use paintjob #ff3ea5`.",
-            "pawn": "Sell items back at Pawn Deals for 40% (records for 80% of their value). `pawn crate all`.",
-            "rob": "Lift 10–30% of someone's cash on hand (the bank is safe). Padlocks stop you cold. Get caught and "
-                   "you pay them a fine and go to jail for 30 minutes.",
-            "crime": "A solo job: 400–1,200 cash if it works, a fine and 20–45 minutes in jail if it doesn't.",
-            "heist": "Hit an owned storefront's register for half of what's in it. Trip the alarm and you pay the "
-                     "owner damages and do 45 minutes.",
-            "jail": "See who's locked up. Jailed players can't earn or gamble until they're out.",
-            "bail": "Post bail at Bail Bonds — for yourself or a friend. Costs more the longer the sentence left.",
-            "property": "11 storefronts per server, one owner each. Buy one and it earns every hour into its register "
-                        "(holds a day's takings), plus 10% of every sale inside. `property buy/upgrade/sell`.",
-            "cashup": "Empty the registers of every storefront you own — before someone heists them.",
-            "economy": "SYKE's owners only: `economy on`/`off` opens or closes the Strip, plus `give`/`take`/`reset` "
-                       "wallets.",
-            "house": "SYKE owners: run the economy in any server — `give`/`take`/`set`/`peek`/`reset` wallets, "
-                     "`open`/`close`/`wipe` servers, `ban` (86) players, `jail`/`free`, `happyhour <x> [hours]` "
-                     "and `maintenance on/off` for the casino.",
+            "pawn": "Sell items to the Liquidation Dept. (`liquidate`) for 40% (records for 80% of their value).",
+            "rob": "Expense fraud (`fraud`): file fake expenses in a coworker's name and pocket 10–30% of their cash on "
+                   "hand. A desk lock stops you cold. Get caught and you pay them and spend 30 minutes with HR.",
+            "crime": "Corporate espionage (`espionage`): 400–1,200 SykeBucks if it works, a fine and 20–45 minutes "
+                     "with HR if it doesn't.",
+            "heist": "A hostile takeover (`takeover`): seize half of an owned subsidiary's uncollected profit. Get "
+                     "blocked and you pay the owner's legal fees and spend 45 minutes with HR.",
+            "jail": "Who's in a meeting with HR (`hr`). While you're there you can't earn or gamble.",
+            "bail": "Pay a settlement (`settle`) to Syke Legal to get out of HR early — for you or a coworker. It costs "
+                    "more the longer the meeting has left.",
+            "property": "The subsidiaries (`subsidiaries`): 11 per server, one owner each. Each earns profit every hour "
+                        "(holding a day's worth) plus 10% of every sale. `subsidiaries buy/upgrade/sell`.",
+            "cashup": "Collect your dividends (`dividends`): the profit of every subsidiary you own, before someone "
+                      "takes it over.",
+            "economy": "SYKE's owners only: `economy on`/`off` opens or closes SYKE Inc. here, plus `give`/`take`/"
+                       "`reset` wallets. Admins can do the same from the dashboard.",
+            "house": "SYKE owners (the Board): run the company in any server — `give`/`take`/`set`/`peek`/`reset` "
+                     "wallets, `open`/`close`/`wipe` servers, `terminate` (ban) employees, `hr`/`free`, "
+                     "`happyhour <x> [hours]` for a surprise bonus and `maintenance on/off` for the casino.",
         },
-        sections=[("Earn", ["daily", "weekly", "work", "jobs", "job", "hustle", "pay"]),
+        sections=[("Get paid", ["daily", "weekly", "work", "hustle", "pay"]),
+                  ("Career", ["career", "job", "review", "eotm", "memo"]),
                   ("Invest", ["stocks"]),
-                  ("Wallet", ["balance", "deposit", "withdraw", "rich"]),
-                  ("Shops", ["shop", "buy", "use", "inventory", "pawn"]),
-                  ("Crime", ["rob", "crime", "heist", "jail", "bail"]),
-                  ("Property", ["property", "cashup"]),
-                  ("SYKE owners", ["economy", "house"])],
+                  ("Badge", ["balance", "deposit", "withdraw", "rich"]),
+                  ("Company store", ["shop", "buy", "use", "inventory", "pawn"]),
+                  ("Office crime", ["rob", "crime", "heist", "jail", "bail"]),
+                  ("Subsidiaries", ["property", "cashup"]),
+                  ("The Board", ["economy", "house"])],
         access_of={"economy": OWNER, "house": OWNER},
     ),
     Category(
@@ -506,8 +522,8 @@ CATALOG: list[Category] = [
             "party": "`party` starts a listening party in your voice channel: SYKE takes turns playing a song from "
                      "each member's Liked songs. Tap ❤️ Like on songs you love; skips are counted. `party join`, "
                      "`party leave`, and `party end` for the recap (most-liked song, best picks, who skipped most).",
-            "songquiz": "SYKE plays 15 seconds of a song in voice; first to type the title wins the round (and Strip "
-                        "cash when the economy's open). `songquiz drill 10` for 10 drill songs.",
+            "songquiz": "SYKE plays 15 seconds of a song in voice; first to type the title wins the round (and "
+                        "SykeBucks when SYKE Inc. is open). `songquiz drill 10` for 10 drill songs.",
             "topsongs": "The server's most played songs and biggest DJs: `topsongs`, `topsongs djs month`. "
                         "Also `top songs` and `top djs`.",
         },
@@ -570,7 +586,7 @@ CATALOG: list[Category] = [
                          "command is deleted so it stays between you), `voicemail` opens your inbox. Up to 3 "
                          "messages per caller each time someone's away.",
             "birthday": "`birthday set 24.12` saves yours. On the day SYKE wishes you in the birthday channel, gives "
-                        "you the birthday role for 24 hours and a cash gift if the Strip is open. "
+                        "you the birthday role for 24 hours and a SykeBucks gift if SYKE Inc. is open. "
                         "`birthday list`, `birthday @user`, `birthday remove`. Admins: `birthday channel #ch`, "
                         "`birthday role @role`, `birthday off`.",
             "wrapped": "Your year on the server as a Wrapped card: messages, words, busiest hour, favourite day, top "
@@ -641,24 +657,25 @@ CATALOG: list[Category] = [
                   ("Promises", ["promises", "kept"]), ("Managers", ["forgive", "persona", "edge", "freaky"])],
     ),
     Category(
-        "casino", "🎰", "Casino", EVERYONE,
-        "Real Vegas tables. Bets top up from your cash automatically.",
+        "casino", "🎰", "Mandatory Fun", EVERYONE,
+        "The company casino. You play with Credits; a bet tops itself up from your SykeBucks automatically.",
         ["blackjack", "roulette", "slots", "hilo", "flip", "chips", "cashout"],
         {
-            "blackjack": "A real Vegas Strip table: 6-deck shoe, blackjack pays 3:2, dealer stands on all 17s. "
+            "blackjack": "Blackjack against the Board: 6-deck shoe, blackjack pays 3:2, dealer stands on all 17s. "
                          "Hit, stand, double down, split any pair (10s included, up to 4 hands), insurance / "
                          "even money and late surrender — all with buttons.",
-            "roulette": "Bet a number (0-36) or red/black/even/odd/low/high on a single-zero wheel.",
-            "slots": "Pull the neon slots. Three-of-a-kind pays big; two cherries pays small.",
-            "hilo": "Higher or lower than the current card? Every right call grows your multiplier — cash out "
-                    "before you miss. Aces high, ties lose.",
-            "flip": "Coinflip for chips — call `heads` or `tails`. Pays 1.95×.",
-            "chips": "The cash cage — `chips 500` swaps cash for chips, free and 1:1. You rarely need it: "
-                     "any bet tops itself up from your cash automatically.",
-            "cashout": "Swap chips back into cash at the cage. Free, 1:1. Defaults to all your chips.",
+            "roulette": "The performance wheel (`wheel`): bet a number (0-36) or red/black/even/odd/low/high on a "
+                        "single-zero wheel.",
+            "slots": "The vending machine (`vending`): three-of-a-kind pays big; two cherries pays small.",
+            "hilo": "Stock tip: higher or lower than the current card? Every right call grows your multiplier — cash "
+                    "out before you miss. Aces high, ties lose.",
+            "flip": "Coin toss for the corner office — call `heads` or `tails`. Pays 1.95×.",
+            "chips": "The Credit desk (`credits`) — `credits 500` swaps SykeBucks for Credits, free and 1:1. You rarely "
+                     "need it: any bet tops itself up automatically.",
+            "cashout": "Swap Credits back into SykeBucks. Free, 1:1. Defaults to all your Credits.",
         },
-        sections=[("Tables", ["blackjack", "roulette", "slots", "hilo", "flip"]),
-                  ("Cash cage", ["chips", "cashout"])],
+        sections=[("Games", ["blackjack", "roulette", "slots", "hilo", "flip"]),
+                  ("Credit desk", ["chips", "cashout"])],
     ),
     Category(
         "meta", "ℹ️", "About & Account", EVERYONE,
@@ -761,24 +778,25 @@ BRIEF = {
     "channels": "Settings and watched channels", "rescan": "Re-read watched channels",
     "collect": "Read older history", "prefix": "Change the prefix", "timezone": "Server timezone",
     "dashboard": "The SYKE website", "panel": "Every setting, with buttons", "demo": "Add fake test members", "sample": "A demo member's report",
-    "daily": "Daily cash and streak", "weekly": "Weekly cash and streak", "jobs": "Pick a job",
-    "job": "Work a mini-game shift", "stocks": "Server stock market", "radio": "Endless music by genre", "story": "Audiobook stories by genre",
+    "daily": "Payday, with a payslip", "weekly": "Weekly bonus and streak", "career": "Title, ladder, departments",
+    "job": "A department shift (mini-game)", "review": "Weekly performance review", "eotm": "Employee of the Month",
+    "memo": "Company memos", "stocks": "SYKEX stock exchange", "radio": "Endless music by genre", "story": "Audiobook stories by genre",
     "songquiz": "Name that song", "topsongs": "Most played and top DJs", "like": "Like the current song", "liked": "Your Liked songs", "blend": "Blend with a friend", "party": "Listening party", "beef": "Rivalry scoreboard", "afk": "Go away politely", "voicemail": "Leave or play messages",
     "birthday": "Birthdays", "wrapped": "Your year in review", "vibe": "Channel mood check",
-    "catchup": "What you missed", "timemachine": "A year ago today", "quotebook": "Best quotes book", "lore": "Inside jokes", "mood": "How SYKE feels", "bond": "How SYKE feels about you", "favourites": "SYKE's favourites and grudges", "diary": "SYKE's nightly diary", "promises": "Promises SYKE remembers", "kept": "Keep a promise", "forgive": "Make SYKE drop a grudge", "achievements": "Your badges", "persona": "Persona settings", "edge": "How dark SYKE gets", "freaky": "How freaky SYKE gets", "racist": "Slur counter", "work": "Clock a shift", "hustle": "Risky quick cash", "pay": "Send cash",
-    "balance": "Players Club card", "deposit": "Bank it (robber-proof)", "withdraw": "Take cash out",
-    "rich": "Richest on the Strip",
-    "shop": "Browse the storefronts", "buy": "Buy an item", "use": "Use an item", "inventory": "Items and buffs",
-    "pawn": "Sell at Pawn Deals",
-    "rob": "Rob someone's pocket cash", "crime": "Solo job: cash or jail", "heist": "Hit a store's register",
-    "jail": "Who's locked up", "bail": "Post bail",
-    "property": "Own a storefront", "cashup": "Empty your registers",
+    "catchup": "What you missed", "timemachine": "A year ago today", "quotebook": "Best quotes book", "lore": "Inside jokes", "mood": "How SYKE feels", "bond": "How SYKE feels about you", "favourites": "SYKE's favourites and grudges", "diary": "SYKE's nightly diary", "promises": "Promises SYKE remembers", "kept": "Keep a promise", "forgive": "Make SYKE drop a grudge", "achievements": "Your badges", "persona": "Persona settings", "edge": "How dark SYKE gets", "freaky": "How freaky SYKE gets", "racist": "Slur counter", "work": "A quick office shift", "hustle": "Moonlight on a side gig", "pay": "Wire SykeBucks",
+    "balance": "Your employee badge", "deposit": "Move money offshore", "withdraw": "Bring it back onshore",
+    "rich": "The Forbes list",
+    "shop": "The company store", "buy": "Buy an item", "use": "Use an item", "inventory": "Items and buffs",
+    "pawn": "Liquidation sale",
+    "rob": "Expense fraud", "crime": "Corporate espionage", "heist": "Hostile takeover",
+    "jail": "Who's with HR", "bail": "Pay a settlement",
+    "property": "Own a subsidiary", "cashup": "Collect dividends",
     "economy": "Open, close, manage wallets", "house": "Run the economy anywhere",
     "marry": "Propose", "divorce": "End it, one-sided", "partner": "Who someone is with",
     "gift": "Send a gift",
-    "blackjack": "Vegas rules, pays 3:2", "roulette": "European wheel", "slots": "Neon slots",
-    "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
-    "cashout": "Chips → cash, free",
+    "blackjack": "Against the Board, pays 3:2", "roulette": "The performance wheel", "slots": "The vending machine",
+    "hilo": "Stock tip: higher or lower", "flip": "Coin toss, pays 1.95×", "chips": "SykeBucks → Credits, free",
+    "cashout": "Credits → SykeBucks, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
     "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "feature": "Switch features on or off", "rank": "Your chat level",
     "levels": "Level leaderboard & settings", "giveaway": "Run giveaways", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
@@ -824,7 +842,7 @@ TAGLINE = {
     "profile": "SYKE's read on people", "ai": "Talk to SYKE, or let it join in", "games": "Games, text toys, curses",
     "social": "AFK, birthdays, Wrapped, memories", "love": "Marry, divorce, send gifts",
     "syke": "His moods, grudges and diary", "music": "Play anything in voice", "learn": "Facts, trivia, tools",
-    "economy": "Earn, shop, scheme, own a store", "casino": "Blackjack, roulette, slots",
+    "economy": "Work, get promoted, scheme", "casino": "Mandatory Fun: the company casino",
     "setup": "Welcomes, verification, quick setup", "community": "Tickets, polls, roles, embeds",
     "emoji": "Grow your emoji collection", "mod": "Warn, timeout, ban — all logged",
     "automod": "Rules on every message", "security": "Anti-nuke, anti-raid, backups",
