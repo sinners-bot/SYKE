@@ -521,6 +521,8 @@ class Syke(commands.Bot):
 
     async def setup_hook(self) -> None:
         ai.set_daily_budget(self.settings.ai_daily_usd)     # hard cap on estimated AI spend per day
+        if self.storage.run_once("economy_fresh_start_2026_12"):
+            log.info("Economy fresh start (standalone, no THE STRIP): %s", self.storage.econ_fresh_start())
         self.add_check(self.feature_gate)
         self.tree.interaction_check = self.slash_feature_gate
         await self.add_cog(blacklist.Blacklist(self))

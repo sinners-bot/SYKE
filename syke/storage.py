@@ -1768,6 +1768,48 @@ class Storage:
     def econ_reset_guild(self, guild_id: int) -> int:
         return self._write("DELETE FROM econ_wallets WHERE guild_id = ?", (guild_id,))
 
+    ECON_PLAYER_KEYS = ("stock_holdings", "jobs", "strip_feed")
+
+    def econ_fresh_start(self) -> dict[str, int]:
+        """Start every server's economy again: money, bank, chips, items, buffs, storefronts, stock holdings and
+        jobs are wiped everywhere. Server settings (open, happy hour, the House) stay. The tables THE STRIP game
+        used are dropped. Returns how many rows went from each place."""
+        gone: dict[str, int] = {}
+        with self._lock:
+            for table in ("econ_wallets", "econ_items", "econ_shops", "guild_kv"):   # a copy, in case it's wanted back
+                self._conn.execute(f'DROP TABLE IF EXISTS "{table}_before_fresh_start"')
+                where = (" WHERE key IN (" + ", ".join(repr(k) for k in self.ECON_PLAYER_KEYS) + ")"
+                         if table == "guild_kv" else "")
+                self._conn.execute(f'CREATE TABLE "{table}_before_fresh_start" AS SELECT * FROM {table}{where}')
+            for table in ("econ_wallets", "econ_items", "econ_buffs", "econ_shops"):
+                gone[table] = self._conn.execute(f"DELETE FROM {table}").rowcount
+            marks = ", ".join("?" for _ in self.ECON_PLAYER_KEYS)
+            gone["guild_kv"] = self._conn.execute(f"DELETE FROM guild_kv WHERE key IN ({marks})",
+                                                  self.ECON_PLAYER_KEYS).rowcount
+            old = [name for (name,) in self._conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'strip\\_%' ESCAPE '\\'")]
+            for name in old:
+                self._conn.execute(f'DROP TABLE IF EXISTS "{name}"')
+            gone["game_tables"] = len(old)
+            self._conn.commit()
+        return gone
+
+    def run_once(self, name: str) -> bool:
+        """True the first time it's asked about `name` (then never again): for one-off changes at startup."""
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM guild_kv WHERE guild_id = 0 AND key = 'migrations'").fetchone()
+            try:
+                done = json.loads(row[0]) if row else {}
+            except ValueError:
+                done = {}
+            if done.get(name):
+                return False
+            done[name] = time.time()
+            self._conn.execute("INSERT INTO guild_kv VALUES (0, 'migrations', ?) ON CONFLICT(guild_id, key) "
+                               "DO UPDATE SET value = excluded.value", (json.dumps(done),))
+            self._conn.commit()
+        return True
+
     # !guess
 
     def guess_candidates(self, guild_id: int, limit: int = 40) -> list[tuple]:
