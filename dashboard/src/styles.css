@@ -1029,7 +1029,7 @@ a.switch:hover {
 }
 
 .menu-card {
-  max-width: 44rem;
+  max-width: 64rem;
   margin: 0 0 1.25rem;
   padding: 1.1rem 1.2rem 1.25rem;
   border-radius: 18px;
@@ -4439,5 +4439,64 @@ a.row:hover .row-go {
 
   .sl-name {
     max-width: 10.5rem;
+  }
+}
+
+/* role menu designer */
+
+.design-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--bone);
+  font: 700 0.95rem var(--body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.design-toggle svg:first-child {
+  color: var(--lilac);
+}
+
+.design-toggle svg:last-child {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+
+.design-toggle.open svg:last-child {
+  transform: rotate(180deg);
+}
+
+.menu-design {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.menu-design-fields {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.menu-design-fields .control {
+  margin: 0;
+}
+
+.menu-design-preview {
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+}
+
+@media (min-width: 64rem) {
+  .menu-design {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }

@@ -4,12 +4,10 @@ import { PenLine, RotateCcw } from "lucide-react";
 import { api, ApiError, type Library, type Look, type Me, type StudioPanel } from "../api";
 import { useServer } from "../layout/ServerLayout";
 import { DiscordPreview, type MentionCtx, type PreviewParts } from "../ui/discord";
-import { PicturePicker } from "../ui/media";
-import { Failed, Note, PageHead, Segmented, Skeleton, Toggle, type Notice } from "../ui/kit";
+import { cornerUrl, LookFields, SWATCHES } from "../ui/look";
+import { Failed, Note, PageHead, Segmented, Skeleton, type Notice } from "../ui/kit";
 import { useSettings } from "./SettingsPage";
 
-const SWATCHES = ["#8b5cf6", "#5865f2", "#3ba55c", "#1fb88f", "#faa61a", "#f47b67", "#ed4245", "#eb459e", "#ffffff", "#23272a"];
-const CORNER_LABEL: Record<string, string> = { avatar: "Avatar", icon: "Server icon", none: "None" };
 const TOKEN_HELP: Record<string, string> = {
   mention: "pings them", name: "their name", username: "their username", server: "server name",
   count: "member number", roast: "SYKE's roast", roles: "roles channel", colors: "colours channel",
@@ -94,9 +92,7 @@ export default function StudioPage({ me }: { me: Me | null }) {
     next_steps: "\n\nGrab your roles in #roles and a name colour in #colours.",
   };
   const sample = (text: string) => (panel.tokens.length ? fill(text, values) : text);
-  const corner = draft.thumbnail || panel.defaults.thumbnail;
-  const thumbnail = corner === "avatar" ? me?.user?.avatar ?? null : corner === "icon" ? detail.server.icon
-    : corner.startsWith("http") ? corner : null;
+  const thumbnail = cornerUrl(draft.thumbnail, panel.defaults.thumbnail, { avatar: me?.user?.avatar, icon: detail.server.icon });
   let title = sample(draft.title || panel.defaults.title);
   if (panel.emoji && /^[\p{L}\p{N}]/u.test(title)) title = `${panel.emoji} ${title}`;
   let text = sample(draft.text || panel.defaults.text);
@@ -191,56 +187,8 @@ export default function StudioPage({ me }: { me: Me | null }) {
             </div>
           )}
 
-          {has("colour") && (
-            <div className="control">
-              <span className="label">Colour</span>
-              <div className="swatches">
-                {SWATCHES.map((c) => (
-                  <button key={c} type="button" className={`swatch${(draft.colour || panel.defaults.colour).toLowerCase() === c ? " on" : ""}`}
-                    style={{ background: c }} aria-label={`Use ${c}`} onClick={() => set({ colour: c })} />
-                ))}
-                <label className="swatch custom" title="Any colour">
-                  <input type="color" aria-label="Pick any colour" value={draft.colour || panel.defaults.colour}
-                    onChange={(e) => set({ colour: e.target.value })} />
-                </label>
-                {draft.colour && (
-                  <button type="button" className="link small" onClick={() => set({ colour: null })}>SYKE's colour</button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {has("image") && (
-            <PicturePicker id={id} label="Big picture" value={draft.image} library={library} setLibrary={setLibrary}
-              onChange={(url) => set({ image: url })} help="Shown big under the text. GIFs play in Discord." />
-          )}
-
-          {has("thumbnail") && (
-            <div className="control">
-              <span className="label">Corner picture</span>
-              <Segmented label="Corner picture" value={["avatar", "icon", "none"].includes(corner) ? corner : "custom"}
-                onChange={(v) => set({ thumbnail: v === "custom" ? (draft.thumbnail.startsWith("http") ? draft.thumbnail : "custom") : v })}
-                options={[...panel.corners.map((c) => ({ value: c, label: CORNER_LABEL[c] ?? c })), { value: "custom", label: "Picture" }]} />
-              {!["avatar", "icon", "none"].includes(corner) && (
-                <PicturePicker id={id} label="Corner picture" value={corner === "custom" ? "" : corner} library={library}
-                  setLibrary={setLibrary} onChange={(url) => set({ thumbnail: url || panel.defaults.thumbnail })} />
-              )}
-            </div>
-          )}
-
-          {has("footer") && (
-            <div className="control">
-              <div className="label-row">
-                <label className="label" htmlFor="st-footer">Footer {counter(draft.footer, "footer")}</label>
-                <span className="inline-toggle">
-                  <span className="muted small">Show</span>
-                  <Toggle on={!draft.nofooter} label="Show the footer" onChange={(on) => set({ nofooter: !on })} />
-                </span>
-              </div>
-              <input id="st-footer" value={draft.footer} maxLength={limit("footer")} disabled={!!draft.nofooter}
-                placeholder={panel.defaults.footer || "Small text at the bottom"} onChange={(e) => set({ footer: e.target.value })} />
-            </div>
-          )}
+          <LookFields id={id} look={draft} set={set} defaults={panel.defaults} corners={panel.corners} fields={panel.fields}
+            footerLimit={limit("footer")} library={library} setLibrary={setLibrary} prefix="st" />
 
           <div className={`savebar${dirty ? " dirty" : ""}`}>
             <button className="btn" type="submit" disabled={busy || !dirty || draft.thumbnail === "custom"}>

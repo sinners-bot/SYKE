@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { Palette } from "lucide-react";
-import { api, ApiError, type Me, type Menus, type RoleMenu, type Settings } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { useParams } from "react-router-dom";
+import { ChevronDown, Palette } from "lucide-react";
+import { api, ApiError, type Control, type Library, type Look, type Me, type Menus, type RoleMenu, type Settings } from "../api";
+import { useServer } from "../layout/ServerLayout";
+import { DiscordPreview, type MentionCtx } from "../ui/discord";
+import { cornerUrl, LookFields } from "../ui/look";
 import { Loading } from "./Servers";
 import { LoginFirst } from "./AdminNav";
 import { Failed } from "./ColoursPage";
@@ -13,9 +16,17 @@ const STYLES = [
   ["reactions", "Reactions"],
 ] as const;
 
+const NO_LOOK: Look = { title: "", text: "", colour: null, image: "", thumbnail: "", footer: "", nofooter: false };
 const blank = (channel = ""): RoleMenu => ({
-  number: 0, channel, title: "", text: "", style: "buttons", exclusive: false, items: [], posted: false,
+  number: 0, channel, title: "", text: "", style: "buttons", exclusive: false, items: [], posted: false, look: NO_LOOK,
 });
+const FIELDS: (keyof Look)[] = ["colour", "image", "thumbnail", "footer"];
+
+function hint(style: RoleMenu["style"], exclusive: boolean) {
+  const base = { buttons: "Press a button to get or drop a role.", dropdown: "Pick from the menu below. Untick to drop a role.",
+    reactions: "React to get a role, remove your reaction to drop it." }[style];
+  return exclusive ? `${base} You can hold one at a time.` : base;
+}
 
 export default function RoleMenusPage({ me }: { me: Me | null }) {
   const { id = "" } = useParams();
@@ -23,10 +34,12 @@ export default function RoleMenusPage({ me }: { me: Me | null }) {
   const [data, setData] = useState<Menus | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [making, setMaking] = useState(false);
+  const [library, setLibrary] = useState<Library | null>(null);
 
   useEffect(() => {
     if (!me?.user) return;
     api.menus(id).then(setData).catch(setError);
+    api.studio(id).then(setLibrary).catch(() => undefined);
   }, [id, me]);
 
   if (me && !me.user) return <LoginFirst />;
@@ -40,11 +53,13 @@ export default function RoleMenusPage({ me }: { me: Me | null }) {
         Self-roles members pick with buttons, a dropdown or reactions. Saving updates the posted menu.
       </p>
       {data.menus.map((m) => (
-        <MenuEditor key={m.number} id={id} menu={m} settings={settings} maxItems={data.maxItems} onDone={setData} />
+        <MenuEditor key={m.number} id={id} menu={m} settings={settings} maxItems={data.maxItems} onDone={setData}
+          library={library} setLibrary={setLibrary} />
       ))}
       {data.menus.length === 0 && !making && <p className="help">No menus yet.</p>}
       {making ? (
         <MenuEditor id={id} menu={blank()} settings={settings} maxItems={data.maxItems} isNew
+          library={library} setLibrary={setLibrary}
           onDone={(d) => { setData(d); setMaking(false); }} onCancel={() => setMaking(false)} />
       ) : (
         data.menus.length < data.maxMenus && (
@@ -55,11 +70,17 @@ export default function RoleMenusPage({ me }: { me: Me | null }) {
   );
 }
 
-function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel }: {
+function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel, library, setLibrary }: {
   id: string; menu: RoleMenu; settings: Settings; maxItems: number; isNew?: boolean;
-  onDone: (m: Menus) => void; onCancel?: () => void;
+  onDone: (m: Menus) => void; onCancel?: () => void; library: Library | null; setLibrary: (l: Library) => void;
 }) {
-  const [draft, setDraft] = useState<RoleMenu>(menu);
+  const { detail } = useServer();
+  const [draft, setDraft] = useState<RoleMenu>({ ...menu, look: menu.look ?? NO_LOOK });
+  const [design, setDesign] = useState(isNew || !!(menu.look?.image || menu.look?.colour));
+  const ctx: MentionCtx = useMemo(() => ({
+    roles: new Map(settings.roles.map((r) => [r.id, { name: r.name, colour: r.colour }])),
+    channels: new Map(settings.channels.map((c) => [c.id, c.name])),
+  }), [settings]);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const roles = settings.roles.filter((r) => r.assignable);
@@ -69,7 +90,7 @@ function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel }: {
     setBusy(true);
     setNote(null);
     const body = { title: draft.title, text: draft.text, style: draft.style, exclusive: draft.exclusive,
-      items: draft.items };
+      items: draft.items, look: draft.look };
     try {
       const out = isNew ? await api.createMenu(id, { ...body, channel: draft.channel })
         : await api.saveMenu(id, menu.number, body);
@@ -94,16 +115,18 @@ function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel }: {
   }
 
   const channel = settings.channels.find((c) => c.id === draft.channel);
+  const setLook = (patch: Partial<Look>) => setDraft((d) => ({ ...d, look: { ...d.look, ...patch } }));
+  const roleName = (rid: string) => settings.roles.find((r) => r.id === rid)?.name ?? "Role";
+  const lines = draft.items.filter((i) => i.role).map((i) => `${i.emoji ? `${i.emoji} ` : ""}<@&${i.role}>${i.label ? ` · ${i.label}` : ""}`);
+  const controls: Control[] = draft.style === "dropdown" ? [{ type: "select", label: "Pick your roles…" }]
+    : draft.style === "reactions" ? draft.items.filter((i) => i.emoji).map((i) => ({ type: "reaction" as const, label: "", emoji: i.emoji }))
+    : draft.items.filter((i) => i.role).map((i) => ({ type: "button" as const, label: i.label || roleName(i.role), emoji: i.emoji, style: "secondary" }));
+  const defaults = { colour: "#8b5cf6", thumbnail: "none", footer: hint(draft.style, draft.exclusive) };
   return (
     <form className="menu-card" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <div className="menu-head">
         <strong>{isNew ? "New menu" : `#${menu.number}`}</strong>
         {!isNew && <span className="help">in #{channel?.name ?? "a deleted channel"}</span>}
-        {!isNew && (
-          <Link className="btn small ghost design-link" to={`/servers/${id}/studio?panel=menu-${menu.number}`}>
-            <Palette size={15} aria-hidden="true" /> Design
-          </Link>
-        )}
       </div>
       {isNew && (
         <div className="control">
@@ -159,8 +182,35 @@ function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel }: {
           + Add a role
         </button>
       )}
+      <button type="button" className={`design-toggle${design ? " open" : ""}`} aria-expanded={design}
+        onClick={() => setDesign((v) => !v)}>
+        <Palette size={17} aria-hidden="true" /> Design: colour, pictures and GIFs
+        <ChevronDown size={18} aria-hidden="true" />
+      </button>
+      {design && (
+        <div className="menu-design">
+          <div className="menu-design-fields">
+            {library ? (
+              <LookFields id={id} look={draft.look} set={setLook} defaults={defaults} corners={["none", "icon"]}
+                fields={FIELDS} library={library} setLibrary={setLibrary} prefix={`m${menu.number}`} />
+            ) : <p className="muted small">Loading the picture library…</p>}
+          </div>
+          <div className="menu-design-preview">
+            <span className="muted small">Preview</span>
+            <div className="dc">
+              <DiscordPreview ctx={ctx} parts={{
+                kind: "embed", colour: draft.look.colour || defaults.colour, title: draft.title || "Pick your roles",
+                text: (draft.text ? `${draft.text}\n\n` : "") + (lines.join("\n") || "*No roles yet.*"),
+                image: draft.look.image || null,
+                thumbnail: cornerUrl(draft.look.thumbnail, defaults.thumbnail, { icon: detail.server.icon }),
+                footer: draft.look.nofooter ? null : draft.look.footer || defaults.footer, controls,
+              }} />
+            </div>
+          </div>
+        </div>
+      )}
       <div className="actions">
-        <button className="btn small" type="submit" disabled={busy}>{isNew ? "Post menu" : "Save"}</button>
+        <button className="btn small" type="submit" disabled={busy || draft.look.thumbnail === "custom"}>{isNew ? "Post menu" : "Save"}</button>
         {isNew ? (
           <button className="btn small ghost" type="button" onClick={onCancel}>Cancel</button>
         ) : (

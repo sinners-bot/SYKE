@@ -184,3 +184,23 @@ async def test_giphy_pages_become_their_gif_without_fetching():
     url = await resolve_page(None, "https://giphy.com/gifs/cat-dance-3o7TKSjRrfIPjeiVyM")
     assert url == "https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif"
     assert await resolve_page(None, "https://evil.example/page") is None
+
+
+async def test_role_menus_page_saves_a_look_with_the_menu():
+    a, bot, guild, general, logs, routes = setup()
+    from syke.rolemenus import RoleMenus
+    bot.cogs["RoleMenus"] = RoleMenus(bot)
+    gamer = await guild.create_role("Gamer")
+    status, data = await call(a, routes, "POST", "/rolemenus", {
+        "channel": "201", "title": "Hobbies", "items": [{"role": str(gamer.id), "emoji": "🎮"}],
+        "look": {"colour": "#ff0000", "image": "https://x.y/a.gif", "thumbnail": "icon", "footer": "Pick one"}})
+    assert status == 200, data
+    menu = data["menus"][0]
+    assert menu["look"]["image"] == "https://x.y/a.gif" and menu["look"]["colour"] == "#ff0000"
+    sent = general.sent[-1]["embed"]
+    assert sent.image.url == "https://x.y/a.gif" and sent.colour.value == 0xFF0000 and sent.footer.text == "Pick one"
+    status, data = await call(a, routes, "PATCH", "/rolemenus/{n}", {"look": {"image": "javascript:x"}},
+                              {"n": str(menu["number"])})
+    assert status == 422 and data["field"] == "image"
+    status, data = await call(a, routes, "PATCH", "/rolemenus/{n}", {"text": "new words"}, {"n": str(menu["number"])})
+    assert status == 200 and data["menus"][0]["look"]["image"] == "https://x.y/a.gif"     # untouched look stays

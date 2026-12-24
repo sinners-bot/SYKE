@@ -421,6 +421,16 @@ def clean(panel: Panel, body: dict, base: str) -> dict:
     return out
 
 
+MENU_SHAPE = Panel("menu", "Role menu", "🎭", "", "embed", lambda b, g: {}, lambda b, g, l: None,
+                   lambda b, g: {}, limits={"title": 200, "text": 1500, "footer": 300})
+
+
+def menu_look(body: dict) -> dict:
+    """A role menu's look from the Role menus page (its title and text are saved with the menu itself)."""
+    look = clean(MENU_SHAPE, {**body, "title": "", "text": ""}, "")
+    return {k: v for k, v in look.items() if k not in ("title", "text")}
+
+
 def panel_json(bot, guild, panel: Panel) -> dict:
     where = panel.where(bot, guild)
     channel = guild.get_channel(int(where)) if where else None

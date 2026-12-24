@@ -71,6 +71,7 @@ export type RoleMenu = {
   exclusive: boolean;
   items: MenuItem[];
   posted: boolean;
+  look: Look;
 };
 export type Menus = { menus: RoleMenu[]; maxMenus: number; maxItems: number; warning?: string };
 export type EmbedField = { name: string; value: string; inline: boolean };

@@ -249,7 +249,12 @@ def add_routes(api, app: web.Application) -> None:
         return cog
 
     def menu_json(guild, number, menu):
+        look = dict(menu.get("look") or {})
+        from .api_studio import corner_of, hex_of
         return {"number": int(number), "channel": str(menu.get("channel")), "title": menu.get("title") or "",
+                "look": {"title": "", "text": "", "colour": hex_of(look.get("colour") or menu.get("colour")),
+                         "image": look.get("image") or "", "thumbnail": corner_of(look.get("thumbnail")),
+                         "footer": look.get("footer") or "", "nofooter": bool(look.get("nofooter"))},
                 "text": menu.get("text") or "", "style": menu.get("style") or "buttons",
                 "exclusive": bool(menu.get("exclusive")),
                 "items": [{"role": str(i["role"]), "emoji": i.get("emoji") or "", "label": i.get("label") or ""}
@@ -292,8 +297,12 @@ def add_routes(api, app: web.Application) -> None:
                 raise Problem("Reaction menus need an emoji on every role.", "items")
             seen.add(role.id)
             cleaned.append({"role": role.id, "emoji": emoji, "label": str(item.get("label") or role.name)[:80]})
-        return {"title": title, "text": text, "style": style,
-                "exclusive": bool(body.get("exclusive", (old or {}).get("exclusive", False))), "items": cleaned}
+        out = {"title": title, "text": text, "style": style,
+               "exclusive": bool(body.get("exclusive", (old or {}).get("exclusive", False))), "items": cleaned}
+        if isinstance(body.get("look"), dict):
+            from .api_studio import menu_look
+            out["look"] = menu_look(body["look"])
+        return out
 
     async def menus_create(request, guild, uid, body):
         from .rolemenus import MAX_MENUS, menu_embed, menu_view
