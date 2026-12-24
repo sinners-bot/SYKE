@@ -270,7 +270,7 @@ CATALOG: list[Category] = [
         "A neon Vegas economy: earn, shop, scheme and own a storefront.",
         ["daily", "weekly", "work", "jobs", "job", "hustle", "stocks", "pay", "balance", "deposit", "withdraw", "rich",
          "shop", "buy", "use", "inventory", "pawn", "rob", "crime", "heist", "jail", "bail",
-         "property", "cashup", "thestrip", "stripfeed", "striplive", "stripphotos", "economy", "house"],
+         "property", "cashup", "economy", "house"],
         {
             "balance": "Your Players Club card — cash, chips, bank, net worth and tier (Bronze up to Black). "
                        "@mention someone to see theirs.",
@@ -308,16 +308,6 @@ CATALOG: list[Category] = [
             "property": "11 storefronts per server, one owner each. Buy one and it earns every hour into its register "
                         "(holds a day's takings), plus 10% of every sale inside. `property buy/upgrade/sell`.",
             "cashup": "Empty the registers of every storefront you own — before someone heists them.",
-            "thestrip": "Show off THE STRIP game: real screenshots you can page through (the Strip, the casino, the arcade, "
-                    "jobs and homes, the phone, people), how many are playing right now, and a Play button that opens "
-                    "the game. Also `/strip play`. (`play` itself is the music player now.)",
-            "stripfeed": "Admins: `stripfeed #channel` posts highlights from this server's players (arcade records, big "
-                         "casino wins, weddings, cup champions, promotions, new arrivals) with a Play button. "
-                         "`stripfeed off` stops it. Also `/strip feed`. When someone starts playing in one of your voice "
-                         "channels, a \"come join\" post links it (at most every 3 hours; `striplive off` stops just those).",
-            "striplive": "Admins: `striplive on`/`off` — the \"come join\" posts when someone plays THE STRIP in a "
-                         "voice channel (at most one every 3 hours).",
-            "stripphotos": "Admins: `stripphotos on`/`off` — outfit photos from THE STRIP in the feed channel.",
             "economy": "SYKE's owners only: `economy on`/`off` opens or closes the Strip, plus `give`/`take`/`reset` "
                        "wallets.",
             "house": "SYKE owners: run the economy in any server — `give`/`take`/`set`/`peek`/`reset` wallets, "
@@ -330,24 +320,20 @@ CATALOG: list[Category] = [
                   ("Shops", ["shop", "buy", "use", "inventory", "pawn"]),
                   ("Crime", ["rob", "crime", "heist", "jail", "bail"]),
                   ("Property", ["property", "cashup"]),
-                  ("The game", ["thestrip", "stripfeed", "striplive", "stripphotos"]),
                   ("SYKE owners", ["economy", "house"])],
-        access_of={"economy": OWNER, "house": OWNER, "stripfeed": ADMIN, "striplive": ADMIN, "stripphotos": ADMIN},
+        access_of={"economy": OWNER, "house": OWNER},
     ),
     Category(
         "love", "💞", "Love", EVERYONE,
-        "Marry, divorce and send gifts. Shared with THE STRIP game: married here means married there.",
+        "Marry, divorce and send gifts. SYKE keeps the marriages, one per person in each server.",
         ["marry", "divorce", "partner", "gift"],
         {
-            "marry": "Propose: `marry @someone [ring]`. Nothing happens until they press Yes, then you're married here "
-                     "and in THE STRIP game. Rings: `paper` (free bottle-cap), `promise`, `gold`, `diamond`, paid from "
-                     "your cash only if they say yes. A ring you already own in the game is used instead.",
-            "divorce": "End your marriage, engagement or relationship. One-sided, like on the Strip: only you decide. "
-                       "Asks you to confirm.",
-            "partner": "Who you (or @someone) are with: married since, the ring, dates and time together in the game. "
-                       "Respects the game's privacy setting.",
+            "marry": "Propose: `marry @someone [ring]`. Nothing happens until they press Yes. Rings: `paper` (free "
+                     "bottle-cap), `promise`, `gold`, `diamond`, paid from your cash only if they say yes.",
+            "divorce": "End your marriage. One-sided: only you decide. Asks you to confirm.",
+            "partner": "Who you (or @someone) are married to: since when, the ring, and how many gifts you've swapped.",
             "gift": "`gift @someone roses`: chocolates, roses, a teddy, perfume or a gold watch, paid from your cash, "
-                    "and a free wildflower once a day. It lands in their pocket in the game. `shop chapel` lists them.",
+                    "and a free wildflower once a day. `shop chapel` lists them.",
         },
     ),
     Category(
@@ -788,14 +774,14 @@ BRIEF = {
     "jail": "Who's locked up", "bail": "Post bail",
     "property": "Own a storefront", "cashup": "Empty your registers",
     "economy": "Open, close, manage wallets", "house": "Run the economy anywhere",
-    "marry": "Propose (shared with the game)", "divorce": "End it, one-sided", "partner": "Who someone is with",
+    "marry": "Propose", "divorce": "End it, one-sided", "partner": "Who someone is with",
     "gift": "Send a gift",
     "blackjack": "Vegas rules, pays 3:2", "roulette": "European wheel", "slots": "Neon slots",
     "hilo": "Higher or lower", "flip": "Coinflip, pays 1.95×", "chips": "Cash → chips, free",
     "cashout": "Chips → cash, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
     "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "feature": "Switch features on or off", "rank": "Your chat level",
-    "levels": "Level leaderboard & settings", "giveaway": "Run giveaways", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "striplive": "\"Come join\" posts", "stripphotos": "Outfit photos in the feed", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
+    "levels": "Level leaderboard & settings", "giveaway": "Run giveaways", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles", "color": "Pick a name colour", "confess": "Anonymous confessions", "counting": "Counting channel",
     "wordchain": "Word-chain channel",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",

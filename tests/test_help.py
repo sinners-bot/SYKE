@@ -13,7 +13,6 @@ from syke.dashboard import DashboardCog
 from syke.economy import Economy
 from syke.love import Love
 from syke.stripworld import StripWorld
-from syke.strip_feed import StripFeed
 from syke.strip_slash import StripSlash
 from syke.help import (
     CATALOG,
@@ -89,7 +88,7 @@ def bot(tmp_path):
     b._connection.user = types.SimpleNamespace(id=999, mention="<@999>", name="SYKE")
     names = []
     for cog in (SykeCommands(b), Moderation(b), AutoMod(b), Security(b), TextFun(b), Community(b),
-                Economy(b), StripWorld(b), StripSlash(b), StripFeed(b), Love(b), DashboardCog(b),
+                Economy(b), StripWorld(b), StripSlash(b), Love(b), DashboardCog(b),
                 Tickets(b), Quotes(b), Starboard(b), Notices(b), RoleMenus(b), Music(b),
                 Social(b), StripExtras(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b), EmbedTools(b), AutoResponse(b), MessageLogs(b), LastFM(b), VanityRole(b), Learn(b), Tools(b), PermCheck(b), ServerTools(b), SetupWizardCog(b), BotUpdates(b), Colours(b), Confessions(b), ChainGames(b), Levels(b), Giveaways(b)):
         run(b.add_cog(cog))

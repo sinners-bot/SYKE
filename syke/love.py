@@ -1,21 +1,14 @@
-"""Love on THE STRIP, from Discord chat: `!marry`, `!divorce`, `!partner`, `!gift` and the chapel's shelf in `!shop`.
+"""Love, from Discord chat: `!marry`, `!divorce`, `!partner`, `!gift` and the chapel's shelf in `!shop`.
 
-The game (THE STRIP, the `hometown` server) keeps everyone's relationships, so a marriage made here is the
-same marriage in the game and the other way round. This is the simple version of the game's love system:
+SYKE keeps everyone's marriages itself, one per person in each server:
 
-* **Marry:** `!marry @someone [ring]` posts a proposal. Nothing happens until *they* press Yes. Then you're
-  married, here and on the Strip. No dating ladder, no chapel booking (the game still has those).
-* **Divorce:** one-sided, like every ending on the Strip. Ends whatever you have (marriage, engagement, dating).
-* **Rings and gifts** are paid from this server's own wallet (`$bal`), and land in the game: the ring is on
-  your finger there, the gift in their pocket. The bottle-cap ring and a daily wildflower are free, so love
-  never needs money. A ring you already own in the game is used instead of buying a new one.
+* **Marry:** `!marry @someone [ring]` posts a proposal. Nothing happens until *they* press Yes.
+* **Divorce:** one-sided. `!divorce` ends it after an are-you-sure.
+* **Rings and gifts** are paid from this server's wallet (`$bal`). The bottle-cap ring and a daily wildflower are
+  free, so love never needs money.
 
-Money is taken only at the moment it's needed (when they say yes, when the gift is sent) and handed back
-if the game says no, so a failed call never costs anything. Off until `SYKE_STRIP_GAME_URL` and
-`SYKE_STRIP_API_SECRET` (the same secret the game uses for SYKE) are set.
-
-    game:  POST <SYKE_STRIP_GAME_URL>/bot/api/<op>   Authorization: Bearer <secret>
-    ops:   catalog, status, check, marry, divorce, gift
+Money is taken only at the moment it's needed (when they say yes, when the gift is sent) and handed back if the
+marriage can't happen after all, so a failed try never costs anything.
 """
 
 from __future__ import annotations
@@ -40,8 +33,7 @@ GAME_TIMEOUT = 6            # seconds to wait for the game server
 PROPOSAL_SECONDS = 120      # how long a proposal waits for an answer
 CONFIRM_SECONDS = 30
 
-# The chapel's shelf: a copy of the game's shared/relationships.js (RINGS, GIFTS). The live catalogue
-# replaces it the first time the game answers, so prices always match the game's.
+# The chapel's shelf.
 RINGS: dict[str, dict] = {
     "paper": {"name": "Bottle-cap ring (handmade)", "price": 0},
     "promise": {"name": "Silver promise ring", "price": 250},
@@ -53,7 +45,7 @@ GIFTS: dict[str, dict] = {
     "candy": {"name": "Box of chocolates", "icon": "🍫", "price": 25},
     "roses": {"name": "Dozen roses", "icon": "🌹", "price": 60},
     "teddy": {"name": "Teddy bear", "icon": "🧸", "price": 45},
-    "perfume": {"name": "Strip No. 5 perfume", "icon": "💐", "price": 150},
+    "perfume": {"name": "No. 5 perfume", "icon": "💐", "price": 150},
     "watch": {"name": "Gold watch", "icon": "⌚", "price": 900},
 }
 RING_WORDS = {"paper": ["bottle", "bottlecap", "cap", "free", "handmade"], "promise": ["silver"],
@@ -61,7 +53,7 @@ RING_WORDS = {"paper": ["bottle", "bottlecap", "cap", "free", "handmade"], "prom
 CHAPEL_WORDS = {"chapel", "love", "rings", "ring", "gifts", "gift", "wedding", "little chapel"}
 ENDED = {"divorce": ("💔 Divorced", "are divorced"), "calloff": ("💔 Engagement off", "called off the engagement"),
          "breakup": ("💔 Broken up", "broke up")}
-OFFLINE = {"ok": False, "error": "game_down", "message": "THE STRIP isn't answering right now. Try again in a bit."}
+DAY = 86400
 
 
 def _norm(text: str) -> str:
@@ -99,38 +91,64 @@ def names_of(*members) -> dict[str, str]:
     return {str(m.id): getattr(m, "display_name", None) or str(m.id) for m in members if m is not None}
 
 
-class GameClient:
-    """Talks to the game's /bot/api. Never raises: a down game is just an `ok: false` answer."""
+class LoveBook:
+    """SYKE's own record of who's married to whom, answering in one shape: {"ok": True, ...} or
+    {"ok": False, "message": ...}. Every answer is about one server (guild_id)."""
 
-    def __init__(self, url: str, secret: str) -> None:
-        self.url, self.secret = url.rstrip("/"), secret
-        self._session = None
+    def __init__(self, storage, clock=None) -> None:
+        import time
+        self.db, self.now = storage, clock or time.time
 
-    async def call(self, op: str, **body) -> dict:
-        import aiohttp
+    async def call(self, op: str, guild_id: int = 0, **body) -> dict:
+        a = int(body["user_id"]) if body.get("user_id") else 0
+        t = int(body["to"]) if body.get("to") else 0
+        if op == "catalog":
+            return {"ok": True, "rings": RINGS, "gifts": GIFTS}
+        if op == "check":
+            return self.check(guild_id, a, t)
+        if op == "marry":
+            chk = self.check(guild_id, a, t)
+            if not chk["ok"]:
+                return chk
+            if not self.db.marry(guild_id, a, t, body.get("ring") or "paper", self.now()):
+                return {"ok": False, "error": "taken", "message": "One of you just got married to someone else."}
+            return {"ok": True, "status": "married", "partner": {"id": str(t)}}
+        if op == "status":
+            found = self.db.spouse(guild_id, a)
+            if found is None:
+                return {"ok": True, "hidden": False, "personal": "Single", "partner": None, "status": None}
+            ring = RINGS.get(found["ring"], {}).get("name")
+            return {"ok": True, "hidden": False, "personal": "Married", "label": "Married", "status": "married",
+                    "partner": {"id": str(found["partner"])}, "married_at": found["since"], "ring_name": ring,
+                    "gifts": self.db.gifts_between(guild_id, a, found["partner"])}
+        if op == "divorce":
+            ex = self.db.divorce(guild_id, a)
+            if ex is None:
+                return {"ok": False, "error": "single", "message": "You're not married."}
+            return {"ok": True, "kind": "divorce", "with": {"id": str(ex)}}
+        if op == "gift":
+            key = body.get("gift")
+            if GIFTS.get(key, {}).get("daily") and self.db.gifts_given(guild_id, a, key, self.now() - DAY):
+                return {"ok": False, "error": "daily", "message": "One free wildflower a day. Pick a gift from the "
+                        "chapel, or try again tomorrow."}
+            self.db.add_gift(guild_id, a, t, key, self.now())
+            return {"ok": True, "gift": key}
+        return {"ok": False, "error": "unknown", "message": "Something went wrong."}
 
-        try:
-            if self._session is None or self._session.closed:
-                self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=GAME_TIMEOUT))
-            async with self._session.post(f"{self.url}/bot/api/{op}", json=body,
-                                          headers={"Authorization": f"Bearer {self.secret}"}) as r:
-                if r.status == 401:
-                    log.error("THE STRIP rejected SYKE's secret: SYKE_STRIP_API_SECRET must match the game's SYKE_API_SECRET")
-                    return {"ok": False, "error": "game_auth", "message": "SYKE and THE STRIP disagree on the API secret."}
-                data = await r.json(content_type=None)
-                return data if isinstance(data, dict) else dict(OFFLINE)
-        except Exception as err:   # down, slow, or not JSON
-            log.warning("THE STRIP %s failed: %r", op, err)
-            return dict(OFFLINE)
-
-    async def close(self) -> None:
-        if self._session is not None:
-            with contextlib.suppress(Exception):
-                await self._session.close()
+    def check(self, gid: int, a: int, t: int) -> dict:
+        mine, theirs = self.db.spouse(gid, a), self.db.spouse(gid, t)
+        if mine and mine["partner"] == t:
+            return {"ok": False, "error": "already", "message": "You're already married to each other."}
+        if mine:
+            return {"ok": False, "error": "taken", "message": f"You're married to <@{mine['partner']}>. "
+                    "`divorce` first if it's over."}
+        if theirs:
+            return {"ok": False, "error": "taken_them", "message": "They're already married to someone else."}
+        return {"ok": True, "rings": {}}
 
 
 class Chapel:
-    """The money side of love, kept away from Discord so it can be tested: charge, ask the game, refund on a no."""
+    """The money side of love, kept away from Discord so it can be tested: charge, record, refund on a no."""
 
     def __init__(self, storage, game) -> None:
         self.db, self.game = storage, game
@@ -146,13 +164,13 @@ class Chapel:
 
     async def quote(self, gid: int, a, b) -> dict:
         """Can these two marry, and what would the ring cost? Asked before the proposal is shown."""
-        return await self.game.call("check", user_id=str(a.id), to=str(b.id), names=names_of(a, b))
+        return await self.game.call("check", guild_id=gid, user_id=str(a.id), to=str(b.id), names=names_of(a, b))
 
     def ring_price(self, ring: str, owned: dict) -> int:
         return 0 if (owned or {}).get(ring) else int(self.rings.get(ring, {}).get("price", 0))
 
     async def wed(self, gid: int, a, b, ring: str) -> dict:
-        """They said yes. Re-check, take the ring money (if any), marry them in the game, refund if it says no."""
+        """They said yes. Re-check, take the ring money (if any), marry them, refund if that fails."""
         chk = await self.quote(gid, a, b)
         if not chk.get("ok"):
             return chk
@@ -160,7 +178,8 @@ class Chapel:
         price = self.ring_price(ring, chk.get("rings") or {})
         if price and not self.db.econ_spend(gid, a.id, price):
             return {"ok": False, "error": "broke", "message": f"{a.display_name} can't cover the ring any more ({price:,})."}
-        out = await self.game.call("marry", user_id=str(a.id), to=str(b.id), ring=ring, use_owned=owned, names=names_of(a, b))
+        out = await self.game.call("marry", guild_id=gid, user_id=str(a.id), to=str(b.id), ring=ring, use_owned=owned,
+                                   names=names_of(a, b))
         if not out.get("ok") and price:
             self.db.econ_adjust(gid, a.id, cash=price)
         return {**out, "paid": price if out.get("ok") else 0, "owned": owned}
@@ -169,7 +188,7 @@ class Chapel:
         price = int(self.gifts.get(key, {}).get("price", 0))
         if price and not self.db.econ_spend(gid, a.id, price):
             return {"ok": False, "error": "broke", "message": f"That costs {price:,} and you don't have it on you.", "price": price}
-        out = await self.game.call("gift", user_id=str(a.id), to=str(b.id), gift=key, names=names_of(a, b))
+        out = await self.game.call("gift", guild_id=gid, user_id=str(a.id), to=str(b.id), gift=key, names=names_of(a, b))
         if not out.get("ok") and price:
             self.db.econ_adjust(gid, a.id, cash=price)
         return {**out, "paid": price if out.get("ok") else 0}
@@ -272,20 +291,14 @@ class ConfirmView(CardView):
 
 # ── the cog ─────────────────────────────────────────────────────────────────
 class Love(commands.Cog, name="Love"):
-    """Marriage, divorce and gifts, shared with THE STRIP game."""
+    """Marriage, divorce and gifts."""
 
-    love = app_commands.Group(name="love", description="THE STRIP love: marry, divorce, gifts", guild_only=True)
+    love = app_commands.Group(name="love", description="Marry, divorce and send gifts", guild_only=True)
 
     def __init__(self, bot, game=None) -> None:
         self.bot = bot
-        s = bot.settings
-        url = getattr(s, "strip_game_url", "")
-        self.game = game or (GameClient(url, s.strip_api_secret) if url and s.strip_api_secret else None)
-        self.chapel = Chapel(bot.storage, self.game) if self.game else None
-
-    async def cog_unload(self) -> None:
-        if isinstance(self.game, GameClient):
-            await self.game.close()
+        self.game = game or LoveBook(bot.storage)
+        self.chapel = Chapel(bot.storage, self.game)
 
     @property
     def eco(self):
@@ -302,11 +315,7 @@ class Love(commands.Cog, name="Love"):
 
     async def ready(self, ctx) -> bool:
         if ctx.guild is None:
-            await self.no(ctx, "Servers only", "Love on the Strip happens inside a server.")
-            return False
-        if self.chapel is None:
-            await self.no(ctx, "💒 The chapel is closed", "SYKE isn't linked to THE STRIP game here yet. The bot owner "
-                          "sets `SYKE_STRIP_GAME_URL` (and the shared `SYKE_STRIP_API_SECRET`).")
+            await self.no(ctx, "Servers only", "Love happens inside a server.")
             return False
         await self.chapel.catalog()
         return True
@@ -327,8 +336,8 @@ class Love(commands.Cog, name="Love"):
         gifts = "\n".join(f"{g.get('icon', '🎁')} **{g['name']}** · "
                           f"{'free, once a day' if g.get('daily') else self.cash(g['price'])} · `{k}`"
                           for k, g in self.chapel.gifts.items())
-        e = embed("💒 The Little Chapel", "Rings and gifts, paid from your cash here. They show up in THE STRIP game "
-                  "too: the ring on your finger, the gift in their pocket.", LOVE)
+        e = embed("💒 The Little Chapel", "Rings and gifts, paid from your cash here. The bottle-cap ring and one "
+                  "wildflower a day are free.", LOVE)
         e.add_field(name="Rings", value=rings, inline=False)
         e.add_field(name="Gifts", value=gifts, inline=False)
         e.set_footer(text=f"{p}marry @someone <ring>  •  {p}gift @someone <gift>  •  {p}partner  •  {p}divorce")
@@ -346,12 +355,11 @@ class Love(commands.Cog, name="Love"):
         how = ("their own " if out.get("owned") else "") + self.chapel.rings.get(ring, {}).get("name", "a ring")
         paid = f" ({self.cash(out['paid'])})" if out.get("paid") else ""
         return embed("💒 Just married!", f"{ctx.author.mention} and {member.mention} are married, with {how}{paid}.\n\n"
-                     f"It's official on THE STRIP too: rings on, and the chapel's photo moment waits for you in the game. "
                      f"`{self.p(ctx)}partner` shows your marriage.", LOVE)
 
     # ── commands ──
     @commands.hybrid_command(name="marry", with_app_command=False, aliases=["propose"],
-                             description="Propose to someone (married here and in THE STRIP)")
+                             description="Propose to someone")
     async def marry(self, ctx: commands.Context, member: discord.Member, *, ring: str | None = None) -> None:
         if not await self.ready(ctx):
             return
@@ -383,17 +391,18 @@ class Love(commands.Cog, name="Love"):
         cost = "It's yours already." if (chk.get("rings") or {}).get(key) else (
             f"You pay {self.cash(price)} only if they say yes." if price else "It's free.")
         e = embed("💍 A proposal!", f"{ctx.author.mention} is down on one knee: **{member.display_name}, will you marry me?**\n\n"
-                  f"{self.ring_label(key)}. {cost}\nSaying yes makes it official here and on THE STRIP.", LOVE)
+                  f"{self.ring_label(key)}. {cost}", LOVE)
         e.set_footer(text=f"{member.display_name} has {PROPOSAL_SECONDS // 60} minutes to answer")
         view = ProposalView(self, ctx, member, key, price, card=e)
         view.message = await ctx.reply(view=view)
 
     @commands.hybrid_command(name="divorce", with_app_command=False, aliases=["breakup"],
-                             description="End your marriage or relationship (here and in THE STRIP)")
+                             description="End your marriage")
     async def divorce(self, ctx: commands.Context) -> None:
         if not await self.ready(ctx):
             return
-        st = await self.chapel.game.call("status", user_id=str(ctx.author.id), viewer=str(ctx.author.id))
+        st = await self.chapel.game.call("status", guild_id=ctx.guild.id, user_id=str(ctx.author.id),
+                                         viewer=str(ctx.author.id))
         if not st.get("ok"):
             await self.failed(ctx, st)
             return
@@ -403,25 +412,25 @@ class Love(commands.Cog, name="Love"):
         partner = st["partner"]
 
         async def go() -> discord.Embed:
-            out = await self.chapel.game.call("divorce", user_id=str(ctx.author.id))
+            out = await self.chapel.game.call("divorce", guild_id=ctx.guild.id, user_id=str(ctx.author.id))
             if not out.get("ok"):
                 return embed("Can't do that", out.get("message") or "Something went wrong.", WARN)
             title, verb = ENDED.get(out.get("kind"), ("💔 Over", "split up"))
-            return embed(title, f"{ctx.author.mention} and <@{out['with']['id']}> {verb}. It's the same on THE STRIP.", WARN)
+            return embed(title, f"{ctx.author.mention} and <@{out['with']['id']}> {verb}.", WARN)
 
         what = {"married": "divorce", "separated": "divorce", "engaged": "call off the engagement with"}.get(st.get("status"), "break up with")
         view = ConfirmView(ctx.author.id, go, card=embed("💔 Sure?", f"You're about to {what} <@{partner['id']}>. "
-                                                        "Only you need to decide, and it's the same in THE STRIP game.",
-                                                        WARN))
+                                                        "Only you need to decide.", WARN))
         view.message = await ctx.reply(view=view, ephemeral=True)
 
     @commands.hybrid_command(name="partner", with_app_command=False, aliases=["spouse", "relationship", "married"],
-                             description="Who someone is with (from THE STRIP)")
+                             description="Who someone is married to")
     async def partner(self, ctx: commands.Context, member: discord.Member | None = None) -> None:
         if not await self.ready(ctx):
             return
         who = member or ctx.author
-        st = await self.chapel.game.call("status", user_id=str(who.id), viewer=str(ctx.author.id), names=names_of(who))
+        st = await self.chapel.game.call("status", guild_id=ctx.guild.id, user_id=str(who.id), viewer=str(ctx.author.id),
+                                         names=names_of(who))
         if not st.get("ok"):
             await self.failed(ctx, st)
             return
@@ -448,18 +457,14 @@ class Love(commands.Cog, name="Love"):
         extra = []
         if st.get("dates"):
             extra.append(f"{st['dates']} date{'s' if st['dates'] != 1 else ''}")
-        if st.get("time_together", 0) >= 60:
-            extra.append(f"{st['time_together'] // 3600}h {st['time_together'] % 3600 // 60}m together on the Strip")
         if st.get("gifts"):
             extra.append(f"{st['gifts']} gift{'s' if st['gifts'] != 1 else ''}")
         if extra:
             lines.append(" · ".join(extra))
-        if pt.get("online"):
-            lines.append(f"🟢 {pt.get('name', 'Their partner')} is on THE STRIP right now")
         await ctx.reply(embed=embed(f"💞 {who.display_name}", "\n".join(lines), LOVE))
 
     @commands.hybrid_command(name="gift", with_app_command=False, aliases=["present"],
-                             description="Send someone a gift (it lands in THE STRIP game)")
+                             description="Send someone a gift")
     async def gift(self, ctx: commands.Context, member: discord.Member | None = None, *, gift: str | None = None) -> None:
         if not await self.ready(ctx):
             return
@@ -481,28 +486,28 @@ class Love(commands.Cog, name="Love"):
             return
         paid = f" for {self.cash(out['paid'])}" if out.get("paid") else ""
         await ctx.reply(embed=embed(f"{g.get('icon', '🎁')} Gift sent", f"{ctx.author.mention} gave {member.mention} "
-                                    f"**{g['name']}**{paid}. It's waiting in their pocket on THE STRIP.", LOVE))
+                                    f"**{g['name']}**{paid}.", LOVE))
 
     # ── /love ──
     async def run(self, interaction: discord.Interaction, command: str, *args, **kwargs) -> None:
         ctx = await commands.Context.from_interaction(interaction)
         await getattr(self, command).callback(self, ctx, *args, **kwargs)
 
-    @love.command(name="marry", description="Propose to someone (married here and in THE STRIP)")
+    @love.command(name="marry", description="Propose to someone")
     @app_commands.describe(member="Who to propose to", ring="paper (free), promise, gold or diamond")
     async def s_marry(self, interaction: discord.Interaction, member: discord.Member, ring: str | None = None) -> None:
         await self.run(interaction, "marry", member, ring=ring)
 
-    @love.command(name="divorce", description="End your marriage or relationship")
+    @love.command(name="divorce", description="End your marriage")
     async def s_divorce(self, interaction: discord.Interaction) -> None:
         await self.run(interaction, "divorce")
 
-    @love.command(name="partner", description="Who someone is with")
+    @love.command(name="partner", description="Who someone is married to")
     @app_commands.describe(member="Whose love life (defaults to you)")
     async def s_partner(self, interaction: discord.Interaction, member: discord.Member | None = None) -> None:
         await self.run(interaction, "partner", member)
 
-    @love.command(name="gift", description="Send someone a gift (it lands in THE STRIP game)")
+    @love.command(name="gift", description="Send someone a gift")
     @app_commands.describe(member="Who it's for", gift="flower (free daily), candy, roses, teddy, perfume or watch")
     async def s_gift(self, interaction: discord.Interaction, member: discord.Member, gift: str) -> None:
         await self.run(interaction, "gift", member, gift=gift)

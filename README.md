@@ -73,12 +73,11 @@ switch a server to mentions only with `!prefix mention`.
 | `!welcome` | Manage Server | **Welcome message** posted when someone gets verified (by `!verify`, the Verify button, or an admin). Your own embed design with a gentle AI roast of their name and avatar (a built-in roaster without an AI key). `!welcome channel #channel`, `!welcome title <text>`, `!welcome message <text>`, `!welcome colour #ff8800`, `!welcome image <url>`, `!welcome footer <text>`, `!welcome roles #channel`, `!welcome colors #channel` (adds "Grab your roles in #roles and pick a name colour in #colors." after the default text), `!welcome ping on\|off`, `!welcome thumbnail on\|off`, `!welcome test`, `!welcome off`. Placeholders: `{roast}` `{mention}` `{name}` `{username}` `{server}` `{count}` `{roles}` `{colors}` `{next_steps}`; `\n` makes a new line in slash commands |
 | `!dashboard` | Manage Server | **Every setting in one message**: pick a section (General, Channels, Verification, Welcome, Weekly awards, Moderation) and change things with menus, buttons and forms. Only the person who opened it can use it. Aliases: `!panel`, `!admin`, `!setup` |
 
-### Love (shared with THE STRIP)
+### Love
 
-The simple version of THE STRIP game's love system. Relationships live in the game, so marrying here means
-you're married in the game too, and the other way round. Rings and gifts are paid from this server's cash and
-land in the game. Needs `SYKE_STRIP_GAME_URL` (see **Configuration**). Also `/love marry`, `/love divorce`,
-`/love partner`, `/love gift`, `/love chapel`.
+Marriages are kept by SYKE, one per person in each server. Rings and gifts are paid from this server's cash; the
+bottle-cap ring and one wildflower a day are free. Also `/love marry`, `/love divorce`, `/love partner`,
+`/love gift`, `/love chapel`.
 
 | Command | Who | What it does |
 | --- | --- | --- |
@@ -402,8 +401,6 @@ All settings live in `.env` (see `.env.example`):
 | `SYKE_WEB` | empty | `1` turns on the owner web dashboard (needs the three values below). See **Owner web dashboard** |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | empty | OAuth app credentials for the dashboard login |
 | `SYKE_WEB_SECRET` | empty | A long random secret that signs dashboard login cookies |
-| `SYKE_STRIP_API_SECRET` | empty | Shared secret with THE STRIP game (the game's `SYKE_API_SECRET`) |
-| `SYKE_STRIP_GAME_URL` | empty | THE STRIP game server's address, e.g. `https://hometown-production.up.railway.app`. Turns on `!marry`, `!divorce`, `!partner`, `!gift` and the chapel in `!shop` |
 | `SYKE_WEB_BASE_URL` | empty | The dashboard's public URL, e.g. `https://syke.up.railway.app` |
 | `SYKE_MUSIC_COOKIES` | empty | Netscape cookies.txt contents for YouTube, for when YouTube asks the server to sign in. Use a throwaway account |
 | `SYKE_LAVALINK_URL` | empty | A Lavalink 4.2+ server to play music through (e.g. `http://lavalink.railway.internal:2333`). Without it SYKE plays with yt-dlp and FFmpeg itself |

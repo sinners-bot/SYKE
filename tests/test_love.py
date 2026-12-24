@@ -1,4 +1,4 @@
-"""!marry / !divorce / !partner / !gift: money taken only on a yes, refunded when the game says no."""
+"""!marry / !divorce / !partner / !gift: SYKE keeps the marriages; money is taken only on a yes."""
 
 import types
 from dataclasses import replace
@@ -12,67 +12,24 @@ from test_economy import FakeAuthor, FakeCtx
 GID = 42
 
 
-class FakeGame:
-    """Stands in for THE STRIP's /bot/api with the same answers (see hometown server/bot_api.js)."""
-
-    def __init__(self):
-        self.calls, self.down = [], False
-        self.married: dict[str, str] = {}
-        self.rings: dict[str, dict] = {}
-        self.pockets: dict[str, list] = {}
-        self.refuse_marry = False
-
-    async def call(self, op, **b):
-        self.calls.append((op, b))
-        if self.down:
-            return dict(love.OFFLINE)
-        a, t = b.get("user_id"), b.get("to")
-        if op == "catalog":
-            return {"ok": True, "rings": love.RINGS, "gifts": love.GIFTS}
-        if op == "check":
-            if a in self.married and self.married[a] != t:
-                return {"ok": False, "error": "taken", "message": "You're married to someone else."}
-            if self.married.get(a) == t:
-                return {"ok": False, "error": "already", "message": "You're already married to each other."}
-            return {"ok": True, "rings": self.rings.get(a, {})}
-        if op == "marry":
-            if self.refuse_marry:
-                return {"ok": False, "error": "taken_them", "message": "They're already with someone."}
-            if b.get("use_owned"):
-                self.rings[a].pop(b["ring"])
-            self.married[a], self.married[t] = t, a
-            return {"ok": True, "status": "married", "partner": {"id": t}}
-        if op == "status":
-            p = self.married.get(a)
-            return {"ok": True, "hidden": False, "personal": "Married" if p else "Single",
-                    "partner": {"id": p, "name": "x", "online": False} if p else None, "status": "married" if p else None,
-                    "label": "Married", "married_at": 1_700_000_000 if p else None}
-        if op == "divorce":
-            p = self.married.pop(a, None)
-            if not p:
-                return {"ok": False, "error": "single", "message": "You're not with anyone."}
-            self.married.pop(p, None)
-            return {"ok": True, "kind": "divorce", "with": {"id": p}}
-        if op == "gift":
-            self.pockets.setdefault(t, []).append(b["gift"])
-            return {"ok": True, "gift": b["gift"]}
-        raise AssertionError(op)
-
-
 class Member(FakeAuthor):
     bot = False
 
 
-async def setup(tmp_path, game=None):
+async def setup(tmp_path):
     settings = replace(load_settings(), db_path=str(tmp_path / "l.db"), ai_provider="none", web_enabled=False)
     bot = Syke(settings)
     bot._connection.user = types.SimpleNamespace(id=999, mention="<@999>", name="SYKE")
     eco = econ.Economy(bot)
     await bot.add_cog(eco)
-    game = game or FakeGame()
-    cog = love.Love(bot, game=game)
+    cog = love.Love(bot)
     await bot.add_cog(cog)
-    return cog, game, bot.storage
+    return cog, cog.game, bot.storage
+
+
+def married(db, uid):
+    found = db.spouse(GID, uid)
+    return found and found["partner"]
 
 
 def cash(db, uid):
@@ -124,7 +81,8 @@ async def test_free_ring_proposal_and_yes(tmp_path):
     press = Press(2)
     await view_of(ctx).yes.callback(press)
     assert "married" in press.edited[-1]["view"].card.title.lower()
-    assert game.married == {"1": "2", "2": "1"}
+    assert married(db, 1) == 2 and married(db, 2) == 1
+    assert db.spouse(GID + 1, 1) is None                              # marriages belong to one server
 
 
 async def test_paid_ring_charged_only_on_yes(tmp_path):
@@ -137,34 +95,24 @@ async def test_paid_ring_charged_only_on_yes(tmp_path):
     assert cash(db, 1) == before                      # asking is free
     other = Press(3)
     await view_of(ctx).yes.callback(other)            # a stranger can't accept
-    assert other.private and not game.married
+    assert other.private and not married(db, 1)
     await view_of(ctx).yes.callback(Press(2))
-    assert cash(db, 1) == before - 2500 and game.married["1"] == "2"
+    assert cash(db, 1) == before - 2500 and married(db, 1) == 2
+    assert db.spouse(GID, 1)["ring"] == "gold"
 
 
-async def test_refund_when_the_game_says_no(tmp_path):
+async def test_nobody_pays_when_they_married_someone_else_meanwhile(tmp_path):
     cog, game, db = await setup(tmp_path)
     db.econ_touch(GID, 1, 500)
     db.econ_adjust(GID, 1, cash=3000)
     before = cash(db, 1)
     ctx = FakeCtx(uid=1, gid=GID)
     await cog.marry.callback(cog, ctx, Member(2, "Bo"), ring="gold")
-    game.refuse_marry = True
+    assert db.marry(GID, 2, 7, "paper")              # Bo married someone else before answering
     press = Press(2)
     await view_of(ctx).yes.callback(press)
     assert cash(db, 1) == before and "off" in press.edited[-1]["view"].card.title.lower()
-
-
-async def test_owned_ring_is_used_not_bought(tmp_path):
-    cog, game, db = await setup(tmp_path)
-    game.rings["1"] = {"diamond": 1}
-    db.econ_touch(GID, 1, 500)
-    before = cash(db, 1)
-    ctx = FakeCtx(uid=1, gid=GID)
-    await cog.marry.callback(cog, ctx, Member(2, "Bo"), ring="diamond")   # 15,000 they don't have: fine, they own one
-    await view_of(ctx).yes.callback(Press(2))
-    assert game.married["1"] == "2" and cash(db, 1) == before and game.rings["1"] == {}
-    assert game.calls[-1][1]["use_owned"] is True
+    assert married(db, 1) is None
 
 
 async def test_cant_afford_ring_never_posts_a_proposal(tmp_path):
@@ -180,21 +128,21 @@ async def test_no_button_and_already_taken(tmp_path):
     await cog.marry.callback(cog, ctx, Member(2, "Bo"))
     press = Press(2)
     await view_of(ctx).no.callback(press)
-    assert not game.married and "not this time" in press.edited[-1]["view"].card.title.lower()
-    game.married = {"1": "5", "5": "1"}
+    assert not married(db, 1) and "not this time" in press.edited[-1]["view"].card.title.lower()
+    db.marry(GID, 1, 5, "paper")
     ctx = FakeCtx(uid=1, gid=GID)
     await cog.marry.callback(cog, ctx, Member(2, "Bo"))
-    assert "can't" in ctx.replies[-1].title.lower()
+    assert "can't" in ctx.replies[-1].title.lower() and "<@5>" in ctx.replies[-1].description
 
 
 async def test_divorce_is_one_sided_and_confirmed(tmp_path):
     cog, game, db = await setup(tmp_path)
-    game.married = {"1": "2", "2": "1"}
+    db.marry(GID, 1, 2, "paper")
     ctx = FakeCtx(uid=1, gid=GID)
     await cog.divorce.callback(cog, ctx)
     view = view_of(ctx)
     await view.confirm.callback(Press(1))
-    assert game.married == {}
+    assert married(db, 1) is None and married(db, 2) is None
     ctx = FakeCtx(uid=1, gid=GID)
     await cog.divorce.callback(cog, ctx)
     assert "nothing to end" in ctx.replies[-1].title.lower()
@@ -202,43 +150,28 @@ async def test_divorce_is_one_sided_and_confirmed(tmp_path):
 
 async def test_partner_card(tmp_path):
     cog, game, db = await setup(tmp_path)
-    game.married = {"1": "2", "2": "1"}
+    db.marry(GID, 1, 2, "gold")
+    db.add_gift(GID, 2, 1, "roses")
     ctx = FakeCtx(uid=1, gid=GID)
     await cog.partner.callback(cog, ctx)
-    assert "<@2>" in ctx.replies[-1].description and "Married" in ctx.replies[-1].description
+    said = ctx.replies[-1].description
+    assert "<@2>" in said and "Married" in said and "Gold band" in said and "1 gift" in said
     ctx = FakeCtx(uid=3, gid=GID)
     await cog.partner.callback(cog, ctx)
     assert "Single" in ctx.replies[-1].description
 
 
-async def test_gifts_charge_and_land_in_the_game(tmp_path):
+async def test_gifts_charge_and_one_free_flower_a_day(tmp_path):
     cog, game, db = await setup(tmp_path)
     db.econ_touch(GID, 1, 500)
     before = cash(db, 1)
     ctx = FakeCtx(uid=1, gid=GID)
     await cog.gift.callback(cog, ctx, Member(2, "Bo"), gift="roses")
-    assert cash(db, 1) == before - 60 and game.pockets["2"] == ["roses"]
+    assert cash(db, 1) == before - 60 and "Gift sent" in ctx.replies[-1].title
     await cog.gift.callback(cog, ctx, Member(2, "Bo"), gift="flower")
-    assert cash(db, 1) == before - 60 and game.pockets["2"] == ["roses", "flower"]
+    assert cash(db, 1) == before - 60 and "Gift sent" in ctx.replies[-1].title
+    await cog.gift.callback(cog, ctx, Member(3, "Cy"), gift="flower")
+    assert "wildflower a day" in ctx.replies[-1].description
+    assert db.gifts_between(GID, 1, 2) == 2
     await cog.gift.callback(cog, ctx, None, gift=None)            # no args: the chapel's shelf
     assert "chapel" in ctx.replies[-1].title.lower()
-
-
-async def test_game_down_costs_nothing(tmp_path):
-    cog, game, db = await setup(tmp_path)
-    db.econ_touch(GID, 1, 500)
-    before = cash(db, 1)
-    game.down = True
-    ctx = FakeCtx(uid=1, gid=GID)
-    await cog.gift.callback(cog, ctx, Member(2, "Bo"), gift="roses")
-    assert cash(db, 1) == before and "answering" in ctx.replies[-1].description
-
-
-async def test_off_without_a_game_url(tmp_path):
-    settings = replace(load_settings(), db_path=str(tmp_path / "o.db"), ai_provider="none", web_enabled=False,
-                       strip_game_url="")
-    bot = Syke(settings)
-    cog = love.Love(bot)
-    ctx = FakeCtx(uid=1, gid=GID)
-    await cog.partner.callback(cog, ctx)
-    assert "closed" in ctx.replies[-1].title.lower()

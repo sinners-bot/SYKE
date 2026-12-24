@@ -453,6 +453,23 @@ CREATE TABLE IF NOT EXISTS daily_stats (
     value    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (guild_id, day, metric, key)
 );
+CREATE TABLE IF NOT EXISTS marriages (               -- !marry: one marriage per person in each server
+    guild_id INTEGER NOT NULL,
+    a        INTEGER NOT NULL,                      -- the smaller user id
+    b        INTEGER NOT NULL,
+    ring     TEXT NOT NULL DEFAULT 'paper',
+    since    REAL NOT NULL,
+    PRIMARY KEY (guild_id, a)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS marriages_b ON marriages (guild_id, b);
+CREATE TABLE IF NOT EXISTS love_gifts (
+    guild_id INTEGER NOT NULL,
+    giver    INTEGER NOT NULL,
+    receiver INTEGER NOT NULL,
+    gift     TEXT NOT NULL,
+    at       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS love_gifts_receiver ON love_gifts (guild_id, receiver);
 CREATE TABLE IF NOT EXISTS media (                  -- pictures uploaded in the dashboard's embed studio
     id       TEXT PRIMARY KEY,
     guild_id INTEGER NOT NULL,
@@ -2138,6 +2155,52 @@ class Storage:
         rows = self._read(f"SELECT {', '.join(cols)} FROM ticket_history WHERE guild_id = ? AND closed_at >= ? "
                           "ORDER BY closed_at DESC", (guild_id, since))
         return [dict(zip(cols, r)) for r in rows]
+
+    # Marriages and gifts (!marry, !gift)
+
+    def spouse(self, guild_id: int, user_id: int) -> dict | None:
+        """{"partner", "ring", "since"} for someone married in this server, else None."""
+        rows = self._read("SELECT a, b, ring, since FROM marriages WHERE guild_id = ? AND (a = ? OR b = ?)",
+                          (guild_id, user_id, user_id))
+        if not rows:
+            return None
+        a, b, ring, since = rows[0]
+        return {"partner": b if a == user_id else a, "ring": ring, "since": since}
+
+    def marry(self, guild_id: int, one: int, two: int, ring: str, now: float = 0.0) -> bool:
+        """Marry two people. False if either is already married (nothing changes then)."""
+        a, b = sorted((int(one), int(two)))
+        with self._lock:
+            taken = self._conn.execute("SELECT 1 FROM marriages WHERE guild_id = ? AND (a IN (?, ?) OR b IN (?, ?))",
+                                       (guild_id, a, b, a, b)).fetchone()
+            if taken:
+                return False
+            self._conn.execute("INSERT INTO marriages (guild_id, a, b, ring, since) VALUES (?, ?, ?, ?, ?)",
+                               (guild_id, a, b, ring, now or time.time()))
+            self._conn.commit()
+        return True
+
+    def divorce(self, guild_id: int, user_id: int) -> int | None:
+        """End someone's marriage. Returns the ex's id, or None if they weren't married."""
+        found = self.spouse(guild_id, user_id)
+        if found is None:
+            return None
+        self._write("DELETE FROM marriages WHERE guild_id = ? AND (a = ? OR b = ?)", (guild_id, user_id, user_id))
+        return found["partner"]
+
+    def add_gift(self, guild_id: int, giver: int, receiver: int, gift: str, now: float = 0.0) -> None:
+        self._write("INSERT INTO love_gifts (guild_id, giver, receiver, gift, at) VALUES (?, ?, ?, ?, ?)",
+                    (guild_id, giver, receiver, gift, now or time.time()))
+
+    def gifts_given(self, guild_id: int, giver: int, gift: str, since: float) -> int:
+        rows = self._read("SELECT COUNT(*) FROM love_gifts WHERE guild_id = ? AND giver = ? AND gift = ? AND at >= ?",
+                          (guild_id, giver, gift, since))
+        return int(rows[0][0])
+
+    def gifts_between(self, guild_id: int, one: int, two: int) -> int:
+        rows = self._read("SELECT COUNT(*) FROM love_gifts WHERE guild_id = ? AND ((giver = ? AND receiver = ?) OR "
+                          "(giver = ? AND receiver = ?))", (guild_id, one, two, two, one))
+        return int(rows[0][0])
 
     # Pictures uploaded in the embed studio
 
