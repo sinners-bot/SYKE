@@ -119,7 +119,12 @@ def _logo(cv: Canvas, cx: float, cy: float, r: float, ring=MARK_RING) -> None:
 # ── the employee badge ─────────────────────────────────────────────────────
 
 def badge_card(*, name: str, title: str, department: str, cash: int, chips: int, bank: int, rank: int | None,
-               employee_no: int, avatar: bytes | None = None, streak: int = 0, eotm: int = 0) -> bytes:
+               employee_no: int, avatar: bytes | None = None, streak: int = 0, eotm: int = 0,
+               compact: bool = False) -> bytes:
+    if compact:
+        from . import compact_art
+        return compact_art.badge_card(name=name, title=title, department=department, cash=cash, chips=chips, bank=bank,
+                                      rank=rank, employee_no=employee_no, avatar=avatar, streak=streak, eotm=eotm)
     W, H = 1000, 620
     cv = Canvas(W, H)
     night_sky(cv, seed=11)
@@ -217,7 +222,12 @@ def badge_card(*, name: str, title: str, department: str, cash: int, chips: int,
 # ── the payslip ────────────────────────────────────────────────────────────
 
 def payslip(*, name: str, title: str, employee_no: int, base: int, streak: int, streak_pay: int, title_mult: float,
-            bonus_mult: float, net: int, when: datetime) -> bytes:
+            bonus_mult: float, net: int, when: datetime, compact: bool = False) -> bytes:
+    if compact:
+        from . import compact_art
+        return compact_art.payslip(name=name, title=title, employee_no=employee_no, base=base, streak=streak,
+                                   streak_pay=streak_pay, title_mult=title_mult, bonus_mult=bonus_mult, net=net,
+                                   when=when)
     W, H = 1000, 600
     cv = Canvas(W, H)
     night_sky(cv, seed=5)
@@ -301,7 +311,10 @@ def plain(text: str, when: datetime | None = None) -> str:
     return text.replace("**", "").replace("__", "").replace("`", "")
 
 
-def memo_card(*, title: str, kind: str, text: str, when: datetime) -> bytes:
+def memo_card(*, title: str, kind: str, text: str, when: datetime, compact: bool = False) -> bytes:
+    if compact:
+        from . import compact_art
+        return compact_art.memo_card(title=title, kind=kind, text=text, when=when)
     W = 1000
     body = plain(text, when)
     measure = Canvas(10, 10, 1)

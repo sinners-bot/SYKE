@@ -29,7 +29,7 @@ async def test_page_shows_settings_ladder_and_forbes():
     bot.storage.econ_career(GID, 5, 120, co.month_tag())
     status, data = await call(a, routes, "GET", "/company")
     assert status == 200, data
-    assert data["open"] is True and data["startCash"] == econ.STARTING_CASH
+    assert data["open"] is True and data["compact"] is True and data["startCash"] == econ.STARTING_CASH
     assert data["memos"]["enabled"] is False and set(data["memos"]["kinds"]) == set(co.MEMO_KINDS)
     assert [t["name"] for t in data["titles"]][0] == "Intern" and data["titles"][3]["count"] == 1
     assert data["forbes"][0]["id"] == "5" and data["forbes"][0]["title"] == "Team Lead"
@@ -53,6 +53,10 @@ async def test_settings_save_and_are_checked():
     status, data = await call(a, routes, "PUT", "/company", {"startCash": 2500, "open": False})
     assert status == 200 and data["startCash"] == 2500 and data["open"] is False
     assert bot.cogs["Economy"].starting_cash(GID) == 2500
+    assert econ.compact_pictures(bot.storage, GID) is True
+    status, data = await call(a, routes, "PUT", "/company", {"compact": False})
+    assert status == 200 and data["compact"] is False
+    assert econ.compact_pictures(bot.storage, GID) is False and bot.cogs["Economy"].compact(GID) is False
     status, data = await call(a, routes, "PUT", "/company", {"startCash": -1})
     assert status == 422 and data["field"] == "startCash"
     assert "Company memos **on**" in logs.sent[0]["embed"].description

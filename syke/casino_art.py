@@ -545,8 +545,11 @@ def betting_circle(cv: Canvas, cx, cy, r) -> None:
 
 
 def blackjack_table(game, *, player_name: str = "You", shoe_left: int | None = None,
-                    reveal: bool | None = None) -> bytes:
+                    reveal: bool | None = None, compact: bool = False) -> bytes:
     """Render a blackjack round: dealer on top, player hand(s) below, bets in betting circles."""
+    if compact:
+        from . import compact_art
+        return compact_art.blackjack_table(game, player_name=player_name, shoe_left=shoe_left, reveal=reveal)
     W, H = BJ_W, BJ_H
     cv = Canvas(W, H)
     cv.img.alpha_composite(_felt(W, H, cv.S))
@@ -719,7 +722,11 @@ def _reel_parts(size: tuple[int, int], scale: int) -> tuple[Image.Image, Image.I
     return cyl, shade, mask
 
 
-def slots_machine(reels: list[str], *, bet: int, won: int, multiplier: int, seed: int = 0) -> bytes:
+def slots_machine(reels: list[str], *, bet: int, won: int, multiplier: int, seed: int = 0,
+                  compact: bool = False) -> bytes:
+    if compact:
+        from . import compact_art
+        return compact_art.slots_machine(reels, bet=bet, won=won, multiplier=multiplier, seed=seed)
     W, H = 1100, 700
     cv = Canvas(W, H)
     night_sky(cv, seed=11)
@@ -803,13 +810,11 @@ WHEEL_ORDER = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23
                20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26]
 
 
-def roulette_wheel(number: int, *, space: str, bet: int, won: int, red: set[int]) -> bytes:
-    W, H = 1200, 700
-    cv = Canvas(W, H)
-    night_sky(cv, seed=5)
-    header(cv, "THE PERFORMANCE WHEEL", "SINGLE ZERO")
-    cx, cy, R = 360, 384, 286
-    shadow(cv, (cx - R, cy - R, cx + R, cy + R), R, blur=20, offset=(0, 14), alpha=200)
+def wheel(cv: Canvas, cx: float, cy: float, R: float, number: int, red: set[int]) -> None:
+    """The roulette wheel, radius `R`, turned so `number` sits under the pointer with the ball in it."""
+    z = R / 286                     # sizes below were drawn for the full-size wheel
+    digits = max(9.0, 17 * z)
+    shadow(cv, (cx - R, cy - R, cx + R, cy + R), R, blur=20 * z, offset=(0, 14 * z), alpha=200)
     # wooden bowl
     cv.circle(cx, cy, R, fill=(70, 34, 14))
     cv.circle(cx, cy, R * .965, fill=(120, 66, 28))
@@ -824,14 +829,14 @@ def roulette_wheel(number: int, *, space: str, bet: int, won: int, red: set[int]
         a0 = start + i * seg
         colour = (24, 140, 70) if num == 0 else ((200, 22, 40) if num in red else (20, 18, 24))
         cv.pieslice((cx - ro, cy - ro, cx + ro, cy + ro), a0, a0 + seg, fill=colour)
-        cv.pieslice((cx - ro, cy - ro, cx + ro, cy + ro), a0, a0 + seg, outline=GOLD_DEEP, width=1.4)
+        cv.pieslice((cx - ro, cy - ro, cx + ro, cy + ro), a0, a0 + seg, outline=GOLD_DEEP, width=max(1.0, 1.4 * z))
     # numbers
     for i, num in enumerate(WHEEL_ORDER):
         a = math.radians(start + (i + .5) * seg)
         rr = R * .79
         x, y = cx + math.cos(a) * rr, cy + math.sin(a) * rr
-        g = Image.new("RGBA", (60 * cv.S, 40 * cv.S), (0, 0, 0, 0))
-        ImageDraw.Draw(g).text((g.width / 2, g.height / 2), str(num), font=font("bold", 17 * cv.S),
+        g = Image.new("RGBA", (int(60 * z * cv.S) + 8, int(40 * z * cv.S) + 8), (0, 0, 0, 0))
+        ImageDraw.Draw(g).text((g.width / 2, g.height / 2), str(num), font=font("bold", int(digits * cv.S)),
                                fill=WHITE, anchor="mm")
         g = g.rotate(-math.degrees(a) - 90, resample=Image.BICUBIC, expand=True)
         cv.img.alpha_composite(g, (int(x * cv.S - g.width / 2), int(y * cv.S - g.height / 2)))
@@ -846,9 +851,9 @@ def roulette_wheel(number: int, *, space: str, bet: int, won: int, red: set[int]
                for t in range(10, -1, -1)]
     sector.append(sector[0])
     xs, ys = [x for x, _ in sector], [y for _, y in sector]
-    glow_shape(cv, (min(xs), min(ys), max(xs), max(ys)), 8,
-               lambda g: g.line(sector, fill=GOLD + (255,), width=8))
-    cv.line(sector, fill=GOLD, width=3.5)
+    glow_shape(cv, (min(xs), min(ys), max(xs), max(ys)), 8 * z,
+               lambda g: g.line(sector, fill=GOLD + (255,), width=8 * z))
+    cv.line(sector, fill=GOLD, width=3.5 * z)
     # cone + turret
     cone = radial(int(ri * 1.86 * cv.S), int(ri * 1.86 * cv.S), (170, 104, 50), (70, 34, 12))
     cmask = Image.new("L", cone.size, 0)
@@ -858,19 +863,31 @@ def roulette_wheel(number: int, *, space: str, bet: int, won: int, red: set[int]
     for k in range(8):
         a = math.radians(k * 45 + 22.5)
         cv.line([(cx + math.cos(a) * ri * .2, cy + math.sin(a) * ri * .2),
-                 (cx + math.cos(a) * ri * .7, cy + math.sin(a) * ri * .7)], fill=(120, 70, 26), width=3)
+                 (cx + math.cos(a) * ri * .7, cy + math.sin(a) * ri * .7)], fill=(120, 70, 26), width=3 * z)
     for k in range(4):
         a = math.radians(k * 90)
-        cv.line([(cx, cy), (cx + math.cos(a) * ri * .42, cy + math.sin(a) * ri * .42)], fill=GOLD, width=8)
-        cv.circle(cx + math.cos(a) * ri * .42, cy + math.sin(a) * ri * .42, 9, fill=GOLD)
-    cv.circle(cx, cy, ri * .14, fill=GOLD, outline=GOLD_DEEP, width=3)
+        cv.line([(cx, cy), (cx + math.cos(a) * ri * .42, cy + math.sin(a) * ri * .42)], fill=GOLD, width=8 * z)
+        cv.circle(cx + math.cos(a) * ri * .42, cy + math.sin(a) * ri * .42, 9 * z, fill=GOLD)
+    cv.circle(cx, cy, ri * .14, fill=GOLD, outline=GOLD_DEEP, width=3 * z)
     # ball in the winning pocket
     by = cy - R * .66
-    cv.circle(cx + 2, by + 4, 13, fill=(0, 0, 0, 120))
-    cv.circle(cx, by, 12, fill=(244, 244, 248))
-    cv.circle(cx - 4, by - 4, 4, fill=WHITE)
+    cv.circle(cx + 2 * z, by + 4 * z, 13 * z, fill=(0, 0, 0, 120))
+    cv.circle(cx, by, 12 * z, fill=(244, 244, 248))
+    cv.circle(cx - 4 * z, by - 4 * z, 4 * z, fill=WHITE)
     # pointer
-    cv.polygon([(cx - 16, cy - R - 18), (cx + 16, cy - R - 18), (cx, cy - R + 8)], fill=GOLD)
+    cv.polygon([(cx - 16 * z, cy - R - 18 * z), (cx + 16 * z, cy - R - 18 * z), (cx, cy - R + 8 * z)], fill=GOLD)
+
+
+def roulette_wheel(number: int, *, space: str, bet: int, won: int, red: set[int], compact: bool = False) -> bytes:
+    if compact:
+        from . import compact_art
+        return compact_art.roulette_wheel(number, space=space, bet=bet, won=won, red=red)
+    W, H = 1200, 700
+    cv = Canvas(W, H)
+    night_sky(cv, seed=5)
+    header(cv, "THE PERFORMANCE WHEEL", "SINGLE ZERO")
+    cx, cy, R = 360, 384, 286
+    wheel(cv, cx, cy, R, number, red)
     # result panel
     px = 760
     colour = (24, 160, 80) if number == 0 else ((214, 28, 48) if number in red else (30, 28, 36))
@@ -919,7 +936,10 @@ def coin(cv: Canvas, cx, cy, r, face: str, shadowed: bool = True) -> None:
         cv.text((cx, cy + r * .44), "LUCKY", "bold", r * .13, fill=(150, 92, 10))
 
 
-def coin_flip(result: str, *, pick: str, bet: int, won: int) -> bytes:
+def coin_flip(result: str, *, pick: str, bet: int, won: int, compact: bool = False) -> bytes:
+    if compact:
+        from . import compact_art
+        return compact_art.coin_flip(result, pick=pick, bet=bet, won=won)
     W, H = 1000, 560
     cv = Canvas(W, H)
     night_sky(cv, seed=3)
@@ -939,7 +959,10 @@ def coin_flip(result: str, *, pick: str, bet: int, won: int) -> bytes:
 
 
 # ── hi-lo ──────────────────────────────────────────────────────────────────
-def hilo_table(game, *, higher_mult: float, lower_mult: float) -> bytes:
+def hilo_table(game, *, higher_mult: float, lower_mult: float, compact: bool = False) -> bytes:
+    if compact:
+        from . import compact_art
+        return compact_art.hilo_table(game, higher_mult=higher_mult, lower_mult=lower_mult)
     W, H = 1200, 700
     cv = Canvas(W, H)
     cv.img.alpha_composite(radial(*cv.img.size, (36, 30, 96), (10, 6, 30)))
@@ -1057,8 +1080,11 @@ def _storefront(cv: Canvas, x, y, w, h, store: dict) -> None:
         cv.text((x + 22, iy + 37), f"EARNS {store['income']:,} / HR", "medium", 12, fill=(200, 190, 220), anchor="lm")
 
 
-def strip_map(stores: list[dict]) -> bytes:
+def strip_map(stores: list[dict], compact: bool = False) -> bytes:
     """SYKE Inc.'s subsidiaries as a neon street: who owns what, and what's for sale."""
+    if compact:
+        from . import compact_art
+        return compact_art.strip_map(stores)
     W, H = 1200, 900
     cv = Canvas(W, H)
     night_sky(cv, seed=21)

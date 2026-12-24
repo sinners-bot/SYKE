@@ -74,6 +74,39 @@ def test_clearance_levels_and_company_paperwork():
     assert company_art.plain("**Hi** <@1> at <t:0:t>", datetime(2026, 1, 1)).startswith("Hi a colleague at ")
 
 
+def test_compact_pictures_are_about_half_as_tall():
+    """Every picture has a compact banner version; the full-size ones keep their size."""
+    from datetime import datetime
+    from syke import company_art
+    from syke.stripworld import STORES, shop_income
+    bj = Blackjack(250, Shoe.stacked([C(c) for c in ["10S", "6H", "8D", "AC"]]))
+    bj.deal()
+    hilo = HiLo(100, random.Random(2))
+    stores = [{"name": s.name, "colour": s.colour, "owner": "Echo" if i % 2 else None, "level": 2, "price": s.price,
+               "income": shop_income(s, 2)} for i, s in enumerate(STORES)]
+    when = datetime(2026, 12, 24)
+    pictures = {
+        "blackjack": lambda c: art.blackjack_table(bj, player_name="Echo", shoe_left=300, compact=c),
+        "slots": lambda c: art.slots_machine(["🍒", "🔔", "💎"], bet=10, won=0, multiplier=0, compact=c),
+        "roulette": lambda c: art.roulette_wheel(17, space="red", bet=10, won=0, red=ROULETTE_RED, compact=c),
+        "coin": lambda c: art.coin_flip("heads", pick="heads", bet=10, won=19, compact=c),
+        "hilo": lambda c: art.hilo_table(hilo, higher_mult=1.2, lower_mult=3.0, compact=c),
+        "map": lambda c: art.strip_map(stores, compact=c),
+        "badge": lambda c: company_art.badge_card(name="Echo", title="Intern", department="Mailroom", cash=1, chips=2,
+                                                  bank=3, rank=1, employee_no=42, eotm=1, streak=3, compact=c),
+        "payslip": lambda c: company_art.payslip(name="E", title="Intern", employee_no=1, base=250, streak=3,
+                                                 streak_pay=120, title_mult=1.0, bonus_mult=2.0, net=740, when=when,
+                                                 compact=c),
+        "memo": lambda c: company_art.memo_card(title="Audit", kind="audit", text="Act natural. " * 30, when=when,
+                                                compact=c),
+    }
+    for name, draw in pictures.items():
+        full, small = png(draw(False)), png(draw(True))
+        assert small.width >= 1000, name
+        assert small.height <= full.height * .6, (name, small.size, full.size)
+        assert small.width / small.height >= 2.5, name          # a banner, not a box
+
+
 def test_the_company_mark_is_syke_himself():
     """The logo on the badge, payslip and memo is SYKE's avatar, cut round, and it ships with the package."""
     import tomllib

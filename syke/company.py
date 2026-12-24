@@ -789,8 +789,10 @@ class Company(commands.Cog, name="Company"):
         file = None
         with contextlib.suppress(Exception):
             from . import company_art
+            from .economy import compact_pictures
             data = await asyncio.to_thread(company_art.memo_card, title=title, kind=art_kind or kind,
-                                           text=art_text or text, when=datetime.now(self.bot.tz_for(guild.id)))
+                                           text=art_text or text, when=datetime.now(self.bot.tz_for(guild.id)),
+                                           compact=compact_pictures(self.bot.storage, guild.id))
             file = discord.File(io.BytesIO(data), filename="memo.png")
             card.set_image(url="attachment://memo.png")
         if file is not None:

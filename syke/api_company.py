@@ -64,6 +64,7 @@ def add_routes(api, app, guarded) -> None:
         holder = cfg.get("eotm_holder")
         return {
             "open": bool(eco_cfg.get("open", True)),
+            "compact": bool(eco_cfg.get("compact", True)),
             "startCash": int(STARTING_CASH if start is None else start),
             "defaultStartCash": STARTING_CASH,
             "memos": {"enabled": bool(cfg.get("memos")), "channel": str(cfg["channel"]) if cfg.get("channel") else None,
@@ -102,6 +103,9 @@ def add_routes(api, app, guarded) -> None:
         if "open" in body:
             storage.update_config(guild.id, CONFIG_KEY, open=bool(body["open"]))
             lines.append(f"SYKE Inc. is **{'open' if body['open'] else 'closed'}**")
+        if "compact" in body:
+            storage.update_config(guild.id, CONFIG_KEY, compact=bool(body["compact"]))
+            lines.append("Pictures are **compact** (low banners)" if body["compact"] else "Pictures are **full size**")
         if "startCash" in body:
             try:
                 start = int(body["startCash"])

@@ -172,7 +172,7 @@ export type AutoReplies = {
 
 export type CompanyPerson = { id: string; name: string; avatar: string | null };
 export type Company = {
-  open: boolean; startCash: number; defaultStartCash: number;
+  open: boolean; compact: boolean; startCash: number; defaultStartCash: number;
   memos: { enabled: boolean; channel: string | null; every: number; kinds: string[]; ping: string | null;
     next: number | null };
   eotm: { enabled: boolean; role: string | null; holder: CompanyPerson | null; month: string; thisMonth: string;
@@ -189,7 +189,7 @@ export type Company = {
   channels: ChannelChoice[]; roles: RoleChoice[];
 };
 export type CompanyChanges = {
-  open?: boolean; startCash?: number;
+  open?: boolean; compact?: boolean; startCash?: number;
   memos?: Partial<{ enabled: boolean; channel: string | null; every: number; kinds: string[]; ping: string | null }>;
   eotm?: Partial<{ enabled: boolean; role: string | null }>;
 };

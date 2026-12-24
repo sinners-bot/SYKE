@@ -746,8 +746,9 @@ class StripWorld(commands.Cog, name="StripWorld"):
         if w is None:
             return
         p = self.p(ctx)
-        from .economy import render
-        image = await render(art.strip_map, self._map_rows(ctx.guild), filename="syke-inc.png")
+        from .economy import compact_pictures, render
+        image = await render(art.strip_map, self._map_rows(ctx.guild),
+                             compact=compact_pictures(self.db, ctx.guild.id), filename="syke-inc.png")
         mine = [s.name for s in STORES if (self.db.econ_shop(ctx.guild.id, s.key) or {}).get("owner_id") == ctx.author.id]
         body = (f"Buy a subsidiary and it earns profit every hour (it holds a day's worth). "
                 f"Owners also get 10% of everything it sells.\n`{p}subsidiaries buy <name>` · `{p}subsidiaries upgrade` · "

@@ -46,6 +46,13 @@ CASH = "💵"
 CHIP = "🪙"
 BANK_EMOJI = "🏦"
 CONFIG_KEY = "economy"          # per-guild config blob: {"open": bool, "happy_until": ts, "happy_mult": x}
+
+
+def compact_pictures(storage, guild_id: int) -> bool:
+    """True when the server wants SYKE Inc.'s pictures as low banners (on unless turned off on the dashboard)."""
+    return bool(storage.get_config(guild_id, CONFIG_KEY).get("compact", True))
+
+
 HOUSE_KEY = "strip_house"       # global owner settings, stored under guild id 0: {"banned": [...], "maintenance": bool}
 HAPPY_MAX = 5.0
 
@@ -333,6 +340,10 @@ class Economy(commands.Cog, name="Economy"):
     def _open(self, guild_id: int) -> bool:
         return bool(self.bot.storage.get_config(guild_id, CONFIG_KEY).get("open", True))   # on unless an admin turned it off
 
+    def compact(self, guild_id: int) -> bool:
+        """Draw the pictures as low banners (the default) instead of full size; servers switch it on the dashboard."""
+        return compact_pictures(self.bot.storage, guild_id)
+
     def house(self) -> dict:
         """The owner's global settings (bans, casino maintenance)."""
         return self.bot.storage.get_config(0, HOUSE_KEY)
@@ -512,6 +523,7 @@ class Economy(commands.Cog, name="Economy"):
         image = await render(company_art.badge_card, name=who.display_name, title=title, department=dept,
                              cash=w["cash"], chips=w["chips"], bank=w["bank"], rank=rank,
                              employee_no=int(f"{ctx.guild.id % 10**4}{who.id % 10**6}"), avatar=avatar,
+                             compact=self.compact(ctx.guild.id),
                              streak=w["streak"], eotm=wins, filename="employee-badge.png")
         tier = art.tier_for(self._net(w))[0].title()
         body = (f"**{title}** · {dept}" + (f" · 🏆 ×{wins}" if wins else "") + "\n"
@@ -557,6 +569,7 @@ class Economy(commands.Cog, name="Economy"):
         from . import company_art
         image = await render(company_art.payslip, name=ctx.author.display_name, title=title,
                              employee_no=int(f"{ctx.guild.id % 10**4}{ctx.author.id % 10**6}"),
+                             compact=self.compact(ctx.guild.id),
                              base=DAILY_BASE, streak=streak, streak_pay=base - DAILY_BASE, title_mult=pay,
                              bonus_mult=bonus, net=amount, when=datetime.now(self.bot.tz_for(ctx.guild.id)),
                              filename="payslip.png")
@@ -750,7 +763,8 @@ class Economy(commands.Cog, name="Economy"):
         mult = slot_multiplier(reels)
         won = value * mult
         after = self._pay(ctx.guild.id, ctx.author.id, won)
-        image = await render(art.slots_machine, reels, bet=value, won=won, multiplier=mult, filename="slots.png")
+        image = await render(art.slots_machine, reels, bet=value, won=won, multiplier=mult,
+                             compact=self.compact(ctx.guild.id), filename="slots.png")
         line = " ".join(reels)
         if won > value:
             body, colour = f"{line}  —  **×{mult}**! You win {self.money(won - value, 'chip')}.", OK
@@ -784,7 +798,8 @@ class Economy(commands.Cog, name="Economy"):
         result = self.rng.choice(["heads", "tails"])
         won = int(value * COINFLIP_MULT) if result == pick else 0
         after = self._pay(ctx.guild.id, ctx.author.id, won)
-        image = await render(art.coin_flip, result, pick=pick, bet=value, won=won, filename="coinflip.png")
+        image = await render(art.coin_flip, result, pick=pick, bet=value, won=won,
+                             compact=self.compact(ctx.guild.id), filename="coinflip.png")
         if won:
             body, colour = f"**{result.title()}** — you called it, up {self.money(won - value, 'chip')}.", OK
         else:
@@ -813,7 +828,7 @@ class Economy(commands.Cog, name="Economy"):
         won = value * mult
         after = self._pay(ctx.guild.id, ctx.author.id, won)
         image = await render(art.roulette_wheel, number, space=space.strip().lower(), bet=value, won=won,
-                             red=ROULETTE_RED, filename="roulette.png")
+                             red=ROULETTE_RED, compact=self.compact(ctx.guild.id), filename="roulette.png")
         colour_name = "red" if number in ROULETTE_RED else ("green" if number == 0 else "black")
         head = f"The ball lands on **{number} {colour_name}**."
         if won > value:
@@ -1469,7 +1484,8 @@ class BlackjackView(TableView):
     async def frame(self) -> tuple[discord.Embed, discord.File | None]:
         g = self.game
         image = await render(art.blackjack_table, g, player_name=self.player.display_name,
-                             shoe_left=g.shoe.remaining, filename="blackjack.png")
+                             shoe_left=g.shoe.remaining, compact=self.cog.compact(self.guild_id),
+                             filename="blackjack.png")
         if g.phase == "done":
             colour = OK if g.net > 0 else (BRAND if g.net == 0 else WARN)
         else:
@@ -1561,7 +1577,8 @@ class HiLoView(TableView):
         g = self.game
         cog = self.cog
         image = await render(art.hilo_table, g, higher_mult=g.step_multiplier("higher") if not g.done else 0,
-                             lower_mult=g.step_multiplier("lower") if not g.done else 0, filename="hilo.png")
+                             lower_mult=g.step_multiplier("lower") if not g.done else 0,
+                             compact=cog.compact(self.guild_id), filename="hilo.png")
         if not g.done:
             body = (f"The card is **{g.current}**. Higher or lower? (Aces high, ties lose.)\n"
                     f"Multiplier **×{g.multiplier:.2f}** — cash out now for {cog.money(int(g.bet * g.multiplier), 'chip')}.")
