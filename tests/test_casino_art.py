@@ -74,6 +74,20 @@ def test_clearance_levels_and_company_paperwork():
     assert company_art.plain("**Hi** <@1> at <t:0:t>", datetime(2026, 1, 1)).startswith("Hi a colleague at ")
 
 
+def test_the_company_mark_is_syke_himself():
+    """The logo on the badge, payslip and memo is SYKE's avatar, cut round, and it ships with the package."""
+    import tomllib
+    from syke import company_art
+    assert company_art.MARK.is_file()
+    mark = company_art._mark(104)
+    assert mark.size == (104, 104) and mark.mode == "RGBA"
+    assert mark.getpixel((0, 0))[3] == 0 and mark.getpixel((52, 52))[3] == 255
+    eye_glow = max(sum(mark.getpixel((x, y))[:3]) for x in range(30, 80) for y in range(40, 75))
+    assert eye_glow > 500                                  # his eyes and grin glow gold
+    with open(company_art.MARK.parents[3] / "pyproject.toml", "rb") as f:
+        assert "assets/brand/*" in tomllib.load(f)["tool"]["setuptools"]["package-data"]["syke"]
+
+
 @pytest.mark.parametrize("kind", art.EMOJI_NAMES)
 def test_emoji_icons_are_transparent_128px(kind):
     im = png(art.emoji_icon(kind)).convert("RGBA")

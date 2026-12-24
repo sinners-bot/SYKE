@@ -30,7 +30,7 @@ build-backend = "setuptools.build_meta"
 packages = ["syke"]
 
 [tool.setuptools.package-data]
-syke = ["assets/fonts/*", "assets/strip/*"]
+syke = ["assets/fonts/*", "assets/strip/*", "assets/brand/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

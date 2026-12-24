@@ -11,6 +11,8 @@ import io
 import math
 import re
 from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 
@@ -92,10 +94,26 @@ def _stamp(cv: Canvas, cx: float, cy: float, text: str, colour, angle: float = -
     cv.d = ImageDraw.Draw(cv.img)
 
 
-def _logo(cv: Canvas, cx: float, cy: float, r: float, colour=VIOLET) -> None:
-    """SYKE Inc.'s mark: a rounded square with a bold S."""
-    cv.rrect((cx - r, cy - r, cx + r, cy + r), r * .32, fill=colour)
-    cv.text((cx, cy + r * .06), "S", "bold", r * 1.3, fill=WHITE)
+MARK = Path(__file__).parent / "assets" / "brand" / "syke_mark.png"
+MARK_RING = (156, 130, 72)          # the khaki of his hood
+
+
+@lru_cache(maxsize=8)
+def _mark(px: int) -> Image.Image:
+    """SYKE's avatar cut into a circle `px` wide, with a soft edge (cached per size)."""
+    im = Image.open(MARK).convert("RGBA").resize((px, px), Image.LANCZOS)
+    big = Image.new("L", (px * 4, px * 4), 0)
+    ImageDraw.Draw(big).ellipse((0, 0, px * 4 - 1, px * 4 - 1), fill=255)
+    im.putalpha(big.resize((px, px), Image.LANCZOS))
+    return im
+
+
+def _logo(cv: Canvas, cx: float, cy: float, r: float, ring=MARK_RING) -> None:
+    """SYKE Inc.'s mark: SYKE himself, his avatar in a ringed circle."""
+    cv.circle(cx, cy, r + 2.5, fill=ring)
+    px = int(2 * r * cv.S)
+    cv.img.alpha_composite(_mark(px), (int(cx * cv.S - px / 2), int(cy * cv.S - px / 2)))
+    cv.d = ImageDraw.Draw(cv.img)
 
 
 # ── the employee badge ─────────────────────────────────────────────────────
@@ -128,8 +146,7 @@ def badge_card(*, name: str, title: str, department: str, cash: int, chips: int,
     cv.img.paste(band, tuple(cv.p(x0, y0)), mask)
     cv.d = ImageDraw.Draw(cv.img)
     cv.rrect((cx - 32, y0 + 14, cx + 32, y0 + 26), 6, fill=(30, 14, 70))          # the slot punched for the clip
-    _logo(cv, x0 + 62, y0 + 62, 26, colour=(255, 255, 255))
-    cv.text((x0 + 62, y0 + 64), "S", "bold", 34, fill=VIOLET_DEEP)
+    _logo(cv, x0 + 62, y0 + 62, 28, ring=GOLD)
     neon_text(cv, (x0 + 104, y0 + 54), "SYKE INC.", PINK, 34, anchor="lm", glow=7)
     cv.text((x0 + 106, y0 + 86), "EMPLOYEE IDENTIFICATION", "bold", 13, fill=(215, 200, 255), anchor="lm")
     cv.text((x1 - 36, y0 + 52), clearance, "bold", _fit(cv, clearance, "bold", 26, 220), fill=accent, anchor="rm")
@@ -211,7 +228,7 @@ def payslip(*, name: str, title: str, employee_no: int, base: int, streak: int, 
     for k in range(int((x1 - x0) / 22) + 1):
         cv.circle(x0 + 11 + k * 22, y0, 5, fill=(20, 10, 40))
     cv.line([(x0, y0 + 22), (x1, y0 + 22)], fill=RULE + (255,), width=1)
-    _logo(cv, x0 + 56, y0 + 72, 24)
+    _logo(cv, x0 + 56, y0 + 72, 26)
     cv.text((x0 + 94, y0 + 60), "SYKE INC. PAYROLL", "bold", 26, fill=INK, anchor="lm")
     cv.text((x0 + 95, y0 + 90), "Pay advice · not a cheque · do not cash at Syke Bank", "medium", 14, fill=MUTED,
             anchor="lm")
@@ -301,7 +318,7 @@ def memo_card(*, title: str, kind: str, text: str, when: datetime) -> bytes:
     shadow(cv, (x0, y0, x1, y1), 4, blur=18, offset=(6, 14), alpha=190)
     cv.rect((x0, y0, x1, y1), fill=PAPER)
     cv.rect((x0, y0, x1, y0 + 10), fill=VIOLET)
-    _logo(cv, x0 + 58, y0 + 66, 24)
+    _logo(cv, x0 + 58, y0 + 66, 26)
     cv.text((x0 + 96, y0 + 56), "SYKE INC.", "bold", 28, fill=INK, anchor="lm")
     cv.text((x0 + 97, y0 + 84), "Office of the Chief Executive", "medium", 14, fill=MUTED, anchor="lm")
     cv.text((x1 - 40, y0 + 62), "INTERNAL MEMO", "bold", 20, fill=VIOLET, anchor="rm")
