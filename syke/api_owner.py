@@ -489,7 +489,10 @@ def add_routes(api, app: web.Application) -> None:
         mutual = [{"id": str(g.id), "name": g.name} for g in bot.guilds if g.id != guild.id and g.get_member(target)]
         restrictions = [{"kind": kind, "ends": ends} for _, kind, ends, *_ in storage.restrictions(guild.id, target)
                         if ends is None or ends > now]
-        cases = [{"number": n, "moderator": str(mod), "action": action, "reason": reason, "duration": duration,
+        def mod_name(mod_id):
+            mod = guild.get_member(int(mod_id)) if mod_id else None
+            return getattr(mod, "display_name", None) or f"user {mod_id}"
+        cases = [{"number": n, "moderator": mod_name(mod), "action": action, "reason": reason, "duration": duration,
                   "at": at} for n, mod, action, reason, duration, at in storage.cases(guild.id, target)[:50]]
         return {
             "id": str(target), "inServer": m is not None,

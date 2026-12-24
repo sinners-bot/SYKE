@@ -6,6 +6,7 @@ import type { Control } from "../api";
 export type MentionCtx = {
   roles: Map<string, { name: string; colour: string | null }>;
   channels: Map<string, string>;
+  users?: Map<string, string>;
 };
 
 const EMPTY_CTX: MentionCtx = { roles: new Map(), channels: new Map() };
@@ -66,7 +67,7 @@ function inline(text: string, ctx: MentionCtx, key = "i"): ReactNode[] {
           @{role?.name ?? "unknown-role"}
         </span>,
       );
-    } else if (m[11] !== undefined) out.push(<span key={k} className="dm-mention">@member</span>);
+    } else if (m[11] !== undefined) out.push(<span key={k} className="dm-mention">@{ctx.users?.get(m[11]) ?? "member"}</span>);
     else if (m[12] !== undefined) out.push(<span key={k} className="dm-mention"># {ctx.channels.get(m[12]) ?? "unknown"}</span>);
     else if (m[15] !== undefined) {
       out.push(

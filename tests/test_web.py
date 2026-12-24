@@ -664,7 +664,7 @@ def test_strip_body_shows_state_and_leaderboard(dash):
     req = types.SimpleNamespace(query={})
     # A fresh server: the Strip is open by default, with no wallets yet.
     html = web._strip_body(guild, req)
-    assert "THE STRIP" in html and "OPEN" in html and "No wallets yet" in html
+    assert "SYKE Inc." in html and "OPEN" in html and "No wallets yet" in html
     # An admin closed it.
     bot.storage.update_config(guild.id, CONFIG_KEY, open=False)
     assert "CLOSED" in web._strip_body(guild, req)
@@ -673,7 +673,7 @@ def test_strip_body_shows_state_and_leaderboard(dash):
     bot.storage.econ_adjust(guild.id, 7, cash=900, chips=100)   # net 1000
     bot.storage.econ_adjust(guild.id, 8, cash=200)              # net 200
     html = web._strip_body(guild, req)
-    assert "OPEN" in html and "Richest on the Strip" in html
+    assert "OPEN" in html and "The Forbes list" in html
     assert "1,000" in html                                      # top player's net worth
     assert html.index("/u/7") < html.index("/u/8")             # richer player ranked first
 

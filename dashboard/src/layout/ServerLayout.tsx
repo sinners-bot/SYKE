@@ -20,7 +20,10 @@ const ADMIN_NAV: Group[] = [
     { to: "", label: "Overview", icon: "overview", end: true },
     { to: "features", label: "Features", icon: "features" },
   ] },
-  { title: "SYKE", items: [{ to: "yap", label: "Yap and personality", icon: "message-circle" }] },
+  { title: "SYKE", items: [
+    { to: "yap", label: "Yap and personality", icon: "message-circle" },
+    { to: "company", label: "SYKE Inc.", icon: "company" },
+  ] },
   { title: "Community", items: [
     { to: "tickets", label: "Tickets", icon: "tickets" },
     { to: "levels", label: "Chat levels", icon: "trending-up" },

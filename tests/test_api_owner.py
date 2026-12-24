@@ -8,10 +8,19 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from syke import api as public_api, web_auth as auth
 from syke.api_owner import message_json
-from test_web import Channel, Guild, Member, _fake_message, dash  # noqa: F401  (the fixture)
+from test_web import _fake_message, dash as web_dash  # noqa: F401  (the fixture)
 
 NS = types.SimpleNamespace
 OWNER = 42
+
+
+@pytest.fixture()
+def dash(web_dash):
+    """The owner site's test fixture, tidied up afterwards: it swaps the bot class's guild list for its own."""
+    yield web_dash
+    from syke.bot import Syke
+    if "guilds" in Syke.__dict__:
+        del Syke.guilds
 
 
 class client:

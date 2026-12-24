@@ -170,7 +170,7 @@ def test_help_uses_server_prefix(cog):
     run(cog.help.callback(cog, ctx))
     text = menu_text(ctx.views[-1])
     assert "s.help <command>" in text                      # custom prefix flows through
-    for title in ("Profile", "Moderation", "Security", "The Strip", "Casino"):
+    for title in ("Profile", "Moderation", "Security", "SYKE Inc.", "Mandatory Fun"):
         assert f"**{title}**" in text                      # the home page lists categories
     assert len(text) <= 2000
     run(cog.help.callback(cog, ctx, query="nonsense-xyz"))

@@ -1775,7 +1775,7 @@ channels.</li>
             f"<a href='/g/{guild.id}/emojis'>{emoji_count} emojis</a> · "
             f"<a href='/g/{guild.id}/alts'>🔎 Alt &amp; raid scan</a> · "
             f"<a href='/g/{guild.id}/memory'>🧠 Memory</a> · "
-            f"<a href='/g/{guild.id}/strip'>💸 The Strip</a> · "
+            f"<a href='/g/{guild.id}/strip'>🏢 SYKE Inc.</a> · "
             f"<a href='/g/{guild.id}/announce'>📣 Announce features</a> · "
             f"<a href='/g/{guild.id}/live'><b>● Live feed</b></a></div>"
             f"{self._overview(guild)}"
@@ -2912,7 +2912,7 @@ channels.</li>
         if user is None:
             raise web.HTTPFound("/login")
         guild = self._guild_or_404(request)
-        return layout(f"THE STRIP · {guild.name}", self._strip_body(guild, request), user=user)
+        return layout(f"SYKE Inc. · {guild.name}", self._strip_body(guild, request), user=user)
 
     def _strip_body(self, guild: discord.Guild, request) -> str:
         from .casino_art import emoji_data_uri, tier_for
@@ -2928,8 +2928,8 @@ channels.</li>
         state = ("<span style='color:#22C55E'>● OPEN</span>" if is_open
                  else "<span style='color:#F59E0B'>● CLOSED</span>")
         secs = [f"<div class='muted'><a href='/g/{guild.id}'>← {esc(guild.name)}</a></div>",
-                "<h1>💸 THE STRIP</h1>",
-                f"<p class='muted'>The neon's {state} here. "
+                "<h1>🏢 SYKE Inc.</h1>",
+                f"<p class='muted'>The company is {state} here. "
                 f"Admins open or close it in Discord with <code>economy on</code> / <code>off</code>.</p>"]
 
         # Circulation stat row.
@@ -2940,7 +2940,7 @@ channels.</li>
                         f"<div class='statl'>{esc(label)}</div></div>" for label, v in stats)
         secs.append(f"<div class='statrow'>{cards}</div>")
 
-        # Richest on the Strip.
+        # The Forbes list.
         if top:
             rows = []
             medals = ["🥇", "🥈", "🥉"]
@@ -2957,7 +2957,7 @@ channels.</li>
                     f"<span class='rnet'>{money(r['net'])}</span>"
                     f"<span class='rsub'>{money(r['cash'])} · {money(r['chips'], CHIP)} · "
                     f"{money(r['bank'], BANK_EMOJI)}</span></a>")
-            secs.append("<h2>Richest on the Strip</h2>"
+            secs.append("<h2>The Forbes list</h2>"
                         f"<div class='richlist'>{''.join(rows)}</div>")
         else:
             secs.append("<div class='note'>No wallets yet — once people run <code>daily</code> or "

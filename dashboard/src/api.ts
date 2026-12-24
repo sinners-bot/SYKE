@@ -1,6 +1,6 @@
 // Talks to SYKE through this site's own /api (vercel.json forwards it to the bot), so the login cookie stays ours.
 
-export type User = { id: string; name: string; avatar: string };
+export type User = { id: string; name: string; avatar: string; owner?: boolean };
 export type Me = { user: User | null; invite: string };
 export type ServerCard = {
   id: string;
@@ -170,6 +170,123 @@ export type AutoReplies = {
   modes: string[]; emojis: { id: string; name: string; tag: string; url: string }[];
 };
 
+export type CompanyPerson = { id: string; name: string; avatar: string | null };
+export type Company = {
+  open: boolean; startCash: number; defaultStartCash: number;
+  memos: { enabled: boolean; channel: string | null; every: number; kinds: string[]; ping: string | null;
+    next: number | null };
+  eotm: { enabled: boolean; role: string | null; holder: CompanyPerson | null; month: string; thisMonth: string;
+    bonus: number; standings: (CompanyPerson & { points: number })[]; winners: (CompanyPerson & { wins: number })[] };
+  status: { bonus: { until: number; mult: number } | null; audit: number | null;
+    restructure: { boost: string; cut: string; until: number } | null; nextMemo: number | null };
+  kinds: { key: string; name: string; description: string }[];
+  everyChoices: number[];
+  titles: { name: string; need: number; pay: number; count: number }[];
+  departments: { key: string; name: string; task: string; unlock: string; pay: [number, number] }[];
+  forbes: (CompanyPerson & { cash: number; chips: number; bank: number; net: number; title: string })[];
+  totals: { players: number; cash: number; chips: number; bank: number };
+  history: { kind: string; title: string; text: string; at: number }[];
+  channels: ChannelChoice[]; roles: RoleChoice[];
+};
+export type CompanyChanges = {
+  open?: boolean; startCash?: number;
+  memos?: Partial<{ enabled: boolean; channel: string | null; every: number; kinds: string[]; ping: string | null }>;
+  eotm?: Partial<{ enabled: boolean; role: string | null }>;
+};
+
+// The owner panel
+export type OPerson = { id: string; name: string; avatar: string | null; colour: string | null; bot: boolean };
+export type OAttachment = { url: string; name: string; type: "image" | "video" | "audio" | "file"; size: number;
+  width: number | null; height: number | null; spoiler: boolean };
+export type OEmbed = {
+  type: string; title: string | null; url: string | null; description: string | null; colour: string | null;
+  author: { name: string; url: string | null; icon: string | null } | null;
+  fields: { name: string; value: string; inline: boolean }[]; image: string | null; thumbnail: string | null;
+  video: string | null; footer: { text: string; icon: string | null } | null; timestamp: number | null;
+  provider: string | null;
+};
+export type OComponent = { kind: "button" | "select" | "text" | "image" | "separator"; label?: string; url?: string | null;
+  style?: string; emoji?: string | null; text?: string; disabled?: boolean };
+export type OReaction = { emoji: string; url: string | null; count: number; me: boolean };
+export type OMessage = {
+  id: string; channel: string; author: OPerson; at: number; edited: number | null; content: string;
+  mentions: { users: Record<string, string>; roles: Record<string, { name: string; colour: string | null }>;
+    channels: Record<string, string> };
+  reply: { id: string; author: OPerson | null; text: string; attachment?: boolean; embed?: boolean;
+    deleted?: boolean } | null;
+  attachments: OAttachment[]; embeds: OEmbed[]; stickers: { name: string; url: string | null }[];
+  components: OComponent[];
+  forwards: { content: string; attachments: OAttachment[]; embeds: OEmbed[]; stickers: { name: string; url: string | null }[] }[];
+  reactions: OReaction[]; system: string | null; pinned: boolean;
+  deleted?: boolean; history?: string[];
+};
+export type OServerCard = { id: string; name: string; icon: string | null; members: number; hour: number; voice: number;
+  watched: number; stored: number; prefix: string };
+export type OServers = { servers: OServerCard[]; count: number; members: number; hour: number; dms: number };
+export type OServer = OServerCard & {
+  owner: string; emojis: number;
+  activity: { hour: number; day: number; peopleHour: number; peopleDay: number; buckets: number[]; since: number };
+  busiest: { id: string; name: string; count: number }[];
+  voiceNow: { id: string; name: string; members: (OPerson & { muted: boolean; streaming: boolean })[] }[];
+  newest: (OPerson & { joined: number })[];
+  channels: { id: string; name: string; readable: boolean; tracked: boolean; today: number; category: string | null }[];
+  timezone: string; restrictKinds: { key: string; label: string }[];
+};
+export type OVoiceMember = OPerson & { deaf: boolean; mute: boolean; live: boolean; video: boolean };
+export type OLayout = {
+  id: string; name: string; icon: string | null;
+  groups: { name: string | null; channels: { id: string; name: string; kind: "text" | "thread" | "voice";
+    readable?: boolean; members?: OVoiceMember[] }[] }[];
+  members: { name: string; people: OPerson[] }[];
+};
+export type OChannelPage = {
+  channel: { id: string; name: string; topic: string | null; canSend: boolean; readable: boolean };
+  seq: number; messages: OMessage[]; stored?: { author: string; content: string }[];
+};
+export type OEvent = { seq: number; t: "new" | "edit" | "del" | "rx"; id: string; message?: OMessage; before?: string | null;
+  reactions?: OReaction[] };
+export type OMedia = { name: string; avatar: string | null; at: number; message: string; url: string;
+  type: "image" | "video" | "audio" | "file"; gif: boolean; open?: string };
+export type OSearch = { total: number; capped?: boolean; scanned?: boolean; terms?: string[]; more?: boolean; empty?: boolean;
+  results: { id: string; author: string; content: string; at: number | null; channel: { id: string; name: string } }[] };
+export type OMember = {
+  id: string; inServer: boolean; name: string; username: string | null; avatar: string | null;
+  roles: { name: string; colour: string }[];
+  stats: { stored: number; accountAge: string; inServerFor: string; created: number | null; joined: number | null;
+    firstSeen: number | null; lastSeen: number | null; cases: number };
+  young: boolean; badges: string[]; permissions: string[]; boosting: number | null;
+  invited: { kind: string; code: string | null; id: string | null; name: string | null } | null;
+  mutual: { id: string; name: string }[]; hours: number[]; peak: [number, number] | null; timezone: string;
+  topChannels: { id: string; name: string | null; count: number }[];
+  restrictions: { kind: string; ends: number | null }[];
+  history: { number: number; moderator: string; action: string; reason: string | null; duration: number | null;
+    at: number }[];
+};
+export type OAlts = { name: string; young: (OPerson & { age: string; noAvatar: boolean })[]; bursts: OPerson[][];
+  inviters: { id: string; name: string; count: number }[] };
+export type OMemory = { name: string; message?: string;
+  archive: { messages: number; authors: number; channels: number; first: number | null; last: number | null;
+    exports: { name: string; size: string; at: number }[] };
+  gifs: { url: string; image: string | null; label: string }[];
+  stickers: { id: string; name: string; url: string | null }[] };
+export type OEconomy = { name: string; open: boolean; totals: { players: number; cash: number; chips: number; bank: number };
+  forbes: (OPerson & { cash: number; chips: number; bank: number; net: number; clearance: string; title: string })[] };
+export type OAnnounce = { name: string; title: string; body: string; channels: { id: string; name: string }[] };
+export type OFeedItem = {
+  seq: number; kind: "msg" | "edit" | "del" | "rx" | "join" | "leave" | "voice"; at: number;
+  guild: { id: string; name: string }; channel: { id: string; name: string } | null; user: OPerson | null;
+  message?: { id: string; content: string; attachments: number; embeds: number }; before?: string | null;
+  quote?: { author: string; avatar: string | null; content: string; attachments: number; authorId: string } | null;
+  purge?: number | null; emoji?: { name: string; url: string | null }; verb?: string; messageId?: string;
+  age?: number | null; what?: string; place?: string; moved_from?: string | null;
+};
+export type OLive = { seq: number; events: OFeedItem[]; guilds: { id: string; name: string }[];
+  channels: { id: string; name: string }[] };
+export type ODMs = { people: { id: string; name: string; username: string | null; avatar: string | null;
+  last: number | null; count: number; blacklisted: boolean }[] };
+export type ODM = { person: { id: string; name: string; username: string; avatar: string | null }; messages: OMessage[] };
+export type Done = { ok: boolean; message: string };
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -211,6 +328,59 @@ async function upload(path: string, file: Blob, name: string): Promise<Library &
 
 export const api = {
   me: () => get<Me>("/me"),
+  company: (id: string) => get<Company>(`/servers/${id}/company`),
+  saveCompany: (id: string, changes: CompanyChanges) =>
+    call<Company>(`/servers/${id}/company`, { method: "PUT", body: JSON.stringify(changes) }),
+  sendMemo: (id: string, kind: string) =>
+    call<Company>(`/servers/${id}/company/memo`, { method: "POST", body: JSON.stringify({ kind }) }),
+  endEffect: (id: string, effect: "bonus" | "audit" | "restructure") =>
+    call<Company>(`/servers/${id}/company/end`, { method: "POST", body: JSON.stringify({ effect }) }),
+  owner: {
+    servers: () => get<OServers>("/owner"),
+    server: (g: string) => get<OServer>(`/owner/servers/${g}`),
+    layout: (g: string) => get<OLayout>(`/owner/servers/${g}/layout`),
+    settings: (g: string, body: { prefix?: string; timezone?: string; track?: string; untrack?: string }) =>
+      call<Done>(`/owner/servers/${g}/settings`, { method: "POST", body: JSON.stringify(body) }),
+    moderate: (g: string, body: { user: string; action: string; duration?: string; reason?: string; kinds?: string[] }) =>
+      call<Done>(`/owner/servers/${g}/moderate`, { method: "POST", body: JSON.stringify(body) }),
+    act: (g: string, what: "rescan" | "clear" | "leave") => call<Done>(`/owner/servers/${g}/${what}`, { method: "POST", body: "{}" }),
+    emojis: (g: string) => get<{ name: string; emojis: { id: string; name: string; url: string; animated: boolean }[];
+      stickers: { id: string; name: string; url: string | null }[] }>(`/owner/servers/${g}/emojis`),
+    member: (g: string, u: string) => get<OMember>(`/owner/servers/${g}/members/${u}`),
+    alts: (g: string) => get<OAlts>(`/owner/servers/${g}/alts`),
+    memory: (g: string) => get<OMemory>(`/owner/servers/${g}/memory`),
+    forget: (g: string, kind: "gif" | "sticker", value: string) =>
+      call<OMemory>(`/owner/servers/${g}/memory/remove`, { method: "POST", body: JSON.stringify({ kind, value }) }),
+    exportMemory: (g: string) => call<OMemory>(`/owner/servers/${g}/memory/export`, { method: "POST", body: "{}" }),
+    exportUrl: (g: string, name: string) => `/api/owner/servers/${g}/memory/exports/${encodeURIComponent(name)}`,
+    economy: (g: string) => get<OEconomy>(`/owner/servers/${g}/economy`),
+    announce: (g: string) => get<OAnnounce>(`/owner/servers/${g}/announce`),
+    postAnnouncement: (g: string, body: { channel: string; title: string; body: string }) =>
+      call<Done>(`/owner/servers/${g}/announce`, { method: "POST", body: JSON.stringify(body) }),
+    messages: (g: string, c: string, q: { before?: string; after?: string; around?: string } = {}) =>
+      get<OChannelPage>(`/owner/servers/${g}/channels/${c}/messages?${new URLSearchParams(q as Record<string, string>)}`),
+    events: (g: string, c: string, since: number) =>
+      get<{ seq: number; events: OEvent[] }>(`/owner/servers/${g}/channels/${c}/events?since=${since}`),
+    media: (g: string, c: string, before?: string | null) =>
+      get<{ items: OMedia[]; oldest: string | null; done: boolean }>(
+        `/owner/servers/${g}/channels/${c}/media${before ? `?before=${before}` : ""}`),
+    reactions: (g: string, c: string, m: string) =>
+      get<{ groups: { emoji: string; url: string | null; count: number; users: OPerson[] }[] }>(
+        `/owner/servers/${g}/channels/${c}/messages/${m}/reactions`),
+    say: (g: string, c: string, body: { content: string; reply_to?: string; ping?: boolean }) =>
+      call<{ ok: boolean; message: OMessage | null }>(`/owner/servers/${g}/channels/${c}/say`,
+        { method: "POST", body: JSON.stringify(body) }),
+    search: (g: string, q: { q: string; channel?: string; here?: string; sort?: string; skip?: string }) =>
+      get<OSearch>(`/owner/servers/${g}/search?${new URLSearchParams(q as Record<string, string>)}`),
+    suggest: (g: string, f: string, q: string) =>
+      get<{ items: { value: string; label: string; sub: string; icon: string | null }[] }>(
+        `/owner/servers/${g}/suggest?${new URLSearchParams({ f, q })}`),
+    live: (guild: string | null, since: number) =>
+      get<OLive>(`/owner/live?${new URLSearchParams({ ...(guild ? { guild } : {}), since: String(since) })}`),
+    dms: () => get<ODMs>("/owner/dms"),
+    dm: (u: string, q: { before?: string; after?: string } = {}) =>
+      get<ODM>(`/owner/dms/${u}?${new URLSearchParams(q as Record<string, string>)}`),
+  },
   servers: () => get<ServerList>("/servers"),
   server: (id: string) => get<ServerDetail>(`/servers/${encodeURIComponent(id)}`),
   settings: (id: string) => get<Settings>(`/servers/${encodeURIComponent(id)}/settings`),
