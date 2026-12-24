@@ -29,6 +29,22 @@ ACTIVITY_WINDOW = 24 * 3600
 ACTIVITY_CAP = 120_000       # per server
 RX_DEBOUNCE = 0.6            # seconds: coalesce reaction bursts before re-rendering a bar
 ALL = 0                      # feed scope for "every server"
+JOURNAL_CAP = 4_000          # recent events kept for the dashboard's owner panel (it polls; no WebSockets there)
+
+
+@dataclass
+class Event:
+    """One thing that happened, for the owner panel to poll: a message, an edit, a delete, a reaction, a join,
+    a leave or a voice change. The message itself is kept (when there is one) and turned into JSON on demand."""
+    seq: int
+    kind: str
+    guild_id: int
+    channel_id: int | None
+    at: float
+    message_id: int | None = None
+    user_id: int | None = None
+    message: object = None
+    data: dict | None = None
 
 
 @dataclass
@@ -69,6 +85,8 @@ class LiveHub:
         self.started = time.time()
         self._rx_pending: dict[int, asyncio.Task] = {}
         self._summaries: dict[int, tuple[float, dict]] = {}
+        self.journal: deque[Event] = deque(maxlen=JOURNAL_CAP)
+        self.seq = 0
         bot = self.bot
         bot.add_listener(self.on_message, "on_message")
         bot.add_listener(self.on_raw_message_edit, "on_raw_message_edit")
@@ -97,6 +115,32 @@ class LiveHub:
                     await ws.send_json(payload)
                 except Exception:
                     self.feeds[scope].discard(ws)
+
+    # The journal (for the owner panel, which polls)
+
+    def log(self, kind: str, guild_id: int, channel_id: int | None, *, message_id: int | None = None,
+            user_id: int | None = None, message=None, **data) -> Event:
+        self.seq += 1
+        event = Event(self.seq, kind, guild_id, channel_id, time.time(), message_id, user_id, message, data or None)
+        self.journal.append(event)
+        return event
+
+    def since(self, seq: int, *, guild_id: int | None = None, channel_id: int | None = None,
+              limit: int = 200) -> list[Event]:
+        """Events after `seq` (oldest first), in one server or channel if given."""
+        out = []
+        for event in reversed(self.journal):
+            if event.seq <= seq:
+                break
+            if guild_id and event.guild_id != guild_id:
+                continue
+            if channel_id and event.channel_id != channel_id:
+                continue
+            out.append(event)
+            if len(out) >= limit:
+                break
+        out.reverse()
+        return out
 
     # Memory of recent messages
 
@@ -201,6 +245,8 @@ class LiveHub:
             return
         self.remember(message)
         self.note_activity(message)
+        self.log("msg", message.guild.id, message.channel.id, message_id=message.id, user_id=message.author.id,
+                 message=message)
         if self.channel_watched(message.channel.id):
             with contextlib.suppress(Exception):
                 refs, deleted = await self.dash._live_refs(message)
@@ -225,6 +271,8 @@ class LiveHub:
         if old_text is not None and old_text == (after.content or ""):
             return  # an embed loading or a pin, not a real edit
         self.remember(after)
+        self.log("edit", guild.id, payload.channel_id, message_id=after.id, user_id=after.author.id, message=after,
+                 before=old_text)
         if self.channel_watched(payload.channel_id):
             with contextlib.suppress(Exception):
                 refs, deleted = await self.dash._live_refs(after)
@@ -248,6 +296,9 @@ class LiveHub:
         guild = self.bot.get_guild(payload.guild_id) if payload.guild_id else None
         if guild is None:
             return
+        seen = self.recent.get(payload.message_id)
+        self.log("del", guild.id, payload.channel_id, message_id=payload.message_id,
+                 user_id=seen.author_id if seen else None, seen=seen)
         if self.channel_watched(payload.channel_id):
             await self.dash._broadcast(payload.channel_id, {"t": "del", "mid": str(payload.message_id)})
         if self.feed_watched(guild.id):
@@ -261,6 +312,10 @@ class LiveHub:
         if guild is None:
             return
         ids = sorted(payload.message_ids)
+        for mid in ids[-100:]:
+            seen = self.recent.get(mid)
+            self.log("del", guild.id, payload.channel_id, message_id=mid, user_id=seen.author_id if seen else None,
+                     seen=seen, purge=len(ids))
         if self.channel_watched(payload.channel_id):
             for mid in ids:
                 await self.dash._broadcast(payload.channel_id, {"t": "del", "mid": str(mid)})
@@ -274,6 +329,11 @@ class LiveHub:
         guild = self.bot.get_guild(payload.guild_id) if payload.guild_id else None
         if guild is None:
             return
+        emoji = getattr(payload, "emoji", None)
+        self.log("rx", guild.id, payload.channel_id, message_id=payload.message_id,
+                 user_id=getattr(payload, "user_id", None), verb=verb,
+                 emoji={"name": getattr(emoji, "name", None) or str(emoji or ""),
+                        "url": getattr(emoji, "url", None) if getattr(emoji, "id", None) else None})
         if self.channel_watched(payload.channel_id):
             self._schedule_bar(guild, payload.channel_id, payload.message_id)
         if not self.feed_watched(guild.id):
@@ -303,6 +363,8 @@ class LiveHub:
 
     async def on_raw_reaction_clear(self, payload) -> None:
         guild = self.bot.get_guild(payload.guild_id) if payload.guild_id else None
+        if guild is not None:
+            self.log("rxclear", guild.id, payload.channel_id, message_id=payload.message_id)
         if guild is not None and self.channel_watched(payload.channel_id):
             self._schedule_bar(guild, payload.channel_id, payload.message_id)
 
@@ -335,9 +397,13 @@ class LiveHub:
 
     async def on_member_join(self, member) -> None:
         guild = getattr(member, "guild", None)
-        if guild is None or not self.feed_watched(guild.id):
+        if guild is None:
             return
         age = (discord.utils.utcnow() - member.created_at).days if getattr(member, "created_at", None) else None
+        self.log("join", guild.id, None, user_id=member.id, name=getattr(member, "display_name", ""),
+                 avatar=_avatar(member), age=age)
+        if not self.feed_watched(guild.id):
+            return
         note = f" · account {age} days old" if age is not None else ""
         body = (f"<div class='fq'><img class='fav' src='{esc(_avatar(member))}' alt=''>"
                 f"<a href='/g/{guild.id}/u/{member.id}'><b>{esc(member.display_name)}</b></a> joined"
@@ -347,7 +413,11 @@ class LiveHub:
 
     async def on_member_remove(self, member) -> None:
         guild = getattr(member, "guild", None)
-        if guild is None or not self.feed_watched(guild.id):
+        if guild is None:
+            return
+        self.log("leave", guild.id, None, user_id=member.id, name=getattr(member, "display_name", ""),
+                 avatar=_avatar(member))
+        if not self.feed_watched(guild.id):
             return
         body = (f"<div class='fq'><img class='fav' src='{esc(_avatar(member))}' alt=''>"
                 f"<b>{esc(member.display_name)}</b> left</div>")
@@ -356,9 +426,10 @@ class LiveHub:
 
     async def on_voice_state_update(self, member, before, after) -> None:
         guild = getattr(member, "guild", None)
-        if guild is None or not self.feed_watched(guild.id):
+        if guild is None:
             return
         b, a = getattr(before, "channel", None), getattr(after, "channel", None)
+        moved_from = None
         if b == a:
             if bool(getattr(before, "self_stream", False)) != bool(getattr(after, "self_stream", False)) and a:
                 what = "started streaming in" if after.self_stream else "stopped streaming in"
@@ -370,7 +441,14 @@ class LiveHub:
         elif b is None:
             what, place = "joined", a
         else:
-            what, place = f"moved from 🔊 {esc(b.name)} to", a
+            what, place, moved_from = "moved to", a, b.name
+        self.log("voice", guild.id, getattr(place, "id", None), user_id=member.id,
+                 name=getattr(member, "display_name", ""), avatar=_avatar(member), what=what,
+                 place=getattr(place, "name", "?"), moved_from=moved_from)
+        if not self.feed_watched(guild.id):
+            return
+        if moved_from is not None:
+            what = f"moved from 🔊 {esc(moved_from)} to"
         body = (f"<div class='fq'><img class='fav' src='{esc(_avatar(member))}' alt=''>"
                 f"<b>{esc(member.display_name)}</b> {what} 🔊 {esc(getattr(place, 'name', '?'))}</div>")
         await self.push_feed(guild.id, self.item("voice", guild, None, body, icon="🎙️", label="Voice",

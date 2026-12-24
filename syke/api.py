@@ -179,6 +179,8 @@ class PublicAPI:
         g(f"{PREFIX}/transcripts/{{tid}}", self.transcript_page)
         from .api_manage import add_routes as manage_routes
         manage_routes(self, app)
+        from .api_owner import add_routes as owner_routes
+        owner_routes(self, app)
         g(f"{PREFIX}/health", self.health)
 
     # helpers
@@ -315,7 +317,8 @@ class PublicAPI:
         if user is None:
             return self.json({"user": None, "invite": self.invite()})
         return self.json({"user": {"id": str(user["u"]), "name": user.get("n") or "you",
-                                   "avatar": avatar_url(user["u"], user.get("a"))}, "invite": self.invite()})
+                                   "avatar": avatar_url(user["u"], user.get("a")),
+                                   "owner": user["u"] in self.settings.owner_ids}, "invite": self.invite()})
 
     async def servers(self, request: web.Request) -> web.Response:
         if self.limited(request):
