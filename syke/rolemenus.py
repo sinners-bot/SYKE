@@ -22,6 +22,7 @@ import emoji as emoji_lib
 from discord import app_commands
 from discord.ext import commands
 
+from . import looks
 from .moderation import BRAND, OK, WARN, embed, moderator, problem
 from .verify import outranks, unacceptable_role
 
@@ -84,7 +85,7 @@ def parse_emoji(text: str | None) -> tuple[str | None, str | None]:
     return None, f"**{text[:30]}** isn't an emoji."
 
 
-def menu_embed(menu: dict) -> discord.Embed:
+def menu_embed(menu: dict, guild=None) -> discord.Embed:
     lines = []
     for item in menu.get("items", []):
         icon = f"{item['emoji']} " if item.get("emoji") else ""
@@ -96,10 +97,10 @@ def menu_embed(menu: dict) -> discord.Embed:
     if menu.get("exclusive"):
         hint += " You can hold one at a time."
     body = (menu.get("text") + "\n\n" if menu.get("text") else "") + ("\n".join(lines) or "*No roles yet.*")
-    card = discord.Embed(title=menu.get("title") or "Pick your roles", description=body,
-                         colour=discord.Colour.from_str(menu["colour"]) if menu.get("colour") else BRAND)
-    card.set_footer(text=hint)
-    return card
+    look = menu.get("look") or {}
+    card = discord.Embed(title=(menu.get("title") or "Pick your roles")[:256], description=body[:4096],
+                         colour=looks.colour_of(look.get("colour") or menu.get("colour"), BRAND.value))
+    return looks.dress(card, look, guild=guild, thumb="none", footer=hint)
 
 
 def item_label(item: dict, guild) -> str:
@@ -182,7 +183,7 @@ async def post_menu(storage, guild, channel, title: str, text: str, items: list[
     if colour:
         menu["colour"] = colour
     try:
-        sent = await channel.send(embed=menu_embed(menu), view=menu_view(number, menu, guild))
+        sent = await channel.send(embed=menu_embed(menu, guild), view=menu_view(number, menu, guild))
         if style == "reactions":
             for _, e in items:
                 if e:
@@ -335,7 +336,7 @@ class RoleMenus(commands.Cog):
             return "The menu's channel is gone."
         message = channel.get_partial_message(menu["message"])
         try:
-            await message.edit(embed=menu_embed(menu), view=menu_view(number, menu, guild))
+            await message.edit(embed=menu_embed(menu, guild), view=menu_view(number, menu, guild))
         except discord.NotFound:
             return "The menu's message was deleted. Delete the menu and make a new one."
         except discord.HTTPException as error:

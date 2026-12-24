@@ -24,6 +24,7 @@ import time
 import discord
 from discord.ext import commands
 
+from . import looks
 from .moderation import OK, WARN, embed, moderator, problem
 from .style import BRAND, DOT, controls, line, panel, subtext, text
 
@@ -109,16 +110,22 @@ def reply_card(number: int, words: str) -> discord.ui.LayoutView:
     return view
 
 
-def panel_card(cfg: dict) -> discord.ui.LayoutView:
-    view = discord.ui.LayoutView(timeout=None)
+PANEL_TITLE = "💭 Confessions"
+PANEL_FOOTER = "🔒 Members can't see who posted. Staff can, if a confession breaks the rules."
+
+
+def panel_text(cfg: dict) -> str:
     images = " You can add a picture." if cfg.get("images") else ""
-    view.add_item(panel(
-        text("## 💭 Confessions\nSay what you can't say with your name on it. Press **Confess**, type it in, and "
-             f"SYKE posts it without your name.{images} People reply in the thread under it."),
-        line(),
-        controls(ConfessButton("new")),
-        text(subtext("🔒 Members can't see who posted. Staff can, if a confession breaks the rules.")),
-        colour=BRAND))
+    return ("Say what you can't say with your name on it. Press **Confess**, type it in, and SYKE posts it without "
+            f"your name.{images} People reply in the thread under it.")
+
+
+def panel_card(cfg: dict, guild=None) -> discord.ui.LayoutView:
+    look = cfg.get("look") or {}
+    view = discord.ui.LayoutView(timeout=None)
+    items = looks.card(look, title=(look.get("title") or PANEL_TITLE)[:256], body=look.get("text") or panel_text(cfg),
+                       controls=[controls(ConfessButton("new"))], guild=guild, footer=PANEL_FOOTER)
+    view.add_item(panel(*items, colour=discord.Colour(looks.colour_of(look.get("colour"), BRAND.value))))
     return view
 
 
@@ -337,9 +344,21 @@ class Confessions(commands.Cog, name="Confessions"):
         if cfg.get("panel"):
             with contextlib.suppress(discord.HTTPException):
                 await channel.get_partial_message(cfg["panel"]).delete()
-        sent = await channel.send(view=panel_card(cfg))
+        sent = await channel.send(view=panel_card(cfg, guild))
         self.bot.storage.update_config(guild.id, CONFIG, panel=sent.id)
         return sent
+
+    async def refresh_panel(self, guild) -> bool:
+        """Redraw the posted panel in place, after its look changed. False if there's no panel to redraw."""
+        cfg = settings(self.bot.storage, guild.id)
+        channel = guild.get_channel(cfg.get("channel") or 0)
+        if channel is None or not cfg.get("panel"):
+            return False
+        try:
+            await channel.get_partial_message(cfg["panel"]).edit(view=panel_card(cfg, guild))
+        except discord.NotFound:
+            return bool(await self.post_panel(guild))
+        return True
 
     @confess.command(name="who", aliases=["author"], help="Who wrote a confession (staff only)")
     @moderator("manage_messages")

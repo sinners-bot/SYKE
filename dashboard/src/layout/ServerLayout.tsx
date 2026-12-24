@@ -28,7 +28,7 @@ const ADMIN_NAV: Group[] = [
     { to: "autoreplies", label: "Auto-replies", icon: "autoreplies" },
     { to: "rolemenus", label: "Role menus", icon: "rolemenus" },
     { to: "colours", label: "Colours", icon: "colours" },
-    { to: "embeds", label: "Embeds", icon: "embeds" },
+    { to: "studio", label: "Embed studio", icon: "embeds" },
   ] },
   { title: "Members", items: [
     { to: "settings/welcome", label: "Welcome cards", icon: "welcome" },

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
+import { PageHead } from "../ui/kit";
 import { api, ApiError, type Colour, type Me, type Palette } from "../api";
 import { Loading } from "./Servers";
 import { LoginFirst } from "./AdminNav";
@@ -48,11 +49,10 @@ export default function ColoursPage({ me }: { me: Me | null }) {
 
   return (
     <section className="page">
-      <h1 className="page-title">Colours</h1>
-      <p className="lede">
+      <PageHead title="Colours" lede={<>
         The name colours members pick from. {data.palette.length} of {data.max}.{" "}
         {data.gradients ? "This server can use gradients." : "Gradients unlock at Boost Level 2."}
-      </p>
+      </>} actions={<Link className="btn small ghost" to={`/servers/${id}/studio?panel=colours`}>Design the menu</Link>} />
 
       {data.palette.length === 0 ? (
         <div className="empty">

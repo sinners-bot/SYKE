@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ChevronRight, Palette } from "lucide-react";
 import {
   api,
   ApiError,
@@ -125,8 +126,18 @@ export function SectionForm({
     <form className="form" onSubmit={save}>
       {!bare && <PageHead title={section.name} lede={section.blurb} />}
       <Note note={toast} onDone={() => setStatus(null)} />
+      {section.studio && (
+        <Link className="studio-link" to={`/servers/${serverId}/studio?panel=${section.studio}`}>
+          <Palette size={20} aria-hidden="true" />
+          <span>
+            <strong>Design the message in the Embed studio</strong>
+            <span className="muted small">Title, text, colour, pictures and GIFs, with a live preview.</span>
+          </span>
+          <ChevronRight size={18} aria-hidden="true" />
+        </Link>
+      )}
       <div className={bare ? "form-fields" : "card form-card"}>
-      {section.fields.map((f) => (
+      {section.fields.filter((f) => !f.studio).map((f) => (
         <Control
           key={f.key}
           field={f}

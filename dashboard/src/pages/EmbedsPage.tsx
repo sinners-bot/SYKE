@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import { api, ApiError, type EmbedDraft, type EmbedField, type Me } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { api, ApiError, type EmbedDraft, type EmbedField, type Library, type Me } from "../api";
 import { Loading } from "./Servers";
 import { LoginFirst } from "./AdminNav";
 import { useSettings } from "./SettingsPage";
+import { DiscordPreview, type MentionCtx } from "../ui/discord";
+import { PicturePicker } from "../ui/media";
+import { PageHead } from "../ui/kit";
 
 const EMPTY: EmbedDraft = { content: "", embed: { title: "", description: "", colour: "#8b5cf6", fields: [] }, buttons: [] };
 
@@ -16,11 +20,17 @@ export default function EmbedsPage({ me }: { me: Me | null }) {
   const [saved, setSaved] = useState<{ name: string; data: EmbedDraft }[]>([]);
   const [note, setNote] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [library, setLibrary] = useState<Library | null>(null);
 
   useEffect(() => {
     if (!me?.user) return;
     api.savedEmbeds(id).then((s) => setSaved(s.saved)).catch(() => undefined);
+    api.studio(id).then(setLibrary).catch(() => undefined);
   }, [id, me]);
+  const ctx: MentionCtx = useMemo(() => ({
+    roles: new Map((settings?.roles ?? []).map((r) => [r.id, { name: r.name, colour: r.colour }])),
+    channels: new Map((settings?.channels ?? []).map((c) => [c.id, c.name])),
+  }), [settings]);
 
   if (me && !me.user) return <LoginFirst />;
   if (!settings) return <Loading />;
@@ -64,9 +74,9 @@ export default function EmbedsPage({ me }: { me: Me | null }) {
   });
 
   return (
-    <section className="page">
-      <h1 className="page-title">Embeds</h1>
-      <p className="lede">Build a message with an embed and buttons, then post it as SYKE or update one SYKE already posted. Mentions never ping.</p>
+    <section>
+      <PageHead title="Your own embed" lede="Build a message with an embed and buttons, then post it as SYKE or update one SYKE already posted. Mentions never ping."
+        actions={<Link className="btn small ghost" to={`/servers/${id}/studio`}><ArrowLeft size={16} aria-hidden="true" /> Embed studio</Link>} />
 
       {saved.length > 0 && (
         <div className="saved">
@@ -94,8 +104,19 @@ export default function EmbedsPage({ me }: { me: Me | null }) {
             </div>
           </div>
           <Text label="Author line" value={e.author ?? ""} max={256} onChange={(v) => setE({ author: v })} />
-          <Text label="Image link" value={e.image ?? ""} max={1000} onChange={(v) => setE({ image: v })} placeholder="https://" />
-          <Text label="Thumbnail link" value={e.thumbnail ?? ""} max={1000} onChange={(v) => setE({ thumbnail: v })} placeholder="https://" />
+          {library ? (
+            <>
+              <PicturePicker id={id} label="Big picture" value={e.image ?? ""} library={library} setLibrary={setLibrary}
+                onChange={(v) => setE({ image: v })} />
+              <PicturePicker id={id} label="Corner picture" value={e.thumbnail ?? ""} library={library}
+                setLibrary={setLibrary} onChange={(v) => setE({ thumbnail: v })} />
+            </>
+          ) : (
+            <>
+              <Text label="Image link" value={e.image ?? ""} max={1000} onChange={(v) => setE({ image: v })} placeholder="https://" />
+              <Text label="Thumbnail link" value={e.thumbnail ?? ""} max={1000} onChange={(v) => setE({ thumbnail: v })} placeholder="https://" />
+            </>
+          )}
           <Text label="Footer" value={e.footer ?? ""} max={2048} onChange={(v) => setE({ footer: v })} />
           <label className="check">
             <input type="checkbox" checked={!!e.timestamp} onChange={(ev) => setE({ timestamp: ev.target.checked })} />
@@ -136,7 +157,18 @@ export default function EmbedsPage({ me }: { me: Me | null }) {
 
         <div className="preview-col">
           <span className="help">Preview</span>
-          <Preview draft={draft} />
+          <div className="dc">
+            {draft.content || e.title || e.description || e.image || e.author || (e.fields ?? []).length ? (
+              <DiscordPreview ctx={ctx} parts={{
+                kind: "embed", content: draft.content, author: e.author, timestamp: !!e.timestamp,
+                colour: e.colour || "#8b5cf6", title: e.title ?? "", text: e.description ?? "",
+                image: /^https?:\/\//.test(e.image ?? "") ? e.image ?? null : null,
+                thumbnail: /^https?:\/\//.test(e.thumbnail ?? "") ? e.thumbnail ?? null : null,
+                footer: e.footer || null, fields: (e.fields ?? []).map((f) => ({ name: f.name, value: f.value })),
+                controls: draft.buttons.map((b) => ({ type: "button" as const, label: b.label || "Button", style: "link" })),
+              }} />
+            ) : <p className="help">Start typing and it shows up here.</p>}
+          </div>
           <div className="send">
             <div className="control">
               <label className="label" htmlFor="e-ch">Post in</label>
@@ -179,44 +211,6 @@ function Text({ label, value, max, long, placeholder, onChange }: {
       ) : (
         <input id={id} value={value} maxLength={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
       )}
-    </div>
-  );
-}
-
-function Preview({ draft }: { draft: EmbedDraft }) {
-  const e = draft.embed;
-  const has = e.title || e.description || e.image || e.author || (e.fields ?? []).length;
-  return (
-    <div className="dc">
-      {draft.content && <p className="dc-content">{draft.content}</p>}
-      {has ? (
-        <div className="dc-embed" style={{ borderLeftColor: e.colour || "#8b5cf6" }}>
-          <div className="dc-body">
-            {e.author && <p className="dc-author">{e.author}</p>}
-            {e.title && <p className="dc-title">{e.title}</p>}
-            {e.description && <p className="dc-desc">{e.description}</p>}
-            {(e.fields ?? []).length > 0 && (
-              <div className="dc-fields">
-                {(e.fields ?? []).map((f, i) => (
-                  <div key={i} className={f.inline ? "dc-field inline" : "dc-field"}>
-                    <p className="dc-fname">{f.name}</p>
-                    <p className="dc-fvalue">{f.value}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-            {/^https?:\/\//.test(e.image ?? "") && <img className="dc-image" src={e.image} alt="" />}
-            {(e.footer || e.timestamp) && <p className="dc-footer">{[e.footer, e.timestamp ? "Today" : ""].filter(Boolean).join(" • ")}</p>}
-          </div>
-          {/^https?:\/\//.test(e.thumbnail ?? "") && <img className="dc-thumb" src={e.thumbnail} alt="" />}
-        </div>
-      ) : null}
-      {draft.buttons.length > 0 && (
-        <div className="dc-buttons">
-          {draft.buttons.map((b, i) => <span key={i} className="dc-btn">{b.label || "Button"} ↗</span>)}
-        </div>
-      )}
-      {!draft.content && !has && <p className="help">Start typing and it shows up here.</p>}
     </div>
   );
 }

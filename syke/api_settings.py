@@ -55,6 +55,8 @@ class Section:
     systems: tuple[str, ...] = ()  # switchboard rows that open this section
     action: str = ""               # an optional "post the panel again" button
     after: Callable[[Any, Any], None] | None = None   # tidy-up once every change in a save is written
+    studio: str = ""               # the embed studio panel that designs this section's message
+    studio_fields: tuple[str, ...] = ()   # fields the studio edits instead (the form leaves them out)
 
 
 def cfg_get(key: str, name: str, default=None):
@@ -169,7 +171,8 @@ SECTIONS: list[Section] = [
               cfg_set("welcome", "roles_channel"), "Mentioned in the card so new people find their roles."),
         Field("colors_channel", "channel", "Colours channel", cfg_get("welcome", "colors_channel"),
               cfg_set("welcome", "colors_channel")),
-    ], systems=("welcome",)),
+    ], systems=("welcome",), studio="welcome",
+       studio_fields=("title", "text", "thumbnail", "colour", "image", "footer")),
     Section("verify", "✅", "Verification", "The Verify button: which role it gives and where it lives.", [
         Field("role_id", "role", "Verified role", *_verify("role_id"), help="Leave empty to switch the button off."),
         Field("remove_role_id", "role", "Role to take away", *_verify("remove_role_id"),
@@ -183,7 +186,7 @@ SECTIONS: list[Section] = [
               any_role=True),
         Field("allow_self", "bool", "Members can verify themselves with !verify",
               cfg_get("verify_roles", "allow_self", False), cfg_set("verify_roles", "allow_self"), "Off: members use the Verify button, and !verify is staff-only."),
-    ], systems=("verify",), action="verify_panel"),
+    ], systems=("verify",), action="verify_panel", studio="verify", studio_fields=("text",)),
     Section("joinleave", "🚪", "Joins and leaves", "Announcements when people join or leave.", [
         Field("join_channel", "channel", "Joins", cfg_get("memberlog", "join_channel"),
               cfg_set("memberlog", "join_channel")),
@@ -281,7 +284,8 @@ SECTIONS: list[Section] = [
         Field("nsfw_role", "role", "NSFW tickets give", *_kind("nsfw"), help="Empty switches NSFW tickets off."),
         Field("nsfw_block", "role", "Can't ask for NSFW", *_kind_extra("nsfw", "block", many=True),
               help="Your -18 role."),
-    ], systems=("tickets",), action="tickets_panel", after=_one_ticket_kind),
+    ], systems=("tickets",), action="tickets_panel", after=_one_ticket_kind, studio="tickets",
+       studio_fields=("title", "text", "colour", "image")),
     Section("levels", "📈", "Chat levels", "XP for chatting, level-up messages and who earns nothing.", [
         Field("announce", "select", "Level-ups go", cfg_get("levels", "announce", "here"),
               cfg_set("levels", "announce"), options=(("here", "Where they leveled up"), ("channel", "One channel"),
@@ -309,7 +313,7 @@ SECTIONS: list[Section] = [
               cfg_set("confessions", "images")),
         Field("cooldown", "number", "Seconds between posts", cfg_get("confessions", "cooldown", 60),
               cfg_set("confessions", "cooldown"), "Per member.", max=86400),
-    ], systems=("confessions",), action="confess_panel"),
+    ], systems=("confessions",), action="confess_panel", studio="confessions"),
     Section("games", "🔢", "Counting and word chain", "The two chat games.", [
         Field("counting", "channel", "Counting channel", cfg_get("counting", "channel"),
               cfg_set("counting", "channel"), "Empty switches counting off."),
@@ -381,9 +385,10 @@ def section_json(storage, guild, section: Section) -> dict:
         fields.append({"key": f.key, "type": f.type, "label": f.label, "help": f.help, "value": value,
                        "max": f.max or None, "min": f.min, "placeholder": f.placeholder,
                        "options": [{"value": v, "label": label} for v, label in f.options] or None,
-                       **({"anyRole": True} if f.any_role else {})})
+                       **({"anyRole": True} if f.any_role else {}),
+                       **({"studio": True} if f.key in section.studio_fields else {})})
     return {"key": section.key, "icon": section.icon, "name": section.name, "blurb": section.blurb,
-            "fields": fields, "action": section.action or None}
+            "fields": fields, "action": section.action or None, "studio": section.studio or None}
 
 
 def choices(guild) -> dict:

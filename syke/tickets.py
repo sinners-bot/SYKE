@@ -46,6 +46,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from . import looks
 from .colors import parse_hex
 from .owners import is_owner
 from .moderation import BRAND, DANGER, OK, WARN, embed, moderator, problem
@@ -655,24 +656,21 @@ def _button(label: str, emoji: str, style: discord.ButtonStyle, custom_id: str, 
     return button
 
 
+PANEL_FOOTER = "🔒 Private: only you and staff can see your ticket"
+
+
 def panel_embed(guild, config: dict) -> discord.Embed:
     """The public panel: a plain embed the server can restyle (title, text, colour, banner)."""
     kinds = kinds_on(config) or ["support"]
     title = config.get("title") or (DEFAULT_TITLE if kinds == ["support"] else "Talk to staff")
     body = config.get("text") or DEFAULT_TEXT
-    card = discord.Embed(title=f"🎫 {title}"[:256], description=body[:4000],
-                         colour=int(config.get("colour") or 0) or BRAND)
+    card = discord.Embed(title=looks.titled(title, "🎫")[:256], description=body[:4000],
+                         colour=looks.colour_of(config.get("colour") or None, BRAND.value))
     if len(kinds) > 1:
         for kind in kinds:
             meta = KINDS[kind]
             card.add_field(name=f"{meta[1]} {meta[3]}", value=meta[4], inline=False)
-    if config.get("image"):
-        card.set_image(url=config["image"])
-    icon = getattr(getattr(guild, "icon", None), "url", None)
-    if icon:
-        card.set_thumbnail(url=icon)
-    card.set_footer(text=(config.get("footer") or "🔒 Private: only you and staff can see your ticket")[:2048])
-    return card
+    return looks.dress(card, config, guild=guild, thumb="icon", footer=PANEL_FOOTER)
 
 
 def panel_view(cog: "Tickets", config: dict) -> discord.ui.View:

@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import discord
+from . import looks
 from .style import BRAND, OK, WARN, controls, line, panel, subtext, text
 
 log = logging.getLogger("syke.verify")
 
 VERIFY_BUTTON = "syke:verify"
+LOOK_CONFIG = "verify_panel"
+PANEL_TITLE = "🚪 Verify to enter"
+PANEL_TEXT = ("Press **Verify** below.\n"
+              "SYKE gives you the role this server uses as a gate. No personality test. Yet.")
+PANEL_FOOTER = "Takes a second · you'll get access right away"
 MAX_VERIFY_TEXT = 1000
 RESET_WORDS = {"reset", "off", "clear", "default", "none"}
 
@@ -23,11 +29,12 @@ class VerifySettings:
     text: str | None = None
     panel_channel_id: int | None = None
     panel_message_id: int | None = None
+    look: dict = field(default_factory=dict, compare=False, hash=False)   # title, colour, pictures, footer
 
     @classmethod
     def load(cls, bot, guild_id: int) -> VerifySettings:
         row = bot.storage.verification(guild_id)
-        return cls(*row)
+        return cls(*row, look=dict(bot.storage.get_config(guild_id, LOOK_CONFIG) or {}))
 
 
 def _embed(title: str, body: str, *, ok: bool = True) -> discord.Embed:
@@ -129,14 +136,11 @@ def _channel_role(guild, role_id: int | None):
     return getter(role_id) if getter else None
 
 
-def panel_embed(prefix: str, settings: VerifySettings) -> discord.Embed:
-    body = settings.text or (
-        "Press **Verify** below.\n"
-        "SYKE gives you the role this server uses as a gate. No personality test. Yet."
-    )
-    embed = discord.Embed(title="Verify to enter", description=body, colour=OK)
-    embed.set_footer(text="SYKE")
-    return embed
+def panel_embed(prefix: str, settings: VerifySettings, guild=None) -> discord.Embed:
+    look = settings.look or {}
+    embed = discord.Embed(title=(look.get("title") or PANEL_TITLE)[:256], description=settings.text or PANEL_TEXT,
+                          colour=looks.colour_of(look.get("colour"), OK.value))
+    return looks.dress(embed, look, guild=guild, thumb="none", footer=PANEL_FOOTER)
 
 
 def _names(guild, settings: VerifySettings) -> tuple[str, str, str, str]:
@@ -388,15 +392,16 @@ def _can_post(guild, channel) -> bool:
     return bool(perms.send_messages and perms.embed_links)
 
 
-def panel_layout(prefix: str, settings: VerifySettings) -> discord.ui.LayoutView:
+def panel_layout(prefix: str, settings: VerifySettings, guild=None) -> discord.ui.LayoutView:
     """The public panel as a card. Its button has the persistent ID, so it works after restarts too."""
-    card = panel_embed(prefix, settings)
+    look = settings.look or {}
     persistent = VerifyView()
     button = discord.ui.Button(label="Verify", emoji="✅", style=discord.ButtonStyle.success, custom_id=VERIFY_BUTTON)
     button.callback = persistent.confirm.callback
     view = discord.ui.LayoutView(timeout=None)
-    view.add_item(panel(text(f"## 🚪 {card.title}\n{card.description}"), line(), controls(button),
-                        text(subtext("Takes a second · you'll get access right away")), colour=OK))
+    items = looks.card(look, title=(look.get("title") or PANEL_TITLE)[:256], body=settings.text or PANEL_TEXT,
+                       controls=[controls(button)], guild=guild, footer=PANEL_FOOTER)
+    view.add_item(panel(*items, colour=discord.Colour(looks.colour_of(look.get("colour"), OK.value))))
     return view
 
 
@@ -406,10 +411,10 @@ async def _edit_panel(channel, message_id: int, prefix: str, settings: VerifySet
     except (discord.NotFound, discord.Forbidden, discord.HTTPException):
         return False
     try:
-        await message.edit(content=None, embed=None, view=panel_layout(prefix, settings))
+        await message.edit(content=None, embed=None, view=panel_layout(prefix, settings, getattr(channel, "guild", None)))
     except discord.HTTPException:
         try:      # a panel posted before the card layout: keep it as an embed
-            await message.edit(embed=panel_embed(prefix, settings), view=VerifyView())
+            await message.edit(embed=panel_embed(prefix, settings, getattr(channel, "guild", None)), view=VerifyView())
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             return False
     return True
@@ -452,7 +457,7 @@ async def post_panel(bot, guild, here, prefix: str) -> discord.Embed:
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             pass
     try:
-        message = await destination.send(view=panel_layout(prefix, VerifySettings.load(bot, guild.id)))
+        message = await destination.send(view=panel_layout(prefix, VerifySettings.load(bot, guild.id), guild))
     except discord.Forbidden:
         return _embed(
             "I can't post there",

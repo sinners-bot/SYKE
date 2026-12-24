@@ -453,6 +453,19 @@ CREATE TABLE IF NOT EXISTS daily_stats (
     value    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (guild_id, day, metric, key)
 );
+CREATE TABLE IF NOT EXISTS media (                  -- pictures uploaded in the dashboard's embed studio
+    id       TEXT PRIMARY KEY,
+    guild_id INTEGER NOT NULL,
+    kind     TEXT NOT NULL,                         -- png, jpg, gif or webp
+    size     INTEGER NOT NULL,
+    width    INTEGER NOT NULL DEFAULT 0,
+    height   INTEGER NOT NULL DEFAULT 0,
+    name     TEXT NOT NULL DEFAULT '',
+    uploader INTEGER NOT NULL DEFAULT 0,
+    created  REAL NOT NULL,
+    data     BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS media_guild ON media (guild_id, created);
 CREATE TABLE IF NOT EXISTS ticket_transcripts (
     id         TEXT PRIMARY KEY,               -- random: the link is /transcripts/<id>, behind a Discord login
     guild_id   INTEGER NOT NULL,
@@ -2125,6 +2138,35 @@ class Storage:
         rows = self._read(f"SELECT {', '.join(cols)} FROM ticket_history WHERE guild_id = ? AND closed_at >= ? "
                           "ORDER BY closed_at DESC", (guild_id, since))
         return [dict(zip(cols, r)) for r in rows]
+
+    # Pictures uploaded in the embed studio
+
+    MEDIA_COLUMNS = ("id", "guild_id", "kind", "size", "width", "height", "name", "uploader", "created")
+
+    def add_media(self, media_id: str, guild_id: int, kind: str, data: bytes, *, width: int = 0, height: int = 0,
+                  name: str = "", uploader: int = 0, now: float = 0.0) -> None:
+        self._write("INSERT INTO media (id, guild_id, kind, size, width, height, name, uploader, created, data) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (media_id, guild_id, kind, len(data), width, height, name[:80], uploader, now or time.time(),
+                     data))
+
+    def media_file(self, media_id: str) -> tuple[str, bytes] | None:
+        """(kind, bytes) for one upload, for serving it."""
+        rows = self._read("SELECT kind, data FROM media WHERE id = ?", (media_id,))
+        return (rows[0][0], bytes(rows[0][1])) if rows else None
+
+    def media_list(self, guild_id: int) -> list[dict]:
+        rows = self._read(f"SELECT {', '.join(self.MEDIA_COLUMNS)} FROM media WHERE guild_id = ? "
+                          "ORDER BY created DESC", (guild_id,))
+        return [dict(zip(self.MEDIA_COLUMNS, row)) for row in rows]
+
+    def media_used(self, guild_id: int) -> tuple[int, int]:
+        """(how many uploads, total bytes) for a server."""
+        rows = self._read("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM media WHERE guild_id = ?", (guild_id,))
+        return int(rows[0][0]), int(rows[0][1])
+
+    def delete_media(self, guild_id: int, media_id: str) -> bool:
+        return self._write("DELETE FROM media WHERE guild_id = ? AND id = ?", (guild_id, media_id)) > 0
 
     # Daily counters for the dashboard's insights
 

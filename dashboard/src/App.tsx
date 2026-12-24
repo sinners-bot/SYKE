@@ -10,6 +10,7 @@ import Leaderboards from "./pages/Leaderboards";
 import ColoursPage from "./pages/ColoursPage";
 import RoleMenusPage from "./pages/RoleMenusPage";
 import EmbedsPage from "./pages/EmbedsPage";
+import StudioPage from "./pages/StudioPage";
 import TicketsPage from "./pages/TicketsPage";
 import ServerLayout from "./layout/ServerLayout";
 import Overview from "./pages/Overview";
@@ -94,6 +95,7 @@ export default function App() {
           <Route path="colours" element={<ColoursPage me={me} />} />
           <Route path="rolemenus" element={<RoleMenusPage me={me} />} />
           <Route path="embeds" element={<EmbedsPage me={me} />} />
+          <Route path="studio" element={<StudioPage me={me} />} />
         </Route>
         <Route path="*" element={<main id="main" className="shell"><NotFound /></main>} />
       </Routes>

@@ -24,6 +24,7 @@ export type FieldValue = string | number | boolean | string[] | null;
 export type Field = {
   key: string;
   anyRole?: boolean;
+  studio?: boolean;
   type:
     | "channel" | "channels" | "voice" | "category" | "role" | "roles" | "bool" | "text" | "longtext" | "number"
     | "words" | "timezone" | "colour" | "select" | "url" | "emoji";
@@ -35,7 +36,8 @@ export type Field = {
   placeholder: string;
   options: { value: string; label: string }[] | null;
 };
-export type Section = { key: string; icon: string; name: string; blurb: string; fields: Field[]; action: string | null };
+export type Section = { key: string; icon: string; name: string; blurb: string; fields: Field[]; action: string | null;
+  studio?: string | null };
 export type ChannelChoice = { id: string; name: string; category: string | null; postable: boolean };
 export type RoleChoice = { id: string; name: string; colour: string | null; assignable: boolean };
 export type Colour = { id: string; name: string; colours: string[]; gradient: boolean; label: string };
@@ -87,6 +89,26 @@ export type Tickets = {
   open: Ticket[]; closed: Ticket[]; transcripts: TranscriptRow[]; channel: string | null;
   mode: "channels" | "threads"; counter: number; said?: string;
 };
+export type Look = {
+  title: string; text: string; colour: string | null; image: string; thumbnail: string; footer: string;
+  nofooter?: boolean;
+};
+export type Control = { type: "button" | "select" | "reaction"; label: string; emoji?: string; style?: string };
+export type StudioPanel = {
+  key: string; name: string; icon: string; about: string; kind: "embed" | "card"; look: Look;
+  defaults: { title: string; text: string; footer: string; colour: string; thumbnail: string };
+  controls: Control[]; fields: (keyof Look)[]; corners: string[]; limits: Record<string, number>; emoji: string;
+  tokens: string[]; channel: { id: string; name: string } | null;
+  embedFields?: { name: string; value: string }[];
+  lines?: { id: string; emoji: string; role: string; colour: string | null; label: string }[];
+  swatches?: string[];
+};
+export type Media = { id: string; url: string; kind: string; size: number; width: number; height: number;
+  name: string; created: number };
+export type Library = { media: Media[]; uploads: boolean; maxBytes: number; maxFiles: number; used: number;
+  count: number };
+export type Studio = Library & { panels: StudioPanel[] };
+
 export type ServerDetail = {
   server: { id: string; name: string; members: number; icon: string | null; prefix: string; public: boolean };
   admin: boolean;
@@ -171,6 +193,21 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const get = <T,>(path: string) => call<T>(path);
 
+async function upload(path: string, file: Blob, name: string): Promise<Library & { item: Media }> {
+  const res = await fetch(`/api${path}`, {
+    method: "POST", credentials: "same-origin", body: file,
+    headers: { Accept: "application/json", "Content-Type": file.type || "application/octet-stream",
+      "X-Syke-Request": "1", "X-File-Name": name.replace(/[^\w .-]/g, "").slice(0, 80) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const fallback = res.status === 413 ? "That picture is too big to upload. Use a smaller one, or paste a link."
+      : "SYKE didn't answer. Try again in a moment.";
+    throw new ApiError(res.status, data.error || fallback, data.field);
+  }
+  return data;
+}
+
 export const api = {
   me: () => get<Me>("/me"),
   servers: () => get<ServerList>("/servers"),
@@ -181,6 +218,15 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(changes),
     }),
+  studio: (id: string) => get<Studio>(`/servers/${encodeURIComponent(id)}/studio`),
+  saveLook: (id: string, panel: string, look: Look) =>
+    call<{ panel: StudioPanel; said: string }>(`/servers/${encodeURIComponent(id)}/studio/${panel}`,
+      { method: "PUT", body: JSON.stringify(look) }),
+  uploadMedia: (id: string, file: Blob, name: string) => upload(`/servers/${encodeURIComponent(id)}/media`, file, name),
+  deleteMedia: (id: string, mid: string) =>
+    call<Library>(`/servers/${encodeURIComponent(id)}/media/${mid}`, { method: "DELETE" }),
+  linkMedia: (id: string, url: string) =>
+    call<{ url: string }>(`/servers/${encodeURIComponent(id)}/media/link`, { method: "POST", body: JSON.stringify({ url }) }),
   boards: (id: string) => get<Boards>(`/public/${encodeURIComponent(id)}`),
   myPage: (id: string) => get<MyPage>(`/servers/${encodeURIComponent(id)}/me`),
   myColour: (id: string, choice: { role?: string | null; random?: boolean }) =>

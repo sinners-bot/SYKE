@@ -6,6 +6,7 @@ import random
 import re
 
 import discord
+from . import looks
 from .style import BRAND
 
 CONFIG_KEY = "welcome"
@@ -151,19 +152,17 @@ def render(config: dict, member, guild, roast: str) -> tuple[str | None, discord
         template = template.rstrip() + "\n\n" + steps.strip()  # Custom text without the placeholders still gets them.
     title = fill(config.get("title") or DEFAULT_TITLE, values)[:TITLE_LIMIT]
     text = fill(template, values)[:4096]
-    colour = config.get("colour")
-    embed = discord.Embed(title=title, description=text,
-                          colour=discord.Colour(colour) if isinstance(colour, int) else BRAND)
-    if config.get("thumbnail", True):
-        avatar = getattr(getattr(member, "display_avatar", None), "url", None)
-        if avatar:
-            embed.set_thumbnail(url=avatar)
-    if config.get("image"):
-        embed.set_image(url=config["image"])
-    if config.get("footer"):
-        embed.set_footer(text=fill(config["footer"], values)[:2048])
+    embed = discord.Embed(title=title, description=text, colour=looks.colour_of(config.get("colour"), BRAND.value))
+    look = {**config, "footer": fill(config["footer"], values) if config.get("footer") else ""}
+    looks.dress(embed, look, guild=guild, member=member, thumb="avatar")
     content = getattr(member, "mention", None) if config.get("ping", True) else None
     return content, embed
+
+
+def _corner_name(value) -> str:
+    if value in (True, None, "", "avatar"):
+        return "their avatar"
+    return {"icon": "the server icon", "none": "none", False: "none"}.get(value, "a picture")
 
 
 def describe(config: dict, guild, prefix: str) -> discord.Embed:
@@ -180,7 +179,7 @@ def describe(config: dict, guild, prefix: str) -> discord.Embed:
         f"**Banner image:** {config.get('image') or 'none'}",
         f"**Footer:** {config.get('footer') or 'none'}",
         f"**Ping them:** {'yes' if config.get('ping', True) else 'no'} · "
-        f"**Avatar thumbnail:** {'yes' if config.get('thumbnail', True) else 'no'}",
+        f"**Corner picture:** {_corner_name(config.get('thumbnail', True))}",
         "",
         "Sent when someone gets verified (`!verify`, the Verify button, or an admin verifying them).",
         "**Placeholders:** " + ", ".join(f"`{{{k}}}` {v}" for k, v in PLACEHOLDERS.items()),

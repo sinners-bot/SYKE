@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
+import { Palette } from "lucide-react";
 import { api, ApiError, type Me, type Menus, type RoleMenu, type Settings } from "../api";
 import { Loading } from "./Servers";
 import { LoginFirst } from "./AdminNav";
@@ -98,6 +99,11 @@ function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel }: {
       <div className="menu-head">
         <strong>{isNew ? "New menu" : `#${menu.number}`}</strong>
         {!isNew && <span className="help">in #{channel?.name ?? "a deleted channel"}</span>}
+        {!isNew && (
+          <Link className="btn small ghost design-link" to={`/servers/${id}/studio?panel=menu-${menu.number}`}>
+            <Palette size={15} aria-hidden="true" /> Design
+          </Link>
+        )}
       </div>
       {isNew && (
         <div className="control">

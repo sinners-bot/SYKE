@@ -146,14 +146,15 @@ def add_routes(api, app: web.Application) -> None:
     prefix = "/api/v1/servers/{gid}"
     r = app.router
 
-    def guarded(handler, changing: bool = False):
+    def guarded(handler, changing: bool = False, raw: bool = False):
+        """Admins only; Problems become JSON errors. raw handlers read the request body themselves (uploads)."""
         async def run(request: web.Request) -> web.Response:
             checked = await api.admin_guild(request, changing=changing)
             if isinstance(checked, web.Response):
                 return checked
             guild, uid = checked
             try:
-                body = await request.json() if changing and request.can_read_body else {}
+                body = await request.json() if changing and not raw and request.can_read_body else {}
             except ValueError:
                 return api.json({"error": "Bad request."}, 400)
             try:
@@ -304,7 +305,7 @@ def add_routes(api, app: web.Application) -> None:
         menu = await clean_menu(guild, uid, body, None)
         number = int(data.get("next") or 1)
         menu["channel"] = channel.id
-        sent = await channel.send(embed=menu_embed(menu), view=menu_view(number, menu, guild))
+        sent = await channel.send(embed=menu_embed(menu, guild), view=menu_view(number, menu, guild))
         if menu["style"] == "reactions":
             for item in menu["items"]:
                 with contextlib.suppress(discord.HTTPException):
@@ -504,3 +505,5 @@ def add_routes(api, app: web.Application) -> None:
 
     from .api_extra import add_routes as extra_routes
     extra_routes(api, app, guarded)
+    from .api_studio import add_routes as studio_routes
+    studio_routes(api, app, guarded)

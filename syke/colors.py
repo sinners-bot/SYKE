@@ -33,6 +33,7 @@ import discord
 from discord.ext import commands
 from PIL import Image, ImageDraw, ImageFont
 
+from . import looks
 from .moderation import OK, WARN, embed, moderator, problem
 from .style import BRAND, DOT, controls, line, panel, subtext, text
 
@@ -353,18 +354,27 @@ def options_for(roles: list, emojis: dict) -> list[tuple[str, list[discord.Selec
     return parts
 
 
-def panel_view(roles: list, emojis: dict[int, str], prefix: str = "!", *, title: str = "🎨 Pick your colour",
-               closing: bool = True) -> discord.ui.LayoutView:
-    """The colour channel's message: the picture, the dropdown(s), Random and Remove."""
+PANEL_TITLE = "🎨 Pick your colour"
+PANEL_TEXT = "Your name shows in the colour you pick. Pick another to switch, any time."
+
+
+def panel_footer(prefix: str) -> str:
+    return f"Or type `{prefix}color red`, `{prefix}color 7` or `{prefix}color random`"
+
+
+def panel_view(roles: list, emojis: dict[int, str], prefix: str = "!", *, title: str = PANEL_TITLE,
+               closing: bool = True, look: dict | None = None, guild=None) -> discord.ui.LayoutView:
+    """The colour channel's message: the picture, the dropdown(s), Random and Remove. The look can change the
+    title, text, colour, corner picture and footer; the colour chart is always the big picture."""
+    look = look or {}
     view = discord.ui.LayoutView(timeout=None)
-    items = [text(f"## {title}\nYour name shows in the colour you pick. Pick another to switch, any time."),
-             discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{FILE}"))]
-    for n, (hint, options) in enumerate(options_for(roles, emojis)):
-        items.append(controls(PickColour(n, options, hint)))
-    items.append(controls(ColourButton("random"), ColourButton("remove")))
-    if closing:
-        items.append(text(subtext(f"Or type `{prefix}color red`, `{prefix}color 7` or `{prefix}color random`")))
-    view.add_item(panel(*items, colour=BRAND))
+    pickers = [controls(PickColour(n, options, hint)) for n, (hint, options) in enumerate(options_for(roles, emojis))]
+    pickers.append(controls(ColourButton("random"), ColourButton("remove")))
+    chart = discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{FILE}"))
+    items = looks.card(look, title=(look.get("title") or title)[:256], body=look.get("text") or PANEL_TEXT,
+                       controls=[], guild=guild, footer=panel_footer(prefix) if closing else "",
+                       extra=[chart, *pickers], image=False)
+    view.add_item(panel(*items, colour=discord.Colour(looks.colour_of(look.get("colour"), BRAND.value))))
     return view
 
 
@@ -374,7 +384,9 @@ async def build_panel(bot, guild, prefix: str = "!") -> tuple[discord.ui.LayoutV
         return None
     emojis = await SWATCHES.get(bot, [style_of(r) for r in roles])
     image = await asyncio.to_thread(render, tuple((r.name, style_of(r)) for r in roles))
-    return panel_view(roles, emojis, prefix), discord.File(io.BytesIO(image), filename=FILE)
+    look = config(bot.storage, guild.id).get("look") or {}
+    return (panel_view(roles, emojis, prefix, look=look, guild=guild),
+            discord.File(io.BytesIO(image), filename=FILE))
 
 
 async def post_panel(bot, guild, channel, prefix: str = "!") -> discord.Message | None:

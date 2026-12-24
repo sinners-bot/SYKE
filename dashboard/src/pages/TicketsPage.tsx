@@ -49,7 +49,10 @@ export default function TicketsPage() {
     <>
       <PageHead title="Tickets" lede={data ? `${data.counter} opened in total. ${data.mode === "channels" ?
         "Each ticket gets its own private channel." : "Tickets open as private threads."}` : undefined}
-        actions={<Link className="btn small ghost" to={`/servers/${id}/settings/tickets`}>Ticket settings</Link>} />
+        actions={<>
+          <Link className="btn small ghost" to={`/servers/${id}/studio?panel=tickets`}>Design the panel</Link>
+          <Link className="btn small ghost" to={`/servers/${id}/settings/tickets`}>Ticket settings</Link>
+        </>} />
       <Note note={note} onDone={() => setNote(null)} />
       {error && <Failed text={error} retry={reload} />}
       {!data && !error && <Skeleton rows={5} />}
