@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from .casino_art import WHITE, Canvas, glow_shape, neon_text, radial
 
@@ -123,54 +123,151 @@ def pronouns_move(cv: Canvas, t: float, accent: tuple) -> None:
     twinkles(cv, t, [(470, 52, 9, 0), (760, 70, 7, .3), (748, 214, 10, .55), (482, 210, 6, .8)], [PINK, MINT, LILAC])
 
 
-# ── age: a birthday cake with flickering candles ──────────────────────────
+# ── age: a two-tier birthday cake with flickering candles ─────────────────
 
 CAKE_X = 612
+CANDLES = [(612, 98), (589, 104), (635, 104)]   # (x, base y): the middle one stands further back, so it goes first
+CANDLE_H = 30
+
+
+def _mix(a: tuple, b: tuple, k: float) -> tuple:
+    return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
+
+
+def _cylinder_side(cv: Canvas, cx: float, top: float, bottom: float, rx: float, ry: float, colour: tuple) -> None:
+    """A tier's side, lit from the upper left: darker towards the edges, with a soft shine left of centre."""
+    w, h = int(2 * rx * cv.S), int((bottom - top + ry) * cv.S)
+    row = Image.new("RGBA", (w, 1))
+    for x in range(w):
+        u = (x + .5) / w * 2 - 1                         # -1 at the left edge, 1 at the right
+        face = math.sqrt(max(0.0, 1 - u * u))
+        light = .5 + .42 * face - .16 * u
+        shine = .22 * math.exp(-((u + .42) / .16) ** 2)
+        c = tuple(min(255, int(colour[i] * light + 255 * shine)) for i in range(3))
+        row.putpixel((x, 0), c + (255,))
+    side = row.resize((w, h), Image.NEAREST)
+    mask = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(mask)
+    d.rectangle((0, 0, w - 1, int((bottom - top) * cv.S)), fill=255)
+    d.ellipse((0, int((bottom - top - ry) * cv.S), w - 1, h - 1), fill=255)
+    side.putalpha(mask)
+    cv.paste(side, cx - rx, top)
+
+
+def _arc(cx: float, cy: float, rx: float, ry: float, a0: float, a1: float, n: int = 40) -> list[tuple[float, float]]:
+    return [(cx + rx * math.cos(a0 + (a1 - a0) * i / n), cy + ry * math.sin(a0 + (a1 - a0) * i / n))
+            for i in range(n + 1)]
+
+
+def _tier(cv: Canvas, cx: float, top: float, bottom: float, rx: float, ry: float, side: tuple, coat: tuple,
+          drips: list[tuple[float, float]], pearl: tuple) -> None:
+    _cylinder_side(cv, cx, top, bottom, rx, ry, side)
+    # the top coat, poured on: a band round the front edge with drips running down
+    hi = _mix(coat, (255, 255, 255), .35)
+    band = _arc(cx, top, rx, ry, 0, math.pi) + _arc(cx, top + 7, rx * .995, ry, math.pi, 0)
+    cv.polygon(band, fill=coat)
+    for angle, length in drips:
+        x, y = cx + rx * math.cos(angle), top + ry * math.sin(angle)
+        w = 4.8 * (.35 + .65 * math.sin(angle))
+        cv.rrect((x - w, y, x + w, y + length), w, fill=coat)
+        cv.circle(x, y + length - w * .2, w * 1.12, fill=coat)
+        cv.line([(x - w * .45, y + 3), (x - w * .45, y + length - w)], fill=hi, width=max(.8, w * .4))
+    cv.ellipse((cx - rx, top - ry, cx + rx, top + ry), fill=_mix(coat, (255, 255, 255), .08))
+    veil(cv, lambda v: v.ellipse((cx - rx * .78, top - ry * .72, cx + rx * .1, top + ry * .05),
+                                 fill=(255, 255, 255, 34)))
+    # piped pearls round the bottom
+    for i in range(15):
+        angle = math.pi * (.04 + .92 * i / 14)
+        x, y = cx + rx * math.cos(angle), bottom + ry * math.sin(angle)
+        r = 3 + 1.6 * math.sin(angle)
+        cv.circle(x, y, r, fill=_mix(pearl, (0, 0, 0), .18))
+        cv.circle(x - r * .15, y - r * .2, r * .85, fill=pearl)
+        cv.circle(x - r * .35, y - r * .4, r * .3, fill=(255, 255, 255))
+
+
+def _rosette(cv: Canvas, x: float, y: float, r: float, cream: tuple) -> None:
+    cv.circle(x, y + r * .25, r, fill=_mix(cream, (0, 0, 0), .2))
+    cv.circle(x, y, r, fill=cream)
+    swirl = [(x + r * .62 * (1 - k / 14) * math.cos(k * .9), y + r * .5 * (1 - k / 14) * math.sin(k * .9))
+             for k in range(15)]
+    cv.line(swirl, fill=_mix(cream, (120, 60, 110), .3), width=1.1)
+    cv.circle(x - r * .35, y - r * .4, r * .22, fill=(255, 255, 255))
+
+
+def _cherry(cv: Canvas, x: float, y: float) -> None:
+    cv.line([(x, y - 5), (x + 4, y - 13)], fill=(70, 120, 50), width=1.6)
+    cv.circle(x, y, 6.2, fill=(150, 10, 40))
+    cv.circle(x - .6, y - .6, 5.4, fill=(214, 28, 62))
+    cv.circle(x - 2.2, y - 2.4, 1.7, fill=(255, 190, 200))
+
+
+def _candle(cv: Canvas, x: float, base: float, accent: tuple) -> None:
+    top = base - CANDLE_H
+    stick = Canvas(14, CANDLE_H + 6, S, origin=(x - 7, top - 3))
+    stick.rrect((x - 5, top, x + 5, base + 2), 2, fill=(252, 249, 255))
+    for k in range(-1, 6):                             # a spiral stripe
+        y = top + k * 7
+        stick.polygon([(x - 5, y + 6), (x + 5, y), (x + 5, y + 3.5), (x - 5, y + 9.5)],
+                      fill=accent if k % 2 else PINK)
+    veil(stick, lambda v: v.rect((x + 2.4, top, x + 5, base + 2), fill=(40, 20, 60, 46)))   # shade on the right
+    cv.over(stick)
+    cv.ellipse((x - 5, top - 1.8, x + 5, top + 1.8), fill=(255, 255, 255))
+    cv.rrect((x - 5.4, top - .5, x - 2.4, top + 7), 1.5, fill=(255, 252, 240))  # a wax drip
+    cv.line([(x, top - 1), (x + .6, top - 6)], fill=(50, 34, 30), width=1.4)
 
 
 def age_still(cv: Canvas, accent: tuple) -> None:
     cx = CAKE_X
-    veil(cv, lambda v: v.ellipse((cx - 136, 200, cx + 136, 228), fill=(255, 255, 255, 16), outline=accent + (110,),
-                                 width=2))
-    for box, fill, icing in (((cx - 112, 138, cx + 112, 208), (62, 34, 100), (255, 128, 196)),
-                             ((cx - 74, 92, cx + 74, 142), (78, 44, 124), LILAC)):
-        glow_shape(cv, box, 8, lambda g, b=box: g.rrect(b, 14, outline=accent + (200,), width=4))
-        cv.rrect(box, 14, fill=fill, outline=accent, width=2.2)
-        x0, y0, x1, _ = box
-        pts = [(x0 + 4, y0 + 2), (x1 - 4, y0 + 2)]
-        drips = 7 if x1 - x0 > 200 else 5
-        step = (x1 - x0 - 16) / drips
-        for k in range(drips, -1, -1):        # wavy icing, right to left, with drips hanging down
-            x = x0 + 8 + k * step
-            deep = 16 if k % 2 else 9
-            pts += [(x + step * .25, y0 + 10), (x, y0 + deep), (x - step * .25, y0 + 10)]
-        cv.polygon(pts, fill=icing)
-    sprinkles = [(-80, 176, MINT), (-46, 190, GOLD), (-10, 172, WHITE), (30, 188, MINT), (66, 174, GOLD),
-                 (92, 192, PINK), (-40, 124, GOLD), (8, 130, MINT), (44, 122, PINK)]
-    for dx, y, colour in sprinkles:
-        cv.rrect((cx + dx - 5, y - 2, cx + dx + 5, y + 2), 2, fill=colour)
-    for dx in (-40, 0, 40):
-        x = cx + dx
-        cv.rrect((x - 6, 58, x + 6, 94), 3, fill=(250, 246, 255))
-        for k in range(3):
-            y = 62 + k * 11
-            cv.polygon([(x - 6, y + 4), (x + 6, y), (x + 6, y + 4), (x - 6, y + 8)], fill=accent if k % 2 else PINK)
-        cv.line([(x, 50), (x, 58)], fill=(60, 40, 40), width=1.6)
+    # the stand: a white plate on a short stem
+    cv.ellipse((cx - 44, 240, cx + 44, 254), fill=(196, 186, 214))
+    cv.ellipse((cx - 44, 238, cx + 44, 250), fill=(236, 230, 246))
+    cv.polygon([(cx - 10, 222), (cx + 10, 222), (cx + 16, 244), (cx - 16, 244)], fill=(214, 206, 230))
+    cv.ellipse((cx - 142, 202, cx + 142, 236), fill=(190, 178, 210))
+    cv.ellipse((cx - 142, 198, cx + 142, 230), fill=(244, 240, 252))
+    veil(cv, lambda v: v.ellipse((cx - 124, 202, cx + 124, 228), fill=(60, 30, 70, 70)))        # the cake's shadow
+    # the bottom tier: strawberry with chocolate drips and a gold ribbon
+    _tier(cv, cx, 150, 206, 112, 19, (238, 118, 168), (96, 50, 40),
+          [(.25, 18), (.55, 30), (.9, 14), (1.2, 26), (1.5, 20), (1.85, 31), (2.15, 16), (2.5, 27), (2.85, 13)],
+          (255, 236, 244))
+    ribbon = _arc(cx, 188, 112, 19, 0, math.pi) + _arc(cx, 196, 112, 19, math.pi, 0)
+    cv.polygon(ribbon, fill=(232, 176, 70))
+    cv.line(_arc(cx, 189, 111, 19, .05, math.pi - .05), fill=(255, 226, 150), width=1.2)
+    sprinkles = [(-96, 156, MINT), (-84, 162, GOLD), (-60, 165, WHITE), (84, 163, PINK), (96, 157, MINT),
+                 (70, 166, GOLD), (-30, 167, PINK), (36, 168, MINT), (0, 169, GOLD), (-104, 151, PINK), (104, 150, GOLD)]
+    for i, (dx, y, colour) in enumerate(sprinkles):
+        a = i * 1.3
+        x0, y0 = cx + dx - 3.4 * math.cos(a), y - 1.6 * math.sin(a)
+        cv.line([(x0, y0), (x0 + 6.8 * math.cos(a), y0 + 3.2 * math.sin(a))], fill=colour, width=2.4)
+    # the top tier: lilac with cream drips
+    _tier(cv, cx, 100, 150, 74, 13, (176, 146, 246), (252, 244, 250),
+          [(.3, 12), (.7, 22), (1.1, 15), (1.45, 24), (1.8, 13), (2.2, 21), (2.7, 11)], (255, 250, 255))
+    for k in range(9):                                 # rosettes round the back of the top
+        angle = math.pi + math.pi * (k + .5) / 9
+        _rosette(cv, cx + 66 * math.cos(angle), 100 + 11 * math.sin(angle), 5.2, (255, 214, 232))
+    for x, base in CANDLES:
+        _candle(cv, x, base, accent)
+    for k in range(7):                                 # and round the front
+        angle = math.pi * (k + .5) / 7
+        _rosette(cv, cx + 68 * math.cos(angle), 100 + 12 * math.sin(angle), 6, (255, 214, 232))
+    for angle in (math.pi * .22, math.pi * .5, math.pi * .78):
+        _cherry(cv, cx + 52 * math.cos(angle), 104 + 9 * math.sin(angle))
 
 
 def age_move(cv: Canvas, t: float, accent: tuple) -> None:
-    for j, dx in enumerate((-40, 0, 40)):
-        x = CAKE_X + dx
+    for j, (x, base) in enumerate(CANDLES):
+        root = base - CANDLE_H - 5
         grow = 1 + .14 * wave(t, 2, j * .31) + .07 * wave(t, 5, j * .17)
         sway = 2.4 * wave(t, 3, j * .23)
-        h, w = 22 * grow, 7.5
-        tip = (x + sway, 50 - h)
-        flame = [tip, (x + w + sway * .3, 44), (x + w * .8, 49), (x, 52), (x - w * .8, 49), (x - w + sway * .3, 44)]
-        glow_shape(cv, (x - 18, 22, x + 18, 58), 10, lambda g, gx=x, gh=h: g.circle(gx, 44 - gh * .25, 13,
-                                                                                    fill=(255, 190, 80, 170)))
+        h, w = 22 * grow, 6.8
+        tip = (x + sway, root - h)
+        glow_shape(cv, (x - 18, root - 34, x + 18, root + 6), 10,
+                   lambda g, gx=x, gy=root - h * .3: g.circle(gx, gy, 12, fill=(255, 190, 80, 170)))
+        flame = [tip, (x + w + sway * .3, root - 6), (x + w * .8, root - 1), (x, root + 2), (x - w * .8, root - 1),
+                 (x - w + sway * .3, root - 6)]
         cv.polygon(flame, fill=(255, 172, 64))
-        inner = [(x + sway * .6, 50 - h * .55), (x + 3.4, 46), (x, 50), (x - 3.4, 46)]
+        inner = [(x + sway * .6, root - h * .55), (x + 3.2, root - 4), (x, root), (x - 3.2, root - 4)]
         cv.polygon(inner, fill=(255, 246, 200))
+        cv.circle(x, root + .5, 2, fill=(110, 150, 255))         # the blue at the base of a candle flame
     twinkles(cv, t, [(476, 60, 9, .1), (752, 48, 8, .45), (764, 168, 7, .7), (470, 172, 6, .9)], [GOLD, PINK, MINT])
 
 
@@ -338,27 +435,50 @@ def _base(b: Banner, lit: bool) -> Image.Image:
     return cv.img
 
 
-def frames(key: str) -> list[Image.Image]:
+def _render(key: str) -> tuple[list[Image.Image], list[bool], dict[bool, Image.Image]]:
+    """Every frame, whether the sign was lit in it, and the two still backgrounds (lit and flickered off)."""
     b = BANNERS[key]
-    lit, dim = _base(b, True), _base(b, False)
-    out = []
+    bases = {True: _base(b, True), False: _base(b, False)}
+    flat = {lit: img.resize((W, H), Image.LANCZOS).convert("RGB") for lit, img in bases.items()}
+    shots, lits = [], []
     for i in range(FRAMES):
+        lit = i not in (27, 29)                         # the neon sign flickers once a loop
         cv = Canvas(W, H, S)
-        cv.img = (dim if i in (27, 29) else lit).copy()      # the neon sign flickers once a loop
+        cv.img = bases[lit].copy()
         cv.d = ImageDraw.Draw(cv.img)
         b.move(cv, i / FRAMES, b.accent)
         assert cv.img.getchannel("A").getextrema()[0] == 255, f"{key}: frame {i} has see-through pixels"
-        out.append(cv.img.resize((W, H), Image.LANCZOS).convert("RGB"))
-    return out
+        shots.append(cv.img.resize((W, H), Image.LANCZOS).convert("RGB"))
+        lits.append(lit)
+    return shots, lits, flat
+
+
+def frames(key: str) -> list[Image.Image]:
+    return _render(key)[0]
 
 
 def gif(key: str) -> bytes:
-    shots = frames(key)
-    sample = Image.new("RGB", (W, H * 6))
-    for k, shot in enumerate(shots[::6]):
-        sample.paste(shot, (0, H * k))
-    palette = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
-    coded = [s.quantize(palette=palette, dither=Image.Dither.NONE) for s in shots]
+    """A GIF has 256 colours, so smooth shading would come out in stripes. The still parts are dithered once and
+    reused in every frame (so they stay identical and cost nothing after the first frame); only what moves is
+    coded plainly."""
+    shots, lits, flat = _render(key)
+    # the palette is picked from a few frames, with the picture side counted three times over so the art
+    # gets more of the 256 colours than the plain background does
+    picks = shots[::6]
+    sample = Image.new("RGB", (W, H * len(picks) * 2))
+    for k, shot in enumerate(picks):
+        sample.paste(shot, (0, H * 2 * k))
+        art = shot.crop((W - 360, 0, W, H))
+        sample.paste(art, (0, H * (2 * k + 1)))
+        sample.paste(art, (360, H * (2 * k + 1)))
+    palette = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT, kmeans=1)
+    still = {lit: img.quantize(palette=palette, dither=Image.Dither.FLOYDSTEINBERG) for lit, img in flat.items()}
+    coded = []
+    for shot, lit in zip(shots, lits):
+        frame = shot.quantize(palette=palette, dither=Image.Dither.NONE)
+        unchanged = ImageChops.difference(shot, flat[lit]).convert("L").point(lambda v: 255 if v == 0 else 0)
+        frame.paste(still[lit], (0, 0), unchanged)
+        coded.append(frame)
     buf = io.BytesIO()
     coded[0].save(buf, "GIF", save_all=True, append_images=coded[1:], duration=MS, loop=0, disposal=1)
     return buf.getvalue()
