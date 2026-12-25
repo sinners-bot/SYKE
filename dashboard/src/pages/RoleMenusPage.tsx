@@ -29,6 +29,7 @@ const BANNER_WORDS: [string, RegExp][] = [
   ["age", /\bages?\b|birthday|\b1[38]\+/i],
   ["location", /location|countr|region|continent|time ?zone|where/i],
   ["pings", /\bpings?\b|notif|alert/i],
+  ["games", /\bgam(e|es|ing|er|ers)\b/i],
 ];
 const bannerFor = (title: string) => BANNER_WORDS.find(([, words]) => words.test(title))?.[0];
 

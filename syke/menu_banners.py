@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from .casino_art import WHITE, Canvas, glow_shape, neon_text, radial
+from .casino_art import WHITE, Canvas, glow_shape, gradient, neon_text, radial
 
 W, H = 800, 260
 FRAMES, MS = 36, 70                   # a 2.5 second loop
@@ -31,9 +31,10 @@ VIOLET = (167, 139, 250)
 GOLD = (255, 200, 90)
 MINT = (94, 240, 200)
 PINK = (255, 105, 160)
+SKY = (96, 196, 255)
 
 OUT = Path(__file__).resolve().parent.parent / "dashboard" / "public" / "banners"
-NAMES = {"pronouns": "Pronouns", "age": "Age", "location": "Location", "pings": "Pings"}
+NAMES = {"pronouns": "Pronouns", "age": "Age", "location": "Location", "pings": "Pings", "games": "Games"}
 
 
 def banner_url(base: str, key: str) -> str:
@@ -402,11 +403,129 @@ def pings_move(cv: Canvas, t: float, accent: tuple) -> None:
     twinkles(cv, t, [(474, 56, 8, .15), (762, 140, 7, .5), (470, 200, 9, .7), (748, 218, 6, .95)], [PINK, LILAC, MINT])
 
 
+# ── games: a controller, its buttons pressed in turn ──────────────────────
+
+PAD = (612, 128)                        # the controller's centre
+
+
+def _ellipse_pts(cx: float, cy: float, rx: float, ry: float, tilt: float, n: int = 48) -> list[tuple[float, float]]:
+    c, s_ = math.cos(tilt), math.sin(tilt)
+    return [(cx + rx * math.cos(a) * c - ry * math.sin(a) * s_, cy + rx * math.cos(a) * s_ + ry * math.sin(a) * c)
+            for a in (2 * math.pi * i / n for i in range(n))]
+
+
+def _button(cv: Canvas, x: float, y: float, r: float, colour: tuple, pressed: bool) -> None:
+    if pressed:
+        glow_shape(cv, (x - r * 2, y - r * 2, x + r * 2, y + r * 2), 9,
+                   lambda g: g.circle(x, y, r * 1.3, fill=colour + (230,)))
+    drop = 1.6 if pressed else 0
+    cv.circle(x, y + 2.4, r, fill=tuple(int(c * .35) for c in colour))           # the side of the button
+    face = colour if pressed else tuple(int(c * .78) for c in colour)
+    cv.circle(x, y + drop, r, fill=face)
+    cv.circle(x - r * .3, y - r * .35 + drop, r * .32, fill=tuple(min(255, c + 110) for c in face))
+
+
+def _stick(cv: Canvas, x: float, y: float, dx: float, dy: float) -> None:
+    cv.circle(x, y, 18, fill=(16, 11, 30))
+    cv.circle(x, y, 18, outline=(70, 58, 110), width=1.4)
+    cx, cy = x + dx, y + dy
+    cv.circle(cx, cy + 2, 13, fill=(20, 14, 36))
+    cv.circle(cx, cy, 13, fill=(64, 54, 100))
+    cv.circle(cx, cy, 9.5, fill=(48, 40, 80))
+    cv.circle(cx - 3.5, cy - 4, 3.4, fill=(120, 108, 170))
+
+
+def games_still(cv: Canvas, accent: tuple) -> None:
+    pass
+
+
+def games_move(cv: Canvas, t: float, accent: tuple) -> None:
+    # the controller is drawn on its own layer, then floats and tilts a little
+    pad = Canvas(300, 210, S)
+    cx, cy = 150, 100
+    shape = [_ellipse_pts(cx - 82, cy + 22, 34, 52, math.radians(-24)),
+             _ellipse_pts(cx + 82, cy + 22, 34, 52, math.radians(24))]
+    mask = Image.new("L", pad.img.size, 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle(pad.p(cx - 100, cy - 52, cx + 100, cy + 30), radius=int(42 * S), fill=255)
+    for pts in shape:
+        md.polygon([tuple(pad.p(x, y)) for x, y in pts], fill=255)
+    # a neon rim in the banner's colour, with its glow
+    rim = mask.filter(ImageFilter.MaxFilter(5))
+    halo = rim.filter(ImageFilter.GaussianBlur(9 * S)).point(lambda v: int(v * .7))
+    pad.img.alpha_composite(Image.merge("RGBA", (*[Image.new("L", mask.size, c) for c in accent], halo)))
+    pad.img.paste(Image.new("RGBA", mask.size, accent + (255,)), (0, 0), rim)
+    pad.d = ImageDraw.Draw(pad.img)
+    for side in (-1, 1):                    # the shoulder buttons, peeking out behind the top corners
+        x = cx + side * 62
+        pad.rrect((x - 24, cy - 61, x + 24, cy - 40), 9, fill=(46, 38, 80))
+        pad.rrect((x - 22, cy - 59, x + 22, cy - 52), 4, fill=(84, 72, 130))
+    body = gradient(mask.width, mask.height, (78, 64, 126), (30, 22, 56))
+    pad.img.paste(body, (0, 0), mask)
+    shine = Image.new("L", mask.size, 0)
+    ImageDraw.Draw(shine).rounded_rectangle(pad.p(cx - 84, cy - 48, cx + 84, cy - 26), radius=int(18 * S),
+                                            fill=26)
+    pad.img.alpha_composite(Image.merge("RGBA", (*[Image.new("L", mask.size, 255)] * 3,
+                                                 ImageChops.multiply(shine, mask))))
+    pad.d = ImageDraw.Draw(pad.img)
+    # the light bar and the two small menu buttons
+    beat = .55 + .45 * (.5 + .5 * wave(t, 2))
+    glow_shape(pad, (cx - 18, cy - 44, cx + 18, cy - 30), 6,
+               lambda g: g.rrect((cx - 14, cy - 40, cx + 14, cy - 34), 3, fill=accent + (int(220 * beat),)))
+    pad.rrect((cx - 14, cy - 40, cx + 14, cy - 34), 3, fill=tuple(min(255, int(c * (.6 + .4 * beat)) + 30)
+                                                                   for c in accent))
+    for side in (-1, 1):
+        pad.rrect((cx + side * 18 - 6, cy - 22, cx + side * 18 + 6, cy - 17), 2.5, fill=(18, 12, 32))
+    # the d-pad, pressed in turn
+    dx, dy = cx - 60, cy - 12
+    arms = {"up": (dx - 7, dy - 22, dx + 7, dy - 6), "down": (dx - 7, dy + 6, dx + 7, dy + 22),
+            "left": (dx - 22, dy - 7, dx - 6, dy + 7), "right": (dx + 6, dy - 7, dx + 22, dy + 7)}
+    pressed_dir = ["up", "right", "down", "left"][int(t * 4 + .5) % 4] if (t * 4 + .5) % 1 < .45 else None
+    pad.rrect((dx - 7, dy - 22, dx + 7, dy + 22), 3, fill=(14, 10, 26))
+    pad.rrect((dx - 22, dy - 7, dx + 22, dy + 7), 3, fill=(14, 10, 26))
+    for name, box in arms.items():
+        x0, y0, x1, y1 = box
+        lit = name == pressed_dir
+        pad.rrect((x0 + 1, y0 + 1, x1 - 1, y1 - 1), 2.5, fill=accent if lit else (70, 60, 110))
+    pad.circle(dx, dy, 4, fill=(30, 24, 52))
+    # the four face buttons, pressed one after another
+    bx, by = cx + 60, cy - 12
+    turn = int(t * 4) % 4
+    down = (t * 4) % 1 < .45
+    for k, ((ox, oy), colour) in enumerate(zip(((0, -17), (17, 0), (0, 17), (-17, 0)), (MINT, PINK, GOLD, VIOLET))):
+        _button(pad, bx + ox, by + oy, 8.5, colour, down and k == turn)
+    # thumbsticks: the right one circles, the left one twitches
+    a = 2 * math.pi * t
+    _stick(pad, cx - 30, cy + 16, 1.5 * wave(t, 3), 1.2 * wave(t, 2, .3))
+    _stick(pad, cx + 30, cy + 16, 4.2 * math.cos(a), 4.2 * math.sin(a))
+    # little shapes floating up at its sides, behind it
+    for k, (x, colour, size) in enumerate(((472, MINT, 5), (490, GOLD, 4), (754, PINK, 5), (772, VIOLET, 4),
+                                           (481, accent, 3.5), (763, MINT, 3.5))):
+        p = (t + k / 6) % 1
+        y = 210 - 150 * p
+        alpha = int(230 * math.sin(math.pi * p))
+        if alpha < 10:
+            continue
+        drift = 6 * math.sin(2 * math.pi * (p + k * .2))
+        if k % 2:
+            veil(cv, lambda v, x=x + drift, y=y, c=colour, a=alpha, z=size: (
+                v.rect((x - z, y - z * .32, x + z, y + z * .32), fill=c + (a,)),
+                v.rect((x - z * .32, y - z, x + z * .32, y + z), fill=c + (a,))))
+        else:
+            veil(cv, lambda v, x=x + drift, y=y, c=colour, a=alpha, z=size: v.rrect((x - z, y - z, x + z, y + z),
+                                                                                  1.5, fill=c + (a,)))
+    turned = pad.img.rotate(2.2 * wave(t, 1), resample=Image.BICUBIC, expand=True)
+    lift = 5 * wave(t, 1, .25)
+    cv.paste(turned, PAD[0] - turned.width / (2 * S), PAD[1] + lift - turned.height / (2 * S))
+    twinkles(cv, t, [(478, 52, 8, .1), (758, 46, 9, .45), (764, 196, 7, .7), (472, 206, 6, .9)], [SKY, PINK, MINT])
+
+
 BANNERS: dict[str, Banner] = {
     "pronouns": Banner("Pronouns", "Let people know how to refer to you", VIOLET, pronouns_still, pronouns_move),
     "age": Banner("Age", "Pick your age range", GOLD, age_still, age_move),
     "location": Banner("Location", "Where in the world are you?", MINT, location_still, location_move),
     "pings": Banner("Pings", "Choose what you get pinged for", PINK, pings_still, pings_move),
+    "games": Banner("Games", "Pick the games you play", SKY, games_still, games_move),
 }
 
 

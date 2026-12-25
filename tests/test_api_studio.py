@@ -148,7 +148,7 @@ async def test_uploads_are_capped():
 async def test_restyle_welcome_and_verify():
     a, bot, guild, general, logs, routes = setup()
     status, data = await call(a, routes, "GET", "/studio")
-    assert [b["key"] for b in data["banners"]] == ["pronouns", "age", "location", "pings"]
+    assert [b["key"] for b in data["banners"]] == ["pronouns", "age", "location", "pings", "games"]
     assert data["banners"][0]["url"] == "https://syke-dash.vercel.app/banners/pronouns.gif"
     keys = [p["key"] for p in data["panels"]]
     assert status == 200 and keys[:5] == ["welcome", "verify", "tickets", "confessions", "colours"]
