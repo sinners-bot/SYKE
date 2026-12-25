@@ -22,7 +22,6 @@ from .casino_art import WHITE, Canvas, glow_shape, neon_text, radial
 
 W, H = 800, 260
 FRAMES, MS = 36, 70                   # a 2.5 second loop
-FRAME = 8                             # the thin border sits this far in from every edge
 S = 2
 
 INK = (21, 12, 36)
@@ -318,8 +317,8 @@ def _base(b: Banner, lit: bool) -> Image.Image:
     cv = Canvas(W, H, S)
     cv.img.alpha_composite(radial(W * S, H * S, DEEP, INK))
     step = 22
-    nx, ny = (W - 2 * FRAME - 8) // step, (H - 2 * FRAME - 8) // step
-    x0, y0 = (W - nx * step) / 2, (H - ny * step) / 2           # the dot grid sits centred inside the frame
+    nx, ny = (W - 28) // step, (H - 28) // step
+    x0, y0 = (W - nx * step) / 2, (H - ny * step) / 2           # the dot grid sits centred in the picture
 
     def dots(v: Canvas) -> None:
         for i in range(nx + 1):
@@ -327,11 +326,10 @@ def _base(b: Banner, lit: bool) -> Image.Image:
                 v.circle(x0 + i * step, y0 + j * step, 1.2, fill=(255, 255, 255, 38))
     veil(cv, dots)
     glow_shape(cv, (470, 10, 760, 250), 50, lambda g: g.circle(612, 130, 92, fill=b.accent + (54,)))
-    # PIL counts a box's far edge as inside it, so pull the right and bottom in by one pixel of the big canvas
-    # to keep the line the same distance from every edge
+    # a square border right along the picture's edges (PIL counts a box's far edge as inside it, hence the
+    # one-pixel pull on the right and bottom, which keeps all four sides the same width)
     edge = 1 / S
-    veil(cv, lambda v: v.rrect((FRAME, FRAME, W - FRAME - edge, H - FRAME - edge), 22, outline=b.accent + (110,),
-                               width=2))
+    veil(cv, lambda v: v.rect((0, 0, W - edge, H - edge), outline=b.accent + (150,), width=2))
     colour = b.accent if lit else tuple(int(c * .55) for c in b.accent)
     neon_text(cv, (50, 110), b.title, colour, 66, anchor="lm", glow=12 if lit else 3,
               core=None if lit else tuple(int(c * .8) for c in b.accent))
