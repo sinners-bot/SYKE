@@ -31,6 +31,7 @@ from .botprofile import BotProfile
 from .memberlog import MemberLog
 from .autochannel import AutoChannels
 from .temproles import TempRoles
+from .roletools import RoleTools
 from .reminders import Reminders
 from .autorole import AutoRole
 from .snipe import Snipe
@@ -566,7 +567,7 @@ class Syke(commands.Bot):
         await self.add_cog(BotProfile(self))
         await self.add_cog(MemberLog(self))
         await self.add_cog(AutoChannels(self))
-        for cog in (TempRoles, Reminders, AutoRole, Snipe, ServerBackup, Boosts, EmbedTools, AutoResponse,
+        for cog in (TempRoles, RoleTools, Reminders, AutoRole, Snipe, ServerBackup, Boosts, EmbedTools, AutoResponse,
                     MessageLogs, *((LastFM,) if lastfm.ENABLED else ()), VanityRole, Learn, Tools, PermCheck, ServerTools, SetupWizardCog,
                     BotUpdates, Intro, Awareness, Colours, Confessions, ChainGames, insights.Insights, Levels,
                     Giveaways):
@@ -2224,6 +2225,9 @@ class Syke(commands.Bot):
             embed = notice("Servers only", "SYKE judges people in servers, not in DMs.")
         elif isinstance(err, commands.MemberNotFound):
             embed = notice("Who?", f"I couldn't find a member called `{err.argument}`. Try mentioning them.")
+        elif isinstance(err, commands.RoleNotFound):
+            embed = notice("Which role?", f"I couldn't find a role called `{err.argument}`. Mention it, or use its "
+                                          "exact name.")
         elif isinstance(err, commands.ChannelNotFound):
             embed = notice("Which channel?", f"I couldn't find `{err.argument}`. Mention it like `#general`.")
         elif isinstance(err, (commands.MissingRequiredArgument, commands.BadArgument)):

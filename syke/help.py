@@ -143,11 +143,16 @@ CATALOG: list[Category] = [
         "Hands-on moderation tools. Every action is logged as a numbered case.",
         ["timeout", "untimeout", "warn", "warnings", "history", "delwarn", "clearwarns",
          "purge", "slowmode", "lock", "unlock", "kick", "ban", "unban", "tempban", "softban",
-         "restrict", "unrestrict", "restrictions", "contaminate", "decontaminate", "contaminated", "modlog", "temprole", "logs"],
+         "restrict", "unrestrict", "restrictions", "contaminate", "decontaminate", "contaminated", "modlog", "temprole", "role", "logs"],
         {
             "logs": "Message & member logs — `logs channel #staff-logs` sends deleted, edited and purged messages "
                     "plus nickname and role changes there (`logs messages` / `logs members` to split them). "
                     "`logs ignore #ch` skips a channel, `logs bots on` includes bot messages, `logs off` stops.",
+            "role": "Manage roles from chat — `role @member @role` gives it (or takes it off), `role create Gamers #ff0055 hoist`, `role delete @role` (asks first), "
+                    "`role rename`, `role colour @role hot pink`, `role icon @role 🎮` (boost level 2), "
+                    "`role hoist`, `role pingable`, `role move @role above @other`, `role clone`, "
+                    "`role give @member @role`, `role take @member @role`. Anyone can use `role info`, "
+                    "`role members` and `role list`. Changing roles needs Manage Roles.",
             "temprole": "Give a role for a while — `temprole @user @role 7d [reason]`; SYKE takes it off when "
                         "the time is up, even after a restart. `temprole list`, `remove @user @role`, `keep @user "
                         "@role` (stop the timer).",
@@ -732,7 +737,7 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
         ("Channels", ["purge", "slowmode", "lock", "unlock"]),
         ("Restrictions", ["restrict", "unrestrict", "restrictions", "modlog"]),
         ("Contamination", ["contaminate", "decontaminate", "contaminated"]),
-        ("Roles", ["temprole"]),
+        ("Roles", ["role", "temprole"]),
         ("Logs", ["logs"])]),
     "automod": ("Automod", "Rules enforced on every message. Mods are never caught.", []),
     "security": ("Security", "Anti-nuke and anti-raid. Off until you turn it on.", []),
@@ -798,7 +803,7 @@ BRIEF = {
     "hilo": "Stock tip: higher or lower", "flip": "Coin toss, pays 1.95×", "chips": "SykeBucks → Credits, free",
     "cashout": "Credits → SykeBucks, free",
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "feature": "Switch features on or off", "rank": "Your chat level",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "role": "Create, edit and give roles", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "feature": "Switch features on or off", "rank": "Your chat level",
     "levels": "Level leaderboard & settings", "giveaway": "Run giveaways", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles", "color": "Pick a name colour", "confess": "Anonymous confessions", "counting": "Counting channel",
     "wordchain": "Word-chain channel",
