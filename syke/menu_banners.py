@@ -22,6 +22,7 @@ from .casino_art import WHITE, Canvas, glow_shape, neon_text, radial
 
 W, H = 800, 260
 FRAMES, MS = 36, 70                   # a 2.5 second loop
+FRAME = 8                             # the thin border sits this far in from every edge
 S = 2
 
 INK = (21, 12, 36)
@@ -55,6 +56,14 @@ class Banner:
     move: Callable[[Canvas, float, tuple], None]    # drawn every frame; t runs 0..1 over the loop
 
 
+def veil(cv: Canvas, draw: Callable[[Canvas], None]) -> None:
+    """Draw something see-through on its own layer and blend it in. (Drawing a translucent colour straight onto
+    the picture replaces the pixels instead of blending, which shows up as harsh lines once it's a GIF.)"""
+    layer = cv.layer()
+    draw(layer)
+    cv.over(layer)
+
+
 def wave(t: float, k: int = 1, phase: float = 0.0) -> float:
     """A sine that loops cleanly: k whole turns per loop."""
     return math.sin(2 * math.pi * (k * t + phase))
@@ -67,7 +76,7 @@ def sparkle(cv: Canvas, x: float, y: float, r: float, colour: tuple, alpha: floa
     pts = [(x, y - r), (x + r * .28, y - r * .28), (x + r, y), (x + r * .28, y + r * .28), (x, y + r),
            (x - r * .28, y + r * .28), (x - r, y), (x - r * .28, y - r * .28)]
     glow_shape(cv, (x - r, y - r, x + r, y + r), r * .6, lambda g: g.polygon(pts, fill=colour + (a,)))
-    cv.polygon(pts, fill=tuple(min(255, c + 90) for c in colour) + (a,))
+    veil(cv, lambda v: v.polygon(pts, fill=tuple(min(255, c + 90) for c in colour) + (a,)))
 
 
 def twinkles(cv: Canvas, t: float, spots: list[tuple], colours: list[tuple]) -> None:
@@ -122,7 +131,8 @@ CAKE_X = 612
 
 def age_still(cv: Canvas, accent: tuple) -> None:
     cx = CAKE_X
-    cv.ellipse((cx - 136, 200, cx + 136, 228), fill=(255, 255, 255, 16), outline=accent + (110,), width=2)
+    veil(cv, lambda v: v.ellipse((cx - 136, 200, cx + 136, 228), fill=(255, 255, 255, 16), outline=accent + (110,),
+                                 width=2))
     for box, fill, icing in (((cx - 112, 138, cx + 112, 208), (62, 34, 100), (255, 128, 196)),
                              ((cx - 74, 92, cx + 74, 142), (78, 44, 124), LILAC)):
         glow_shape(cv, box, 8, lambda g, b=box: g.rrect(b, 14, outline=accent + (200,), width=4))
@@ -195,16 +205,19 @@ def location_still(cv: Canvas, accent: tuple) -> None:
     ImageDraw.Draw(mask).ellipse((0, 0, mask.width - 1, mask.height - 1), fill=255)
     disc.img.putalpha(mask)
     cv.over(disc)
-    for lat in (-60, -30, 0, 30, 60):
-        _curve(cv, [_project(lat, lon) for lon in range(0, 361, 6)], accent, 46, 170, 1.4)
+    def latitudes(v: Canvas) -> None:
+        for lat in (-60, -30, 0, 30, 60):
+            _curve(v, [_project(lat, lon) for lon in range(0, 361, 6)], accent, 60, 215, 1.7)
+    veil(cv, latitudes)
     cv.circle(cx, cy, r, outline=accent, width=2.2)
 
 
 def location_move(cv: Canvas, t: float, accent: tuple) -> None:
     turn = t * 60                       # meridians every 30° and dots every 60° make the loop seamless
-    for k in range(12):
-        lon = k * 30 + turn
-        _curve(cv, [_project(lat, lon) for lat in range(-90, 91, 6)], accent, 40, 190, 1.4)
+    def meridians(v: Canvas) -> None:
+        for k in range(12):
+            _curve(v, [_project(lat, k * 30 + turn) for lat in range(-90, 91, 6)], accent, 55, 235, 1.7)
+    veil(cv, meridians)
     for k in range(6):
         for lat, lon in ((34, 8), (-22, 38)):
             x, y, z = _project(lat, lon + k * 60 + turn)
@@ -216,8 +229,8 @@ def location_move(cv: Canvas, t: float, accent: tuple) -> None:
     tx, ty = 640, 96
     phase = (2 * t) % 1
     ring = 6 + 34 * phase
-    cv.ellipse((tx - ring, ty - ring * .42, tx + ring, ty + ring * .42), outline=PINK + (int(230 * (1 - phase)),),
-               width=2.2)
+    veil(cv, lambda v: v.ellipse((tx - ring, ty - ring * .42, tx + ring, ty + ring * .42),
+                                 outline=PINK + (int(230 * (1 - phase)),), width=2.2))
     lift = 14 * abs(wave(t, 1))
     py = ty - lift
     head = (tx, py - 36)
@@ -263,11 +276,12 @@ def pings_move(cv: Canvas, t: float, accent: tuple) -> None:
             if a < 12:
                 continue
             start, end = (150, 210) if side < 0 else (-30, 30)
-            box = cv.p(cx - r, cy - r, cx + r, cy + r)
             layer = cv.sub((cx - r - 10, cy - r - 10, cx + r + 10, cy + r + 10), pad=10)
             layer.d.arc(layer.p(cx - r, cy - r, cx + r, cy + r), start, end, fill=accent + (a,), width=int(5 * S))
             cv.blur_over(layer, 4)
-            cv.d.arc(box, start, end, fill=tuple(min(255, c + 70) for c in accent) + (a,), width=int(2.2 * S))
+            core = tuple(min(255, c + 70) for c in accent) + (a,)
+            veil(cv, lambda v, r=r, start=start, end=end, core=core: v.d.arc(v.p(cx - r, cy - r, cx + r, cy + r),
+                                                                          start, end, fill=core, width=int(2.2 * S)))
     # the bell, drawn hanging from (100, 16) on its own layer and turned about that point
     bell = Canvas(200, 190, S)
     px, py = 100, 16
@@ -303,11 +317,21 @@ BANNERS: dict[str, Banner] = {
 def _base(b: Banner, lit: bool) -> Image.Image:
     cv = Canvas(W, H, S)
     cv.img.alpha_composite(radial(W * S, H * S, DEEP, INK))
-    for x in range(18, W, 22):
-        for y in range(16, H, 22):
-            cv.circle(x, y, 1.1, fill=(255, 255, 255, 16))
+    step = 22
+    nx, ny = (W - 2 * FRAME - 8) // step, (H - 2 * FRAME - 8) // step
+    x0, y0 = (W - nx * step) / 2, (H - ny * step) / 2           # the dot grid sits centred inside the frame
+
+    def dots(v: Canvas) -> None:
+        for i in range(nx + 1):
+            for j in range(ny + 1):
+                v.circle(x0 + i * step, y0 + j * step, 1.2, fill=(255, 255, 255, 38))
+    veil(cv, dots)
     glow_shape(cv, (470, 10, 760, 250), 50, lambda g: g.circle(612, 130, 92, fill=b.accent + (54,)))
-    cv.rrect((8, 8, W - 8, H - 8), 22, outline=b.accent + (90,), width=2)
+    # PIL counts a box's far edge as inside it, so pull the right and bottom in by one pixel of the big canvas
+    # to keep the line the same distance from every edge
+    edge = 1 / S
+    veil(cv, lambda v: v.rrect((FRAME, FRAME, W - FRAME - edge, H - FRAME - edge), 22, outline=b.accent + (110,),
+                               width=2))
     colour = b.accent if lit else tuple(int(c * .55) for c in b.accent)
     neon_text(cv, (50, 110), b.title, colour, 66, anchor="lm", glow=12 if lit else 3,
               core=None if lit else tuple(int(c * .8) for c in b.accent))
@@ -325,6 +349,7 @@ def frames(key: str) -> list[Image.Image]:
         cv.img = (dim if i in (27, 29) else lit).copy()      # the neon sign flickers once a loop
         cv.d = ImageDraw.Draw(cv.img)
         b.move(cv, i / FRAMES, b.accent)
+        assert cv.img.getchannel("A").getextrema()[0] == 255, f"{key}: frame {i} has see-through pixels"
         out.append(cv.img.resize((W, H), Image.LANCZOS).convert("RGB"))
     return out
 
