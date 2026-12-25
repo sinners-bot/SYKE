@@ -98,6 +98,8 @@ async def test_uploads_are_capped():
 async def test_restyle_welcome_and_verify():
     a, bot, guild, general, logs, routes = setup()
     status, data = await call(a, routes, "GET", "/studio")
+    assert [b["key"] for b in data["banners"]] == ["pronouns", "age", "location", "pings"]
+    assert data["banners"][0]["url"] == "https://syke-dash.vercel.app/banners/pronouns.gif"
     keys = [p["key"] for p in data["panels"]]
     assert status == 200 and keys[:5] == ["welcome", "verify", "tickets", "confessions", "colours"]
     welcome = data["panels"][0]
@@ -204,3 +206,16 @@ async def test_role_menus_page_saves_a_look_with_the_menu():
     assert status == 422 and data["field"] == "image"
     status, data = await call(a, routes, "PATCH", "/rolemenus/{n}", {"text": "new words"}, {"n": str(menu["number"])})
     assert status == 200 and data["menus"][0]["look"]["image"] == "https://x.y/a.gif"     # untouched look stays
+
+
+def test_the_role_menu_banners_are_built():
+    """The four GIFs the dashboard serves: animated, banner-shaped and small enough to load quickly in Discord."""
+    from syke import menu_banners
+    for key in menu_banners.NAMES:
+        path = menu_banners.OUT / f"{key}.gif"
+        assert path.is_file(), f"run python -m syke.menu_banners ({key}.gif is missing)"
+        im = Image.open(path)
+        assert im.format == "GIF" and im.size == (800, 260) and getattr(im, "n_frames", 1) == menu_banners.FRAMES
+        assert path.stat().st_size < 1024 * 1024
+    assert set(menu_banners.NAMES) == set(menu_banners.BANNERS)
+    assert menu_banners.banner_url("", "age") == "" and menu_banners.banners("") == []

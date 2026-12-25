@@ -223,8 +223,10 @@ async def role_menu(bot, guild, channel, key: str, title: str, text: str, items,
             del menus[str(number)]                                     # its message is gone: post a new one
             storage.set_config(guild.id, "rolemenus", data)
 
+    from .menu_banners import banner_url
+    image = banner_url(getattr(getattr(bot, "settings", None), "dashboard_url", "") or "", key)
     number = await post_menu(storage, guild, channel, title, text, items, style=style, exclusive=exclusive,
-                             colour=colour)
+                             colour=colour, image=image)
     if number:
         posted[key] = number
         storage.update_config(guild.id, "wizard", menus=posted)

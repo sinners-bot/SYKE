@@ -23,6 +23,15 @@ const blank = (channel = ""): RoleMenu => ({
 });
 const FIELDS: (keyof Look)[] = ["colour", "image", "thumbnail", "footer"];
 
+/** Which of SYKE's banners suits a menu, going by its title. */
+const BANNER_WORDS: [string, RegExp][] = [
+  ["pronouns", /pronoun/i],
+  ["age", /\bages?\b|birthday|\b1[38]\+/i],
+  ["location", /location|countr|region|continent|time ?zone|where/i],
+  ["pings", /\bpings?\b|notif|alert/i],
+];
+const bannerFor = (title: string) => BANNER_WORDS.find(([, words]) => words.test(title))?.[0];
+
 function hint(style: RoleMenu["style"], exclusive: boolean) {
   const base = { buttons: "Press a button to get or drop a role.", dropdown: "Pick from the menu below. Untick to drop a role.",
     reactions: "React to get a role, remove your reaction to drop it." }[style];
@@ -123,6 +132,8 @@ function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel, lib
     : draft.style === "reactions" ? draft.items.filter((i) => i.emoji).map((i) => ({ type: "reaction" as const, label: "", emoji: i.emoji }))
     : draft.items.filter((i) => i.role).map((i) => ({ type: "button" as const, label: i.label || roleName(i.role), emoji: i.emoji, style: "secondary" }));
   const defaults = { colour: "#8b5cf6", thumbnail: "none", footer: hint(draft.style, draft.exclusive) };
+  const fitsKey = bannerFor(draft.title);
+  const fits = library?.banners?.find((b) => b.key === fitsKey);
   return (
     <form className="menu-card" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <div className="menu-head">
@@ -183,6 +194,18 @@ function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel, lib
         <button type="button" className="link" onClick={() => set({ items: [...draft.items, { role: "", emoji: "", label: "" }] })}>
           + Add a role
         </button>
+      )}
+      {fits && fits.url !== draft.look.image && (
+        <div className="banner-tip">
+          <img src={fits.url} alt="" />
+          <div>
+            <strong>There's a {fits.name} banner for this menu</strong>
+            <span className="muted small">An animated GIF in SYKE's style, shown big under the roles.</span>
+          </div>
+          <button type="button" className="btn small" onClick={() => { setLook({ image: fits.url }); setDesign(true); }}>
+            {draft.look.image ? "Use it instead" : "Add it"}
+          </button>
+        </div>
       )}
       <button type="button" className={`design-toggle${design ? " open" : ""}`} aria-expanded={design}
         onClick={() => setDesign((v) => !v)}>

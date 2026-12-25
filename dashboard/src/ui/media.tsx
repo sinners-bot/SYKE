@@ -149,6 +149,25 @@ export function MediaLibrary({ id, library, setLibrary, open, onClose, onPick }:
 
       {error && <p className="note err" role="alert">{error}</p>}
 
+      {(library.banners ?? []).length > 0 && (
+        <>
+          <div className="lib-head">
+            <h3>Banners for role menus</h3>
+            <span className="muted small">Animated, made by SYKE</span>
+          </div>
+          <ul className="lib banners">
+            {(library.banners ?? []).map((b) => (
+              <li key={b.key}>
+                <button type="button" className="lib-pick" onClick={() => onPick(b.url)} disabled={!!busy}
+                  aria-label={`Use the ${b.name} banner`}>
+                  <img src={b.url} alt="" loading="lazy" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       {library.media.length > 0 && (
         <>
           <div className="lib-head">
@@ -190,6 +209,7 @@ export function PicturePicker({ id, label, value, onChange, library, setLibrary,
     }
   })();
   const mine = library.media.find((m) => m.url === value);
+  const banner = (library.banners ?? []).find((b) => b.url === value);
   return (
     <div className="control picture">
       <span className="label">{label}</span>
@@ -197,8 +217,9 @@ export function PicturePicker({ id, label, value, onChange, library, setLibrary,
         <div className="pic-row">
           <img className="pic-thumb" src={value} alt="" />
           <div className="pic-meta">
-            <span>{mine ? (mine.name || "Uploaded picture") : host || "Linked picture"}</span>
-            <span className="muted small">{mine ? `${mine.width} × ${mine.height} · ${mb(mine.size)}` : "Link"}</span>
+            <span>{banner ? `${banner.name} banner` : mine ? (mine.name || "Uploaded picture") : host || "Linked picture"}</span>
+            <span className="muted small">{banner ? "Animated, made by SYKE" : mine ? `${mine.width} × ${mine.height} · ${mb(mine.size)}`
+              : "Link"}</span>
           </div>
           <button type="button" className="btn small ghost" onClick={() => setOpen(true)}>Change</button>
           <button type="button" className="icon-btn" aria-label={`Remove the ${label.toLowerCase()}`}

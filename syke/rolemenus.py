@@ -188,7 +188,7 @@ def menu_view(number: int, menu: dict, guild) -> discord.ui.View | None:
 
 
 async def post_menu(storage, guild, channel, title: str, text: str, items: list[tuple], *, style: str = "buttons",
-                    exclusive: bool = False, colour: str | None = None) -> int | None:
+                    exclusive: bool = False, colour: str | None = None, image: str = "") -> int | None:
     """Post a ready-made menu (items = [(role, emoji)]) and save it, exactly like `rolemenu create` + `add`.
     Returns its number (edit it later with `rolemenu edit/add/remove <number>`), or None if it couldn't post."""
     data = storage.get_config(guild.id, CONFIG)
@@ -200,6 +200,8 @@ async def post_menu(storage, guild, channel, title: str, text: str, items: list[
             "items": [{"role": r.id, "emoji": e, "label": r.name} for r, e in items][:MAX_ITEMS]}
     if colour:
         menu["colour"] = colour
+    if image:
+        menu["look"] = {"image": image}
     try:
         sent = await channel.send(embed=menu_embed(menu, guild), view=menu_view(number, menu, guild))
         if style == "reactions":

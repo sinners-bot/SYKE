@@ -110,8 +110,10 @@ export type StudioPanel = {
 };
 export type Media = { id: string; url: string; kind: string; size: number; width: number; height: number;
   name: string; created: number };
+/** SYKE's own animated banners for the usual self-role menus, served by the dashboard. */
+export type Banner = { key: string; name: string; url: string };
 export type Library = { media: Media[]; uploads: boolean; maxBytes: number; maxFiles: number; used: number;
-  count: number };
+  count: number; banners?: Banner[] };
 export type Studio = Library & { panels: StudioPanel[] };
 
 export type ServerDetail = {

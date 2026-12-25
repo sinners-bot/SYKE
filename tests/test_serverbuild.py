@@ -201,6 +201,7 @@ async def test_builds_a_whole_community_server():
     assert titles == ["🎂 Age", "🏷️ Pronouns", "🔔 Pings"]
     age = next(m for m in menus.values() if m["title"] == "🎂 Age")
     assert age["exclusive"] and age["channel"] == ch("🎭・roles").id and len(age["items"]) == 3
+    assert "look" not in age                                  # no dashboard here, so no banner link to give
     palette = st.get_config(GID, "colors")
     assert palette["channel"] == ch("🎨・colors").id and len(palette["roles"]) == 24
     assert ch("🎨・colors").sent[-1].id == palette["message"]                       # the Color-Chan style panel
@@ -414,3 +415,13 @@ async def test_roles_sharing_syke_s_position_count_as_below_it():
     menus = bot.storage.get_config(GID, "rolemenus")["menus"]
     assert sorted(len(m["items"]) for m in menus.values()) == [3, 4, 4]
     assert len(bot.storage.get_config(GID, "colors")["roles"]) == 24
+
+
+async def test_menus_come_with_their_banners_when_there_is_a_dashboard():
+    bot, guild = make_bot(), Guild()
+    bot.settings.dashboard_url = "https://dash.example"
+    await sw.build_server(bot, guild, NS(id=7, top_role=guild.me.top_role), full_plan(guild))
+    menus = {m["title"]: m for m in bot.storage.get_config(GID, "rolemenus")["menus"].values()}
+    assert menus["🏷️ Pronouns"]["look"]["image"] == "https://dash.example/banners/pronouns.gif"
+    assert menus["🎂 Age"]["look"]["image"] == "https://dash.example/banners/age.gif"
+    assert menus["🔔 Pings"]["look"]["image"] == "https://dash.example/banners/pings.gif"

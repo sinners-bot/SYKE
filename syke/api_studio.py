@@ -487,7 +487,9 @@ def add_routes(api, app: web.Application, guarded) -> None:
 
     def library(guild) -> dict:
         count, used = api.bot.storage.media_used(guild.id)
+        from .menu_banners import banners
         return {"media": [media_json(base(), row) for row in api.bot.storage.media_list(guild.id)],
+                "banners": banners(base()),
                 "uploads": bool(base()), "maxBytes": MAX_BYTES, "maxFiles": MAX_FILES, "used": used,
                 "count": count}
 
