@@ -493,6 +493,73 @@ class Company(commands.Cog, name="Company"):
         eco = self.eco
         return eco.money(amount) if eco else f"**{int(amount):,}** SykeBucks"
 
+    # -- pictures --
+
+    def icon(self, d: "Department") -> str:
+        """A department's icon: SYKE's own drawn emoji once it's uploaded, the standard one until then."""
+        eco = self.eco
+        return (eco.e(f"dept_{d.key}") if eco else "") or d.emoji
+
+    def look(self, guild_id: int) -> dict:
+        """How this server's pictures are drawn: compact banners or full size, and December's decorations."""
+        eco = self.eco
+        return {"compact": eco.compact(guild_id) if eco else True, "festive": eco.festive(guild_id) if eco else False}
+
+    def now(self, guild_id: int) -> datetime:
+        tz_for = getattr(self.bot, "tz_for", None)
+        return datetime.now(tz_for(guild_id) if tz_for else None)
+
+    async def picture(self, fn, filename: str, **kwargs) -> discord.File | None:
+        """Draw a picture off the event loop; None (the text card alone) if drawing fails."""
+        try:
+            data = await asyncio.to_thread(fn, **kwargs)
+        except Exception:
+            log.exception("SYKE Inc. picture failed (%s)", getattr(fn, "__name__", fn))
+            return None
+        return discord.File(io.BytesIO(data), filename=filename)
+
+    async def certificate(self, guild_id: int, name: str, title: "Title") -> tuple[discord.Embed, discord.File] | None:
+        """The framed certificate that comes with a promotion, as a card of its own."""
+        from . import company_pictures
+        file = await self.picture(company_pictures.certificate, "promotion.png", name=name, title=title.name,
+                                  pay=title.pay, when=self.now(guild_id), **self.look(guild_id))
+        if file is None:
+            return None
+        card = embed(f"🎉 {name} is now a {title.name}", "", OK)
+        card.set_image(url="attachment://promotion.png")
+        return card, file
+
+    async def shift_pictures(self, guild_id: int, key: str, score: shifts.Score, pay: int, card: discord.Embed,
+                             promoted: "Title | None", name: str,
+                             overtime: bool = False) -> tuple[list[discord.Embed], list[discord.File]]:
+        """A finished shift's cards and files: the result picture on the card, then the certificate if promoted."""
+        from . import company_pictures
+        cards, files = [card], []
+        if key in ("mailroom", "breakroom", "finance") and score.detail:
+            pic = await self.picture(company_pictures.shift_result, "shift.png", department=key, detail=score.detail,
+                                     pay=max(0, pay), xp=score.xp, verdict=score.verdict, overtime=overtime,
+                                     **self.look(guild_id))
+            if pic is not None:
+                card.set_image(url="attachment://shift.png")
+                files.append(pic)
+        if promoted is not None:
+            cert = await self.certificate(guild_id, name, promoted)
+            if cert is not None:
+                cards.append(cert[0])
+                files.append(cert[1])
+        return cards, files
+
+    async def avatars(self, members, size: int = 64) -> list[bytes | None]:
+        """Members' pictures, fetched a few at a time; None for any that don't arrive in time."""
+        gate = asyncio.Semaphore(8)
+
+        async def one(member) -> bytes | None:
+            async with gate:
+                with contextlib.suppress(Exception):
+                    return await asyncio.wait_for(member.display_avatar.with_size(size).read(), timeout=4)
+            return None
+        return list(await asyncio.gather(*(one(m) for m in members)))
+
     # -- careers --
 
     def department_of(self, guild_id: int, user_id: int) -> str:
@@ -516,10 +583,11 @@ class Company(commands.Cog, name="Company"):
         return w, (TITLES[after] if after > before else None)
 
     def promotion_note(self, title: Title, p: str) -> str:
-        opened = [f"{d.emoji} {d.name}" for d in DEPARTMENTS.values() if d.rank == TITLES.index(title)]
+        opened = [d for d in DEPARTMENTS.values() if d.rank == TITLES.index(title)]
         note = f"You're now a **{title.name}** {title.emoji} — pay ×{title.pay:g}."
         if opened:
-            note += f" New department open: {', '.join(opened)} (`{p}career {opened[0].split(' ', 1)[1].lower()}`)."
+            note += (f" New department open: {', '.join(f'{self.icon(d)} {d.name}' for d in opened)} "
+                     f"(`{p}career {opened[0].name.lower()}`).")
         return note
 
     @commands.hybrid_command(name="career", aliases=["careers", "jobs", "ladder", "departments", "dept"],
@@ -543,11 +611,11 @@ class Company(commands.Cog, name="Company"):
             d = DEPARTMENTS[key]
             if rank < d.rank:
                 need = TITLES[d.rank]
-                await ctx.reply(embed=embed("Not yet", f"{d.emoji} **{d.name}** is for **{need.name}** and up. "
+                await ctx.reply(embed=embed("Not yet", f"{self.icon(d)} **{d.name}** is for **{need.name}** and up. "
                                                        f"You're {xp}/{need.need} points there.", WARN), ephemeral=True)
                 return
             self.bot.storage.update_config(ctx.guild.id, "jobs", **{str(ctx.author.id): key})
-            await ctx.reply(embed=embed("Transferred 🪪", f"Welcome to **{d.name}** {d.emoji}. Clock in with `{p}job`.",
+            await ctx.reply(embed=embed("Transferred 🪪", f"Welcome to **{d.name}** {self.icon(d)}. Clock in with `{p}job`.",
                                         OK))
             return
         now, nxt = TITLES[rank], next_title(xp)
@@ -556,7 +624,7 @@ class Company(commands.Cog, name="Company"):
         depts = []
         for d in DEPARTMENTS.values():
             state = " ← you" if d.key == current else ("" if rank >= d.rank else f" · 🔒 {TITLES[d.rank].name}")
-            depts.append(f"{d.emoji} **{d.name}** · {d.low:,}–{d.high:,} · *{d.task}*{state}")
+            depts.append(f"{self.icon(d)} **{d.name}** · {d.low:,}–{d.high:,} · *{d.task}*{state}")
         ladder = []
         for i, t in enumerate(TITLES):
             mark = "▶" if i == rank else ("✓" if i < rank else "·")
@@ -564,7 +632,8 @@ class Company(commands.Cog, name="Company"):
         card = embed(f"🏢 {ctx.author.display_name}'s career at SYKE Inc.", top, BRAND)
         card.add_field(name="Departments", value="\n".join(depts), inline=False)
         card.add_field(name="The ladder", value="\n".join(ladder), inline=False)
-        card.set_footer(text=f"Points come from shifts ({p}job): right and fast earns most · {p}review once a week")
+        card.set_footer(text=f"Points come from shifts ({p}job): right and fast earns most · {p}review once a week · "
+                             f"{p}orgchart for everyone's titles")
         await ctx.reply(embed=card)
 
     @commands.hybrid_command(name="job", aliases=["clockin", "jobshift", "clock"], with_app_command=False,
@@ -584,17 +653,19 @@ class Company(commands.Cog, name="Company"):
         self.bot.storage.econ_adjust(ctx.guild.id, ctx.author.id, job_at=now)    # the shift starts now
         shifts_before = int(w.get("job_shifts") or 0)
         guild_id, user_id, p = ctx.guild.id, ctx.author.id, self.p(ctx)
+        name = ctx.author.display_name
 
         async def done(score: shifts.Score):
-            card, pay = self.settle_shift(guild_id, user_id, key, score, shifts_before, p)
+            card, pay, promoted = self.settle_shift(guild_id, user_id, key, score, shifts_before, p)
+            cards, files = await self.shift_pictures(guild_id, key, score, pay, card, promoted, name)
             if pay <= 0 or score.factor < OVERTIME_MIN:
-                return card, None
-            offer = shifts.Overtime(user_id, None, card)
+                return cards, None, files
+            offer = shifts.Overtime(user_id, None, cards)
             offer.begin = lambda interaction: self.overtime(offer, guild_id, user_id, key, rank, pay, card,
-                                                            interaction)
+                                                            interaction, name=name)
             card.add_field(name="⏱️ Overtime?", value="One more quick round. Clean it and this shift pays double; "
                                                      "slip up and you lose half of it.", inline=False)
-            return card, offer
+            return cards, offer, files
 
         game = self.make_game(key, rank, user_id, done)
         game.message = await ctx.reply(embed=game.card(), view=game)
@@ -605,19 +676,22 @@ class Company(commands.Cog, name="Company"):
         d = DEPARTMENTS[key]
         if key == "mailroom":
             parcels = shifts.conveyor_parcels(self.rng, shifts.conveyor_count(rank, overtime))
-            return shifts.Conveyor(user_id, done, parcels, overtime=overtime)
-        if key == "breakroom":
+            game = shifts.Conveyor(user_id, done, parcels, overtime=overtime)
+        elif key == "breakroom":
             who, drink, order = shifts.barista_order(self.rng, shifts.barista_length(rank, overtime))
-            return shifts.Barista(user_id, done, who, drink, order, self.rng, overtime=overtime)
-        if key == "finance":
+            game = shifts.Barista(user_id, done, who, drink, order, self.rng, overtime=overtime)
+        elif key == "finance":
             moves = shifts.OVERTIME_TICKS if overtime else shifts.TICKS
-            return shifts.Trading(user_id, done, shifts.market_prices(self.rng, moves), overtime=overtime)
-        question, options, right = make_task(key, self.rng)
-        return shifts.Quiz(user_id, done, f"{d.emoji} {d.name} shift", question, options, right,
-                           OVERTIME_SECONDS if overtime else JOB_SECONDS, shift_result, overtime=overtime)
+            game = shifts.Trading(user_id, done, shifts.market_prices(self.rng, moves), overtime=overtime)
+        else:
+            question, options, right = make_task(key, self.rng)
+            game = shifts.Quiz(user_id, done, f"{self.icon(d)} {d.name} shift", question, options, right,
+                               OVERTIME_SECONDS if overtime else JOB_SECONDS, shift_result, overtime=overtime)
+        game.icon = self.icon(d)
+        return game
 
     async def overtime(self, offer, guild_id: int, user_id: int, key: str, rank: int, pay: int,
-                       shift_card: discord.Embed, interaction) -> None:
+                       shift_card: discord.Embed, interaction, name: str = "You") -> None:
         d = DEPARTMENTS[key]
 
         async def done(score: shifts.Score):
@@ -634,21 +708,23 @@ class Company(commands.Cog, name="Company"):
             else:
                 head, colour = (f"Overtime went wrong: you gave back half the shift's pay ({eco.money(-change)})."
                                 if change else "Overtime went wrong, but there was nothing left to take."), WARN
-            card = embed(f"{d.emoji} Overtime done", "\n".join(score.lines + [score.verdict, "", head]), colour)
+            card = embed(f"{self.icon(d)} Overtime done", "\n".join(score.lines + [score.verdict, "", head]), colour)
             if promoted is not None:
                 card.add_field(name="🎉 Promoted", value=self.promotion_note(promoted, "!"), inline=False)
-            return card, None
+            cards, files = await self.shift_pictures(guild_id, key, score, change, card, promoted, name,
+                                                     overtime=True)
+            return cards, None, files
 
         game = self.make_game(key, rank, user_id, done, overtime=True)
         game.message = offer.message
         if interaction is not None:
-            await interaction.response.edit_message(embed=game.card(), view=game)
+            await interaction.response.edit_message(embed=game.card(), view=game, attachments=[])
         elif offer.message is not None:
-            await offer.message.edit(embed=game.card(), view=game)
+            await offer.message.edit(embed=game.card(), view=game, attachments=[])
         await game.start(game.message)
 
     def settle_shift(self, guild_id: int, user_id: int, key: str, score: shifts.Score, shifts_before: int,
-                     p: str) -> tuple[discord.Embed, int]:
+                     p: str) -> tuple[discord.Embed, int, Title | None]:
         """Pay and points for a finished shift, the same sum for every department's game."""
         eco = self.eco
         d = DEPARTMENTS[key]
@@ -660,14 +736,14 @@ class Company(commands.Cog, name="Company"):
         self.bot.storage.econ_adjust(guild_id, user_id, cash=pay)
         _, promoted = self.gain(guild_id, user_id, score.xp, job_shifts=shifts_done)
         good = score.factor >= 1.0
-        result = embed(f"{d.emoji} Shift done", "\n".join(score.lines + [
+        result = embed(f"{self.icon(d)} Shift done", "\n".join(score.lines + [
             f"{score.verdict} You earned {eco.money(pay)}" + (f" and **+{score.xp}** points." if score.xp else ".")]),
             OK if good else WARN)
         if promoted is not None:
             result.add_field(name="🎉 Promoted", value=self.promotion_note(promoted, p), inline=False)
         result.set_footer(text=f"{shifts_done} shifts worked · {title.name} pay ×{title.pay:g} · next shift in "
                                f"{JOB_COOLDOWN // 60} min")
-        return result, pay
+        return result, pay, promoted
 
     @commands.hybrid_command(name="review", aliases=["perf", "appraisal", "performance"], with_app_command=False,
                              description="Your weekly performance review: a rating and maybe a bonus")
@@ -682,8 +758,8 @@ class Company(commands.Cog, name="Company"):
             await ctx.reply(embed=embed("Your review isn't due", f"Next review <t:{int(w['review_at'] + REVIEW_COOLDOWN)}:R>. "
                                         f"Keep working shifts (`{p}job`).", WARN), ephemeral=True)
             return
-        xp, shifts = int(w.get("career_xp") or 0), int(w.get("job_shifts") or 0)
-        points, worked = xp - int(w.get("review_xp") or 0), shifts - int(w.get("review_shifts") or 0)
+        xp, total_shifts = int(w.get("career_xp") or 0), int(w.get("job_shifts") or 0)
+        points, worked = xp - int(w.get("review_xp") or 0), total_shifts - int(w.get("review_shifts") or 0)
         if worked < REVIEW_MIN_SHIFTS:
             await ctx.reply(embed=embed("Not enough to review", f"Work at least **{REVIEW_MIN_SHIFTS}** shifts since your "
                                         f"last review (you've done {worked}). `{p}job` to clock in.", WARN),
@@ -696,9 +772,10 @@ class Company(commands.Cog, name="Company"):
             self.bot.storage.econ_adjust(ctx.guild.id, ctx.author.id, cash=bonus)
         w2, promoted = self.gain(ctx.guild.id, ctx.author.id, bonus_xp, review_at=now)
         self.bot.storage.econ_adjust(ctx.guild.id, ctx.author.id, review_xp=int(w2["career_xp"]),
-                                     review_shifts=shifts)
+                                     review_shifts=total_shifts)
         demoted = title_index(int(w2["career_xp"])) < title_index(xp)
-        body = (f"**{name}** {'★' * stars}{'☆' * (5 - stars)}\n*{self.rng.choice(REVIEW_NOTES[name])}*\n\n"
+        note = self.rng.choice(REVIEW_NOTES[name])
+        body = (f"**{name}** {'★' * stars}{'☆' * (5 - stars)}\n*{note}*\n\n"
                 f"{worked} shifts reviewed · {points / worked:.1f} points a shift")
         if bonus:
             body += f"\nPerformance bonus: {eco.money(bonus)}"
@@ -710,8 +787,25 @@ class Company(commands.Cog, name="Company"):
         if demoted:
             card.add_field(name="📉 Demoted", value=f"You're a **{title_for(int(w2['career_xp'])).name}** again.",
                            inline=False)
-        card.set_footer(text=f"Next review in 7 days · reviewed by SYKE, CEO")
-        await ctx.reply(embed=card)
+        card.set_footer(text="Next review in 7 days · reviewed by SYKE, CEO")
+        from . import company_pictures
+        gid = ctx.guild.id
+        now_title = title_for(int(w2["career_xp"]))
+        cards, files = [card], []
+        pic = await self.picture(company_pictures.review_card, "review.png", name=ctx.author.display_name,
+                                 title=now_title.name, rating=name, stars=stars, note=note, shifts=worked,
+                                 per_shift=points / worked, bonus=bonus, points=bonus_xp, when=self.now(gid),
+                                 promoted=promoted.name if promoted else None,
+                                 demoted=now_title.name if demoted else None, **self.look(gid))
+        if pic is not None:
+            card.set_image(url="attachment://review.png")
+            files.append(pic)
+        if promoted is not None:
+            cert = await self.certificate(gid, ctx.author.display_name, promoted)
+            if cert is not None:
+                cards.append(cert[0])
+                files.append(cert[1])
+        await ctx.reply(**shifts.message_parts(cards), **({"files": files} if files else {}))
 
     # -- Employee of the Month --
 
@@ -727,12 +821,63 @@ class Company(commands.Cog, name="Company"):
         for i, row in enumerate(self.bot.storage.econ_month_top(ctx.guild.id, tag, 10), 1):
             lines.append(f"`{i:>2}` <@{row['user_id']}> · **{row['month_xp']:,}** points")
         holder = cfg.get("eotm_holder")
-        head = (f"👑 **{month_name(int(cfg.get('eotm_month') or previous_month(tag)))}:** <@{holder}>\n\n"
-                if holder else "Nobody has been crowned yet.\n\n")
+        crowned = month_name(int(cfg.get('eotm_month') or previous_month(tag)))
+        head = f"👑 **{crowned}:** <@{holder}>\n\n" if holder else "Nobody has been crowned yet.\n\n"
         body = head + f"**In the running for {month_name(tag)}**\n" + ("\n".join(lines) or "Nobody's worked a shift yet.")
         card = embed("🏆 Employee of the Month", body, BRAND)
         card.set_footer(text=f"Most performance points this month wins {EOTM_BONUS:,} SykeBucks and a badge")
-        await ctx.reply(embed=card)
+        file = None
+        member = ctx.guild.get_member(int(holder)) if holder else None
+        if member is not None:
+            file = await self.poster(ctx.guild.id, member, crowned, cfg.get("eotm_points"))
+            if file is not None:
+                card.set_image(url=f"attachment://{file.filename}")
+        await ctx.reply(embed=card, allowed_mentions=discord.AllowedMentions.none(),
+                        **({"file": file} if file else {}))
+
+    @commands.command(name="orgchart", aliases=["org", "organisation", "organization", "hierarchy"],
+                      description="SYKE Inc. here as an org chart: everyone who's worked a shift, under their title")
+    async def orgchart(self, ctx: commands.Context) -> None:
+        eco = self.eco
+        if eco is None or await eco._guard(ctx) is None:
+            return
+        from . import company_pictures
+        look = self.look(ctx.guild.id)
+        room = 12 if look["compact"] else 10
+        tiers = [{"title": t.name, "need": t.need, "count": 0, "people": []} for t in TITLES]
+        for row in self.bot.storage.econ_roster(ctx.guild.id):
+            member = ctx.guild.get_member(int(row["user_id"]))
+            if member is None or member.bot:
+                continue
+            tier = tiers[title_index(int(row["career_xp"]))]
+            tier["count"] += 1
+            if len(tier["people"]) < room:
+                tier["people"].append(member)
+        everyone = [m for t in tiers for m in t["people"]]
+        pictures = dict(zip((m.id for m in everyone), await self.avatars(everyone, 64)))
+        for t in tiers:
+            t["members"] = [(m.display_name, pictures.get(m.id)) for m in t.pop("people")]
+        staff = sum(t["count"] for t in tiers)
+        top = next((t for t in reversed(tiers) if t["count"]), None)
+        body = (f"**{staff}** {'person has' if staff == 1 else 'people have'} worked a shift here."
+                + (f" The highest title held: **{top['title']}**." if top else "")
+                + f"\n`{self.p(ctx)}career` for your own place on the ladder.")
+        card = embed("🏢 SYKE Inc. org chart", body, BRAND)
+        file = await self.picture(company_pictures.org_chart, "orgchart.png", tiers=tiers, server=ctx.guild.name,
+                                  **look)
+        if file is not None:
+            card.set_image(url="attachment://orgchart.png")
+        await ctx.reply(embed=card, **({"file": file} if file else {}))
+
+    async def poster(self, guild_id: int, member, month: str, points) -> discord.File | None:
+        """The Employee of the Month poster: their portrait in a gold frame with a brass plaque."""
+        from . import company_pictures
+        wins = int((self.cfg(guild_id).get("eotm_wins") or {}).get(str(member.id), 1))
+        look = self.look(guild_id)
+        avatar = (await self.avatars([member], 256 if look["compact"] else 512))[0]
+        return await self.picture(company_pictures.eotm_poster, "eotm.png", name=member.display_name, month=month,
+                                  points=int(points) if points is not None else None, wins=max(1, wins),
+                                  avatar=avatar, **look)
 
     async def crown(self, guild: discord.Guild, month: int) -> int | None:
         """Crown the Employee of the Month for `month` (once). Returns the winner's id."""
@@ -746,7 +891,9 @@ class Company(commands.Cog, name="Company"):
         if winner is not None:
             wins[str(winner)] = int(wins.get(str(winner), 0)) + 1
             self.bot.storage.econ_adjust(guild.id, winner, cash=EOTM_BONUS)
-        self.bot.storage.update_config(guild.id, CONFIG, eotm_month=month, eotm_holder=winner, eotm_wins=wins)
+        points = top[0]["month_xp"] if top else None
+        self.bot.storage.update_config(guild.id, CONFIG, eotm_month=month, eotm_holder=winner, eotm_wins=wins,
+                                       eotm_points=points)
         if winner is None:
             return None
         role = guild.get_role(int(cfg.get("eotm_role") or 0)) if cfg.get("eotm_role") else None
@@ -759,7 +906,6 @@ class Company(commands.Cog, name="Company"):
                 member = guild.get_member(winner)
                 if member is not None:
                     await member.add_roles(role, reason="SYKE Inc.: Employee of the Month")
-        points = top[0]["month_xp"]
         member = guild.get_member(winner)
         who = member.display_name if member is not None else "our top performer"
         text = (f"Congratulations to <@{winner}>, **Employee of the Month for {month_name(month)}** with "
@@ -768,7 +914,12 @@ class Company(commands.Cog, name="Company"):
         art_text = text.replace(f"<@{winner}>", who)
         if role is not None:
             art_text = art_text.replace(role.mention, f"the {role.name} role")
-        await self.post_memo(guild, "eotm", "Employee of the Month", "🏆", text, record=True, art_text=art_text)
+        picture = None
+        if member is not None:
+            with contextlib.suppress(Exception):
+                picture = await self.poster(guild.id, member, month_name(month), points)
+        await self.post_memo(guild, "eotm", "Employee of the Month", "🏆", text, record=True, art_text=art_text,
+                             picture=picture)
         return winner
 
     # -- memos --
@@ -792,24 +943,23 @@ class Company(commands.Cog, name="Company"):
 
     async def post_memo(self, guild: discord.Guild, kind: str, title: str, emoji: str, text: str, *,
                         view: discord.ui.View | None = None, record: bool = True, channel=None,
-                        art_kind: str | None = None, art_text: str | None = None):
+                        art_kind: str | None = None, art_text: str | None = None,
+                        picture: discord.File | None = None):
         channel = channel or self.memo_channel(guild)
         if record:
             self.record(guild.id, kind, title, text)
         if channel is None:
             return None
         card = embed(f"{emoji} Memo: {title}", text, BRAND)
-        card.set_footer(text=f"SYKE Inc. internal memo · from SYKE, CEO · do not forward")
+        card.set_footer(text="SYKE Inc. internal memo · from SYKE, CEO · do not forward")
         kwargs: dict = {"embed": card}
-        file = None
-        with contextlib.suppress(Exception):
+        file = picture
+        if file is None:
             from . import company_art
-            from .economy import compact_pictures
-            data = await asyncio.to_thread(company_art.memo_card, title=title, kind=art_kind or kind,
-                                           text=art_text or text, when=datetime.now(self.bot.tz_for(guild.id)),
-                                           compact=compact_pictures(self.bot.storage, guild.id))
-            file = discord.File(io.BytesIO(data), filename="memo.png")
-            card.set_image(url="attachment://memo.png")
+            file = await self.picture(company_art.memo_card, "memo.png", title=title, kind=art_kind or kind,
+                                      text=art_text or text, when=self.now(guild.id), **self.look(guild.id))
+        if file is not None:
+            card.set_image(url=f"attachment://{file.filename}")
         if file is not None:
             kwargs["file"] = file
         if view is not None:

@@ -2940,7 +2940,7 @@ channels.</li>
                         f"<div class='statl'>{esc(label)}</div></div>" for label, v in stats)
         secs.append(f"<div class='statrow'>{cards}</div>")
 
-        # The Forbes list.
+        # The SYKE 500.
         if top:
             rows = []
             medals = ["🥇", "🥈", "🥉"]
@@ -2957,7 +2957,7 @@ channels.</li>
                     f"<span class='rnet'>{money(r['net'])}</span>"
                     f"<span class='rsub'>{money(r['cash'])} · {money(r['chips'], CHIP)} · "
                     f"{money(r['bank'], BANK_EMOJI)}</span></a>")
-            secs.append("<h2>The Forbes list</h2>"
+            secs.append("<h2>The SYKE 500</h2>"
                         f"<div class='richlist'>{''.join(rows)}</div>")
         else:
             secs.append("<div class='note'>No wallets yet — once people run <code>daily</code> or "

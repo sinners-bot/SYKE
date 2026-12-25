@@ -1558,6 +1558,13 @@ class Storage:
             conn.commit()
             return w
 
+    def econ_roster(self, guild_id: int, limit: int = 2000) -> list[dict]:
+        """Everyone who has worked at SYKE Inc. here (a shift or a performance point), most points first."""
+        rows = self._read(
+            "SELECT user_id, career_xp FROM econ_wallets WHERE guild_id = ? AND (career_xp > 0 OR job_shifts > 0) "
+            "ORDER BY career_xp DESC, user_id ASC LIMIT ?", (guild_id, limit))
+        return [{"user_id": r[0], "career_xp": r[1]} for r in rows]
+
     def econ_month_top(self, guild_id: int, month: int, limit: int = 10) -> list[dict]:
         """Who earned the most performance points in a month, most first."""
         rows = self._read(
@@ -1634,7 +1641,7 @@ class Storage:
             return from_chips, from_cash
 
     def econ_rank(self, guild_id: int, user_id: int) -> int | None:
-        """A player's position on the Forbes list (1 = richest), or None if they're broke."""
+        """A player's position in the SYKE 500 (1 = richest), or None if they're broke."""
         w = self.econ_wallet(guild_id, user_id)
         net = w["cash"] + w["chips"] + w["bank"]
         if not w["seen"] or net <= 0:

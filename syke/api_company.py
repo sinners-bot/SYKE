@@ -1,6 +1,6 @@
 """The dashboard's SYKE Inc. page: the server's company settings, what's happening, and who's winning.
 
-    GET  /servers/{id}/company            settings, live effects, the ladder, the Forbes list and the memo history
+    GET  /servers/{id}/company            settings, live effects, the ladder, the SYKE 500 and the memo history
     PUT  /servers/{id}/company            {open, startCash, memos: {...}, eotm: {...}} (any of them)
     POST /servers/{id}/company/memo       {kind}: SYKE posts a memo now (in the memo channel)
     POST /servers/{id}/company/end        {effect: bonus | audit | restructure}: end a memo's effect early
@@ -12,7 +12,7 @@ from . import company as co
 from .api_manage import Problem, audit
 from .economy import CONFIG_KEY, STARTING_CASH
 
-FORBES = 25
+RICH_LIST = 25
 MAX_START = 1_000_000
 
 
@@ -53,11 +53,11 @@ def add_routes(api, app, guarded) -> None:
         eco_cfg = storage.get_config(guild.id, CONFIG_KEY)
         start = eco_cfg.get("start_cash")
         tag = co.month_tag()
-        rich = storage.econ_top(guild.id, FORBES)
-        forbes = []
+        rich = storage.econ_top(guild.id, RICH_LIST)
+        richest = []
         for row in rich:
             w = storage.econ_wallet(guild.id, row["user_id"])
-            forbes.append({**_who(guild, row["user_id"]), "cash": row["cash"], "chips": row["chips"],
+            richest.append({**_who(guild, row["user_id"]), "cash": row["cash"], "chips": row["chips"],
                            "bank": row["bank"], "net": row["net"], "title": co.title_for(w.get("career_xp") or 0).name})
         counts = storage.econ_title_counts(guild.id, [t.need for t in co.TITLES])
         wins = cfg.get("eotm_wins") or {}
@@ -65,6 +65,7 @@ def add_routes(api, app, guarded) -> None:
         return {
             "open": bool(eco_cfg.get("open", True)),
             "compact": bool(eco_cfg.get("compact", True)),
+            "seasonal": bool(eco_cfg.get("seasonal", True)),
             "startCash": int(STARTING_CASH if start is None else start),
             "defaultStartCash": STARTING_CASH,
             "memos": {"enabled": bool(cfg.get("memos")), "channel": str(cfg["channel"]) if cfg.get("channel") else None,
@@ -87,7 +88,7 @@ def add_routes(api, app, guarded) -> None:
                        for i, t in enumerate(co.TITLES)],
             "departments": [{"key": d.key, "name": d.name, "task": d.task, "unlock": co.TITLES[d.rank].name,
                              "pay": [d.low, d.high]} for d in co.DEPARTMENTS.values()],
-            "forbes": forbes,
+            "rich": richest,
             "totals": storage.econ_circulation(guild.id),
             "history": [{"kind": m.get("kind"), "title": m.get("title"), "text": m.get("text"), "at": m.get("at")}
                         for m in cfg.get("history") or []],
@@ -106,6 +107,9 @@ def add_routes(api, app, guarded) -> None:
         if "compact" in body:
             storage.update_config(guild.id, CONFIG_KEY, compact=bool(body["compact"]))
             lines.append("Pictures are **compact** (low banners)" if body["compact"] else "Pictures are **full size**")
+        if "seasonal" in body:
+            storage.update_config(guild.id, CONFIG_KEY, seasonal=bool(body["seasonal"]))
+            lines.append("December decorations are **on**" if body["seasonal"] else "December decorations are **off**")
         if "startCash" in body:
             try:
                 start = int(body["startCash"])

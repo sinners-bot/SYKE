@@ -53,6 +53,11 @@ def compact_pictures(storage, guild_id: int) -> bool:
     return bool(storage.get_config(guild_id, CONFIG_KEY).get("compact", True))
 
 
+def seasonal_pictures(storage, guild_id: int) -> bool:
+    """True when the server keeps December's decorations on SYKE Inc.'s pictures (on unless turned off)."""
+    return bool(storage.get_config(guild_id, CONFIG_KEY).get("seasonal", True))
+
+
 HOUSE_KEY = "strip_house"       # global owner settings, stored under guild id 0: {"banned": [...], "maintenance": bool}
 HAPPY_MAX = 5.0
 
@@ -60,6 +65,12 @@ HAPPY_MAX = 5.0
 EMOJI_FALLBACK = {"cash": CASH, "chip": CHIP, "bank": BANK_EMOJI, "coin": "🪙", "cards": "🃏",
                   "slots": "🎰", "roulette": "🎡", "crown": "👑", "dice": "🎲"}
 EMOJI_PREFIX = "strip_"
+# Emojis that were redrawn get a new name, so the new drawing uploads and the old one can go.
+EMOJI_VERSIONS = {"cash": "2", "chip": "2", "bank": "2"}
+
+
+def emoji_name(kind: str) -> str:
+    return EMOJI_PREFIX + kind + EMOJI_VERSIONS.get(kind, "")
 
 STARTING_CASH = 500             # granted once, on a player's first interaction
 
@@ -313,17 +324,25 @@ class Economy(commands.Cog, name="Economy"):
             self._emoji_task = asyncio.create_task(self.sync_emojis())
 
     async def sync_emojis(self) -> None:
-        """Upload SYKE's economy emoji set as application emojis (once; reused afterwards)."""
+        """Upload SYKE's economy emoji set (the casino's, the money and the departments) as application emojis,
+        once; reused afterwards. A redrawn emoji uploads under its new name and the old drawing is deleted."""
+        from . import company_icons
+        kinds = tuple(art.EMOJI_NAMES) + tuple(k for k in company_icons.KINDS if k not in art.EMOJI_NAMES)
         try:
             existing = {e.name: e for e in await self.bot.fetch_application_emojis()}
-            for kind in art.EMOJI_NAMES:
-                name = EMOJI_PREFIX + kind
+            for kind in kinds:
+                name = emoji_name(kind)
                 emoji = existing.get(name)
                 if emoji is None:
-                    data = await asyncio.to_thread(art.emoji_icon, kind)
+                    draw = company_icons.emoji if kind in company_icons.SHAPES else art.emoji_icon
+                    data = await asyncio.to_thread(draw, kind)
                     emoji = await self.bot.create_application_emoji(name=name, image=data)
+                    old = existing.get(EMOJI_PREFIX + kind)
+                    if old is not None and name != EMOJI_PREFIX + kind:
+                        with contextlib.suppress(Exception):
+                            await old.delete()
                 self.icons[kind] = str(emoji)
-            log.info("Economy emojis ready (%d)", len(art.EMOJI_NAMES))
+            log.info("Economy emojis ready (%d)", len(kinds))
         except Exception:
             log.warning("Couldn't sync the economy's custom emojis; using standard ones", exc_info=True)
 
@@ -343,6 +362,16 @@ class Economy(commands.Cog, name="Economy"):
     def compact(self, guild_id: int) -> bool:
         """Draw the pictures as low banners (the default) instead of full size; servers switch it on the dashboard."""
         return compact_pictures(self.bot.storage, guild_id)
+
+    def festive(self, guild_id: int) -> bool:
+        """December's decorations (snow, and a Santa hat on the seal), unless the server turned them off."""
+        if not seasonal_pictures(self.bot.storage, guild_id):
+            return False
+        try:
+            tz_for = getattr(self.bot, "tz_for", None)
+            return datetime.now(tz_for(guild_id) if tz_for else None).month == 12
+        except Exception:
+            return False
 
     def house(self) -> dict:
         """The owner's global settings (bans, casino maintenance)."""
@@ -513,6 +542,8 @@ class Economy(commands.Cog, name="Economy"):
             asset = who.display_avatar.with_size(256)
             avatar = await asyncio.wait_for(asset.read(), timeout=4)
         title, _ = self.title_pay(w)
+        from .company import title_index
+        rank_index = title_index(int(w.get("career_xp") or 0))
         company = self.bot.get_cog("Company")
         dept, wins = "Mailroom", 0
         if company is not None:
@@ -523,8 +554,8 @@ class Economy(commands.Cog, name="Economy"):
         image = await render(company_art.badge_card, name=who.display_name, title=title, department=dept,
                              cash=w["cash"], chips=w["chips"], bank=w["bank"], rank=rank,
                              employee_no=int(f"{ctx.guild.id % 10**4}{who.id % 10**6}"), avatar=avatar,
-                             compact=self.compact(ctx.guild.id),
-                             streak=w["streak"], eotm=wins, filename="employee-badge.png")
+                             compact=self.compact(ctx.guild.id), festive=self.festive(ctx.guild.id),
+                             title_rank=rank_index, streak=w["streak"], eotm=wins, filename="employee-badge.png")
         tier = art.tier_for(self._net(w))[0].title()
         body = (f"**{title}** · {dept}" + (f" · 🏆 ×{wins}" if wins else "") + "\n"
                 f"{self.money(w['cash'])} SykeBucks · {self.money(w['chips'], 'chip')} Credits · "
@@ -569,7 +600,7 @@ class Economy(commands.Cog, name="Economy"):
         from . import company_art
         image = await render(company_art.payslip, name=ctx.author.display_name, title=title,
                              employee_no=int(f"{ctx.guild.id % 10**4}{ctx.author.id % 10**6}"),
-                             compact=self.compact(ctx.guild.id),
+                             compact=self.compact(ctx.guild.id), festive=self.festive(ctx.guild.id),
                              base=DAILY_BASE, streak=streak, streak_pay=base - DAILY_BASE, title_mult=pay,
                              bonus_mult=bonus, net=amount, when=datetime.now(self.bot.tz_for(ctx.guild.id)),
                              filename="payslip.png")
@@ -603,9 +634,15 @@ class Economy(commands.Cog, name="Economy"):
             _, promoted = company.gain(ctx.guild.id, ctx.author.id, WORK_XP)
         extra = f" *(×{boost * pay:.2f}: {title} pay" + (" and boosts)*" if boost > 1 else ")*") if boost * pay > 1 else ""
         card = embed("Shift done 🧾", f"You {did} and earned {self.money(amount)}.{extra}", OK)
+        cards, files = [card], []
         if promoted is not None:
             card.add_field(name="🎉 Promoted", value=company.promotion_note(promoted, self.p(ctx)), inline=False)
-        await ctx.reply(embed=card)
+            cert = await company.certificate(ctx.guild.id, ctx.author.display_name, promoted)
+            if cert is not None:
+                cards.append(cert[0])
+                files.append(cert[1])
+        from .shifts import message_parts
+        await ctx.reply(**message_parts(cards), **({"files": files} if files else {}))
 
     # -- hustle --
     @commands.hybrid_command(name="hustle", with_app_command=False, aliases=["grind", "moonlight", "sidegig"],
@@ -898,15 +935,16 @@ class Economy(commands.Cog, name="Economy"):
         view.message = await self.send(ctx, e, image, view)
 
     # -- leaderboard --
-    @commands.hybrid_command(name="rich", with_app_command=False, aliases=["baltop", "richest", "forbes"],
-                             description="The Forbes list: the richest people at SYKE Inc.")
+    @commands.hybrid_command(name="rich", with_app_command=False,
+                             aliases=["baltop", "richest", "syke500", "top500"],
+                             description="The SYKE 500: the richest people at SYKE Inc.")
     async def rich(self, ctx: commands.Context) -> None:
         w = await self._guard(ctx)
         if w is None:
             return
         top = self.bot.storage.econ_top(ctx.guild.id, 15)
         if not top:
-            await ctx.reply(embed=embed("The Forbes list",
+            await ctx.reply(embed=embed("The SYKE 500",
                                         "Nobody's got a SykeBuck yet. Collect `payday` to get started.", BRAND))
             return
         medals = ["🥇", "🥈", "🥉"]
@@ -915,10 +953,33 @@ class Economy(commands.Cog, name="Economy"):
             tag = medals[i] if i < 3 else f"`#{i + 1}`"
             tier = art.tier_for(row["net"])[0].title()
             lines.append(f"{tag} <@{row['user_id']}> — {self.money(row['net'])} · {tier}")
-        e = embed(f"{self.e('crown')} The Forbes list", "\n".join(lines), GOLD_RICH)
+        e = embed(f"{self.e('crown')} The SYKE 500", "\n".join(lines), GOLD_RICH)
         e.set_author(name="SYKE INC.")
         e.set_footer(text=f"Net worth = SykeBucks + Credits + offshore · `{self.p(ctx)}badge` for your badge")
-        await ctx.reply(view=result_card(e), allowed_mentions=discord.AllowedMentions.none())
+        image = await self.cover(ctx.guild, top[:10])
+        if image is not None:
+            e.set_image(url=f"attachment://{image.filename}")
+        await self.send(ctx, e, image)
+
+    async def cover(self, guild, top: list[dict]) -> discord.File | None:
+        """The SYKE 500 as a magazine cover starring the richest employee (and, as a banner, the top ten)."""
+        from . import company_pictures
+        compact = self.compact(guild.id)
+        get_member = getattr(guild, "get_member", None) or (lambda _: None)
+        members = [get_member(int(row["user_id"])) for row in top]
+        company = self.bot.get_cog("Company")
+        wanted = [m for i, m in enumerate(members) if m is not None and (compact or i == 0)]
+        pictures: dict[int, bytes | None] = {}
+        if company is not None and wanted:
+            sizes = [1024 if not compact and m is members[0] else 256 if m is members[0] else 64 for m in wanted]
+            got = await asyncio.gather(*(company.avatars([m], size) for m, size in zip(wanted, sizes)))
+            pictures = {m.id: data[0] for m, data in zip(wanted, got)}
+        entries = [{"name": m.display_name if m is not None else "A former employee", "net": row["net"],
+                    "avatar": pictures.get(m.id) if m is not None else None,
+                    "tier": art.tier_for(row["net"])[0].title()} for m, row in zip(members, top)]
+        tz_for = getattr(self.bot, "tz_for", None)
+        return await render(company_pictures.rich_cover, entries, when=datetime.now(tz_for(guild.id) if tz_for else None),
+                            compact=compact, festive=self.festive(guild.id), filename="syke-500.png")
 
     # -- admin --
     @commands.hybrid_group(name="economy", fallback="status", case_insensitive=True,
@@ -1602,5 +1663,5 @@ def help_lines(prefix: str) -> list[str]:
         f"`{prefix}economy on` — open SYKE Inc. in your server (admin)",
         f"`{prefix}payday` / `{prefix}shift` / `{prefix}moonlight` — earn SykeBucks",
         f"`{prefix}blackjack` / `{prefix}slots` / `{prefix}roulette` / `{prefix}hilo` / `{prefix}flip` — Mandatory Fun",
-        f"`{prefix}badge` — your employee badge · `{prefix}forbes` — the richest at SYKE Inc.",
+        f"`{prefix}badge` — your employee badge · `{prefix}syke500` — the richest at SYKE Inc.",
     ]

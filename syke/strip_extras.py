@@ -11,6 +11,9 @@ company to be open (`economy on`).
 
 from __future__ import annotations
 
+import asyncio
+import io
+import logging
 import math
 import random
 import re
@@ -21,6 +24,8 @@ import discord
 from discord.ext import commands, tasks
 
 from .moderation import BRAND, OK, WARN, embed
+
+log = logging.getLogger("syke.stocks")
 
 # Weekly
 
@@ -269,7 +274,30 @@ class StripExtras(commands.Cog, name="StripExtras"):
         card = self.market_card(ctx.guild.id)
         p = self.p(ctx)
         card.description += (f"\n\n`{p}stocks buy SYKE 10` · `{p}stocks sell SYKE all` · `{p}stocks portfolio`")
-        await ctx.reply(embed=card)
+        file = await self.board(ctx.guild.id)
+        if file is not None:
+            card.set_image(url=f"attachment://{file.filename}")
+        await ctx.reply(embed=card, **({"file": file} if file else {}))
+
+    async def board(self, guild_id: int) -> discord.File | None:
+        """SYKEX as a picture: every company's last 24 hours on one board."""
+        from . import company_pictures
+        data = self.market(guild_id)
+        stocks = [{"ticker": t, "company": company, "price": float(data["prices"][t]),
+                   "history": list(data["history"].get(t) or [data["prices"][t]]), "driver": driver}
+                  for t, (company, icon, driver) in TICKERS.items()]
+        tz_for = getattr(self.bot, "tz_for", None)
+        updated = (datetime.fromtimestamp(float(data["updated"]), tz_for(guild_id) if tz_for else None)
+                   if data.get("updated") else None)
+        eco = self.eco
+        try:
+            image = await asyncio.to_thread(company_pictures.sykex_board, stocks, updated=updated,
+                                            compact=eco.compact(guild_id) if eco else True,
+                                            festive=eco.festive(guild_id) if eco else False)
+        except Exception:
+            log.exception("SYKEX board failed")
+            return None
+        return discord.File(io.BytesIO(image), filename="sykex.png")
 
     @stocks.command(name="buy", aliases=["b"])
     async def stocks_buy(self, ctx: commands.Context, ticker: str, amount: str = "1") -> None:

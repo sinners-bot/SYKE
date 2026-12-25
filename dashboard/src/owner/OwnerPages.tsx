@@ -460,9 +460,9 @@ export function OwnerEconomy() {
             <Stat label="Offshore" value={fmt(data.totals.bank)} />
             <Stat label="In circulation" value={fmt(data.totals.cash + data.totals.chips + data.totals.bank)} />
           </div>
-          <Card title="The Forbes list">
-            {data.forbes.length === 0 ? <Empty title="No wallets yet">Once people collect payday or work a shift they show up here.</Empty> : (
-              <ol className="board-list">{data.forbes.map((p, i) => (
+          <Card title="The SYKE 500">
+            {data.rich.length === 0 ? <Empty title="No wallets yet">Once people collect payday or work a shift they show up here.</Empty> : (
+              <ol className="board-list">{data.rich.map((p, i) => (
                 <li key={p.id}>
                   <span className="place">{i + 1}</span><Ava person={p} size={32} />
                   <span className="who"><Link className="name" to={`/owner/servers/${gid}/members/${p.id}`}>{p.name}</Link>

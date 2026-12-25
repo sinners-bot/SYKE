@@ -178,7 +178,7 @@ export type AutoReplies = {
 
 export type CompanyPerson = { id: string; name: string; avatar: string | null };
 export type Company = {
-  open: boolean; compact: boolean; startCash: number; defaultStartCash: number;
+  open: boolean; compact: boolean; seasonal: boolean; startCash: number; defaultStartCash: number;
   memos: { enabled: boolean; channel: string | null; every: number; kinds: string[]; ping: string | null;
     next: number | null };
   eotm: { enabled: boolean; role: string | null; holder: CompanyPerson | null; month: string; thisMonth: string;
@@ -189,13 +189,13 @@ export type Company = {
   everyChoices: number[];
   titles: { name: string; need: number; pay: number; count: number }[];
   departments: { key: string; name: string; task: string; unlock: string; pay: [number, number] }[];
-  forbes: (CompanyPerson & { cash: number; chips: number; bank: number; net: number; title: string })[];
+  rich: (CompanyPerson & { cash: number; chips: number; bank: number; net: number; title: string })[];
   totals: { players: number; cash: number; chips: number; bank: number };
   history: { kind: string; title: string; text: string; at: number }[];
   channels: ChannelChoice[]; roles: RoleChoice[];
 };
 export type CompanyChanges = {
-  open?: boolean; compact?: boolean; startCash?: number;
+  open?: boolean; compact?: boolean; seasonal?: boolean; startCash?: number;
   memos?: Partial<{ enabled: boolean; channel: string | null; every: number; kinds: string[]; ping: string | null }>;
   eotm?: Partial<{ enabled: boolean; role: string | null }>;
 };
@@ -276,7 +276,7 @@ export type OMemory = { name: string; message?: string;
   gifs: { url: string; image: string | null; label: string }[];
   stickers: { id: string; name: string; url: string | null }[] };
 export type OEconomy = { name: string; open: boolean; totals: { players: number; cash: number; chips: number; bank: number };
-  forbes: (OPerson & { cash: number; chips: number; bank: number; net: number; clearance: string; title: string })[] };
+  rich: (OPerson & { cash: number; chips: number; bank: number; net: number; clearance: string; title: string })[] };
 export type OAnnounce = { name: string; title: string; body: string; channels: { id: string; name: string }[] };
 export type OFeedItem = {
   seq: number; kind: "msg" | "edit" | "del" | "rx" | "join" | "leave" | "voice"; at: number;

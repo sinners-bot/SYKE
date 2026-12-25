@@ -37,6 +37,7 @@ class Score:
     lines: list[str] = field(default_factory=list)
     perfect: bool = False
     won: bool = False             # a clean round, which is what overtime asks for
+    detail: dict | None = None    # what happened, for the result picture (filled in by the game)
 
 
 # ── the sorting conveyor ───────────────────────────────────────────────────
@@ -184,12 +185,14 @@ def grade_trade(prices: list[int], buy: int | None, sell: int | None) -> Score:
 
 # ── the shared machinery ───────────────────────────────────────────────────
 
-Done = Callable[["Score"], Awaitable[tuple[discord.Embed, "discord.ui.View | None"]]]
+Done = Callable[["Score"], Awaitable[tuple]]
 
 
 class Game(discord.ui.View):
-    """One shift's game. It calls `end(score)` once; `done(score)` settles the pay and returns the result card
-    (and the overtime offer, if there is one) to show in the same message."""
+    """One shift's game. It calls `end(score)` once; `done(score)` settles the pay and returns what to show in the
+    same message: (card or cards, the overtime offer or None[, files])."""
+
+    icon = "🏢"                    # the department's emoji in the card's title; the cog sets SYKE's own
 
     def __init__(self, owner: int, done: Done, *, timeout: float) -> None:
         super().__init__(timeout=timeout)
@@ -228,15 +231,20 @@ class Game(discord.ui.View):
             if task is not current:
                 task.cancel()
 
-    async def show(self, interaction: discord.Interaction | None = None, card: discord.Embed | None = None,
-                   view: discord.ui.View | None | bool = True) -> None:
-        card = card or self.card()
-        view = self if view is True else view
+    async def show(self, interaction: discord.Interaction | None = None,
+                   card: discord.Embed | list[discord.Embed] | None = None,
+                   view: discord.ui.View | None | bool = True, files: list[discord.File] | None = None) -> None:
+        kwargs = message_parts(card or self.card(), files)
+        kwargs["view"] = self if view is True else view
         if interaction is not None and not interaction.response.is_done():
-            await interaction.response.edit_message(embed=card, view=view)
+            await interaction.response.edit_message(**kwargs)
         elif self.message is not None:
             with contextlib.suppress(discord.HTTPException):
-                await self.message.edit(embed=card, view=view)
+                await self.message.edit(**kwargs)
+
+    def detail(self) -> dict | None:
+        """What happened in this game, for the picture at the end."""
+        return None
 
     async def end(self, score: Score, interaction: discord.Interaction | None = None) -> None:
         if self.over:
@@ -244,10 +252,14 @@ class Game(discord.ui.View):
         self.over = True
         self.stop()
         self.cancel()
-        result, after = await self.done(score)
+        if score.detail is None:
+            score.detail = self.detail()
+        result = await self.done(score)
+        card, after = result[0], result[1]
+        files = result[2] if len(result) > 2 else None
         if after is not None:
             after.message = self.message
-        await self.show(interaction, result, after)
+        await self.show(interaction, card, after, files)
 
     async def on_timeout(self) -> None:
         async with self.lock:
@@ -263,6 +275,7 @@ class Conveyor(Game):
         super().__init__(owner, done, timeout=sum(parcel_seconds(i, n, overtime) for i in range(n)) + 20)
         self.parcels, self.overtime = parcels, overtime
         self.i, self.hits, self.streak = 0, [], 0
+        self.picked: list[str | None] = []
         self.note = ""
         self.deadline = time.time() + self.seconds(0)
         self.build()
@@ -286,7 +299,7 @@ class Conveyor(Game):
             lines.append(f"🔥 Combo ×{self.streak}")
         if self.note:
             lines.insert(0, self.note)
-        title = "⏱️ Overtime · sorting conveyor" if self.overtime else "📦 Mailroom · sorting conveyor"
+        title = "⏱️ Overtime · sorting conveyor" if self.overtime else f"{self.icon} Mailroom · sorting conveyor"
         return embed(title, "\n".join(lines), BRAND)
 
     async def start(self, message) -> None:
@@ -314,6 +327,7 @@ class Conveyor(Game):
         tag, options, right = self.parcels[index]
         hit = k == right
         self.hits.append(hit)
+        self.picked.append(None if k is None else options[k])
         self.streak = self.streak + 1 if hit else 0
         self.note = "✅ Right shelf." if hit else (f"❌ Too slow: that was `{tag}`." if k is None
                                                   else f"❌ Wrong shelf: that was `{tag}`.")
@@ -330,6 +344,13 @@ class Conveyor(Game):
 
     def timeout_score(self) -> Score:
         return grade_conveyor(self.hits + [False] * (len(self.parcels) - len(self.hits)))
+
+    def detail(self) -> dict:
+        rows = []
+        for i, (tag, _, _) in enumerate(self.parcels):
+            picked = self.picked[i] if i < len(self.picked) else None
+            rows.append((tag, picked, i < len(self.hits) and self.hits[i]))
+        return {"parcels": rows}
 
 
 class Barista(Game):
@@ -349,7 +370,7 @@ class Barista(Game):
             self.add_item(button)
 
     def card(self) -> discord.Embed:
-        head = "⏱️ Overtime · barista" if self.overtime else "☕ Break Room · barista"
+        head = "⏱️ Overtime · barista" if self.overtime else f"{self.icon} Break Room · barista"
         if not self.building:
             body = (f"**{self.who}** wants a **{self.drink}**:\n**{' → '.join(self.order)}**\n"
                     f"The order disappears <t:{int(self.hide_at) + 1}:R>. Remember it.")
@@ -398,6 +419,9 @@ class Barista(Game):
     def timeout_score(self) -> Score:
         return grade_barista(self.order, self.picks)
 
+    def detail(self) -> dict:
+        return {"who": self.who, "drink": self.drink, "order": list(self.order), "picks": list(self.picks)}
+
 
 class Trading(Game):
     """The Finance trading floor."""
@@ -407,6 +431,7 @@ class Trading(Game):
         self.prices, self.overtime = prices, overtime
         self.t = 0
         self.bought: int | None = None
+        self.sold: int | None = None
         self.close_at = time.time() + TICK_SECONDS * (len(prices) - 1)
         self.buy_button = discord.ui.Button(label="Buy", style=discord.ButtonStyle.success)
         self.sell_button = discord.ui.Button(label="Sell", style=discord.ButtonStyle.danger, disabled=True)
@@ -425,7 +450,7 @@ class Trading(Game):
             paid = self.prices[self.bought]
             lines.append(f"Bought at **{paid}** · now {(price - paid) / paid:+.1%}. "
                          f"Sell before the close <t:{int(self.close_at) + 1}:R>.")
-        head = "⏱️ Overtime · trading floor" if self.overtime else "📊 Finance · trading floor"
+        head = "⏱️ Overtime · trading floor" if self.overtime else f"{self.icon} Finance · trading floor"
         return embed(head, "\n".join(lines), BRAND)
 
     async def start(self, message) -> None:
@@ -464,10 +489,14 @@ class Trading(Game):
             if interaction is not None:
                 await interaction.response.defer()
             return
+        self.sold = self.t
         await self.end(grade_trade(self.prices, self.bought, self.t), interaction)
 
     def timeout_score(self) -> Score:
         return grade_trade(self.prices, self.bought, None)
+
+    def detail(self) -> dict:
+        return {"prices": list(self.prices), "buy": self.bought, "sell": self.sold}
 
 
 class Quiz(Game):
@@ -514,7 +543,7 @@ class Overtime(discord.ui.View):
     """The offer after a good shift: one more round for double the shift's pay, or half of it gone."""
 
     def __init__(self, owner: int, begin: Callable[[discord.Interaction | None], Awaitable[None]],
-                 card: discord.Embed) -> None:
+                 card: discord.Embed | list[discord.Embed]) -> None:
         super().__init__(timeout=45)
         self.owner, self.begin, self.card = owner, begin, card
         self.message: discord.Message | None = None
@@ -543,12 +572,21 @@ class Overtime(discord.ui.View):
     async def out(self, interaction: discord.Interaction) -> None:
         self.taken = True
         self.stop()
-        await interaction.response.edit_message(embed=self.card, view=None)
+        await interaction.response.edit_message(**message_parts(self.card), view=None)
 
     async def on_timeout(self) -> None:
         if not self.taken and self.message is not None:
             with contextlib.suppress(discord.HTTPException):
-                await self.message.edit(embed=self.card, view=None)
+                await self.message.edit(**message_parts(self.card), view=None)
+
+
+def message_parts(card: discord.Embed | list[discord.Embed], files: list[discord.File] | None = None) -> dict:
+    """Keyword arguments for editing a message to show one card or several (and, if given, replace its files)."""
+    cards = card if isinstance(card, list) else [card]
+    kwargs: dict = {"embed": cards[0]} if len(cards) == 1 else {"embeds": cards}
+    if files is not None:
+        kwargs["attachments"] = files
+    return kwargs
 
 
 def overtime_change(pay: int, won: bool) -> int:

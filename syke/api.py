@@ -638,7 +638,7 @@ class PublicAPI:
                                "ORDER BY COUNT(*) DESC LIMIT 30", (gid,))
         data = {"server": {"id": str(gid), "name": guild.name, "members": guild.member_count,
                            "icon": icon_url(gid, getattr(guild.icon, "key", None))},
-                "boards": [await self.board(guild, "The Forbes list", "coins", rich),
+                "boards": [await self.board(guild, "The SYKE 500", "coins", rich),
                            await self.board(guild, "Top counters", "numbers", top("counting")),
                            await self.board(guild, "Word chain", "words", top("wordchain")),
                            await self.board(guild, "Badge collectors", "badges", badges)]}

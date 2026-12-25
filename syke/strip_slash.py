@@ -63,7 +63,7 @@ class StripSlash(commands.Cog, name="StripSlash"):
     async def s_withdraw(self, interaction: discord.Interaction, amount: str) -> None:
         await self.run(interaction, "Economy", "withdraw", amount)
 
-    @strip.command(name="rich", description="The Forbes list: the richest employees here")
+    @strip.command(name="rich", description="The SYKE 500: the richest employees here")
     async def s_rich(self, interaction: discord.Interaction) -> None:
         await self.run(interaction, "Economy", "rich")
 

@@ -599,7 +599,7 @@ def add_routes(api, app: web.Application) -> None:
                         "chips": row["chips"], "bank": row["bank"], "net": row["net"],
                         "clearance": tier_for(row["net"])[0].title(), "title": title_for(w.get("career_xp") or 0).name})
         return {"name": guild.name, "open": bool(storage.get_config(guild.id, CONFIG_KEY).get("open", True)),
-                "totals": circ, "forbes": top}
+                "totals": circ, "rich": top}
 
     async def announce_get(request, uid, body):
         guild = guild_of(request)

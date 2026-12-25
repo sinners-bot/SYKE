@@ -273,13 +273,15 @@ CATALOG: list[Category] = [
     Category(
         "economy", "🏢", "SYKE Inc.", EVERYONE,
         "The server is a company and SYKE is the CEO. Work shifts, get promoted, scheme, and own a subsidiary.",
-        ["daily", "weekly", "work", "career", "job", "review", "eotm", "memo", "hustle", "stocks", "pay", "balance",
+        ["daily", "weekly", "work", "career", "job", "review", "eotm", "orgchart", "memo", "hustle", "stocks", "pay",
+         "balance",
          "deposit", "withdraw", "rich", "shop", "buy", "use", "inventory", "pawn", "rob", "crime", "heist", "jail",
          "bail", "property", "cashup", "economy", "house"],
         {
             "balance": "Your employee badge — title, department, SykeBucks, Credits, offshore money, net worth and "
-                       "clearance level (Visitor up to Board Only). @mention someone to see theirs. Aliases: `badge`, "
-                       "`bal`, `wallet`.",
+                       "clearance level (Visitor up to Board Only), hanging in front of your workspace: a cubicle for "
+                       "an Intern up to the penthouse for SYKE's Favourite. @mention someone to see theirs. Aliases: "
+                       "`badge`, `bal`, `wallet`.",
             "daily": "Payday (`payday`, `salary`): your daily pay, with a payslip. It grows with your title (up to ×3 "
                      "for SYKE's Favourite) and with a streak of consecutive days. Miss two days and the streak is gone.",
             "weekly": "The weekly bonus. Claim every week and it grows by 500 a week (up to 8 weeks); skip a week and "
@@ -292,24 +294,30 @@ CATALOG: list[Category] = [
                    "next one arrives, with combos for a streak. Break Room: the order shows for 3 seconds, then build "
                    "the drink in order. Finance: buy and sell SYKEX as the price ticks. HR and Marketing: one quick "
                    "question. Good shifts earn up to 3 performance points and offer overtime: one more round that "
-                   "doubles the shift's pay, or costs half. Every 45 minutes.",
-            "review": "Your weekly performance review: rated on your shifts since the last one (at least 3). Exceeds "
-                      "expectations pays a bonus and points; a performance plan costs points and can demote you.",
-            "eotm": "Employee of the Month: who's leading this month on performance points. The winner is crowned when "
-                    "the month ends: 5,000 SykeBucks, a badge on their employee card and (if an admin set one) a role.",
+                   "doubles the shift's pay, or costs half. The result comes with a picture (the conveyor, the drink "
+                   "you made, your trade on the chart), and a promotion with a framed certificate. Every 45 minutes.",
+            "review": "Your weekly performance review, as a report card: rated on your shifts since the last one (at "
+                      "least 3). Exceeds expectations pays a bonus and points; a performance plan costs points and can "
+                      "demote you.",
+            "eotm": "Employee of the Month: who's leading this month on performance points, and last month's winner's "
+                    "portrait. The winner is crowned when the month ends: 5,000 SykeBucks, a gold-framed poster, a "
+                    "badge on their employee card and (if an admin set one) a role.",
+            "orgchart": "SYKE Inc. here as an org chart (`org`): SYKE at the top and everyone who has worked a shift "
+                        "under their title, from Intern to SYKE's Favourite.",
             "memo": "SYKE's company memos: surprise bonuses, pizza parties, mandatory fun, audits, restructurings, an "
                     "IPO or a crash, and all-hands quizzes. `memo` lists the latest. Admins: `memo send [kind]`, "
                     "`memo channel #channel`, `memo every <hours>`, `memo off`, or set it all up in the dashboard.",
             "stocks": "SYKEX (`sykex`), the company stock exchange: SYKE, LOL, VOX, CHIP, NITE and DRMA move every 15 "
                       "minutes with what happens in the server (chat, laughs, voice, casino, late nights, deleted "
-                      "messages). `stocks buy LOL 10`, `stocks sell LOL all`, `stocks portfolio`.",
+                      "messages), all on one board of 24-hour charts. `stocks buy LOL 10`, `stocks sell LOL all`, "
+                      "`stocks portfolio`.",
             "work": "A quick office shift (`shift`) for SykeBucks and a performance point. Hourly. Pays more as you get "
                     "promoted; lunch and a spa day boost it too.",
             "hustle": "Moonlight on a side gig (`moonlight`): usually pays, sometimes flops, occasionally HR finds out.",
             "pay": "Wire SykeBucks to a coworker (`wire`). A small processing fee comes off the top.",
             "deposit": "Move SykeBucks to your offshore account (`offshore`). Offshore money can't be taken by expense "
                        "fraud. An audit memo freezes offshore accounts for an hour.",
-            "rich": "The Forbes list (`forbes`): the richest employees here by net worth.",
+            "rich": "The SYKE 500 (`syke500`): the richest employees here by net worth, as a magazine cover.",
             "shop": "The company store (`store`): every subsidiary sells something. Scratch cards and desk locks in the "
                     "Company Store, lunch at Syke Catering, a Lucky Tie from Syke Consulting, Lawyer on Retainer and "
                     "a Signed NDA from Syke Legal, a custom nameplate from Syke Design. `store <subsidiary>`.",
@@ -337,7 +345,7 @@ CATALOG: list[Category] = [
                      "`happyhour <x> [hours]` for a surprise bonus and `maintenance on/off` for the casino.",
         },
         sections=[("Get paid", ["daily", "weekly", "work", "hustle", "pay"]),
-                  ("Career", ["career", "job", "review", "eotm", "memo"]),
+                  ("Career", ["career", "job", "review", "eotm", "orgchart", "memo"]),
                   ("Invest", ["stocks"]),
                   ("Badge", ["balance", "deposit", "withdraw", "rich"]),
                   ("Company store", ["shop", "buy", "use", "inventory", "pawn"]),
@@ -786,13 +794,13 @@ BRIEF = {
     "collect": "Read older history", "prefix": "Change the prefix", "timezone": "Server timezone",
     "dashboard": "The SYKE website", "panel": "Every setting, with buttons", "demo": "Add fake test members", "sample": "A demo member's report",
     "daily": "Payday, with a payslip", "weekly": "Weekly bonus and streak", "career": "Title, ladder, departments",
-    "job": "A department shift (mini-game)", "review": "Weekly performance review", "eotm": "Employee of the Month",
+    "job": "A department shift (mini-game)", "review": "Weekly performance review", "eotm": "Employee of the Month", "orgchart": "Everyone's titles, as a chart",
     "memo": "Company memos", "stocks": "SYKEX stock exchange", "radio": "Endless music by genre", "story": "Audiobook stories by genre",
     "songquiz": "Name that song", "topsongs": "Most played and top DJs", "like": "Like the current song", "liked": "Your Liked songs", "blend": "Blend with a friend", "party": "Listening party", "beef": "Rivalry scoreboard", "afk": "Go away politely", "voicemail": "Leave or play messages",
     "birthday": "Birthdays", "wrapped": "Your year in review", "vibe": "Channel mood check",
     "catchup": "What you missed", "timemachine": "A year ago today", "quotebook": "Best quotes book", "lore": "Inside jokes", "mood": "How SYKE feels", "bond": "How SYKE feels about you", "favourites": "SYKE's favourites and grudges", "diary": "SYKE's nightly diary", "promises": "Promises SYKE remembers", "kept": "Keep a promise", "forgive": "Make SYKE drop a grudge", "achievements": "Your badges", "persona": "Persona settings", "edge": "How dark SYKE gets", "freaky": "How freaky SYKE gets", "racist": "Slur counter", "work": "A quick office shift", "hustle": "Moonlight on a side gig", "pay": "Wire SykeBucks",
     "balance": "Your employee badge", "deposit": "Move money offshore", "withdraw": "Bring it back onshore",
-    "rich": "The Forbes list",
+    "rich": "The SYKE 500",
     "shop": "The company store", "buy": "Buy an item", "use": "Use an item", "inventory": "Items and buffs",
     "pawn": "Liquidation sale",
     "rob": "Expense fraud", "crime": "Corporate espionage", "heist": "Hostile takeover",

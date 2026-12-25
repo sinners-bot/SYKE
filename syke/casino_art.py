@@ -23,7 +23,10 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from .cardgames import Card, hand_value
 
 FONT_DIR = Path(__file__).parent / "assets" / "fonts"
-FONTS = {"bold": "Poppins-Bold.ttf", "medium": "Poppins-Medium.ttf", "serif": "DejaVuSerif-Bold.ttf"}
+FONTS = {"bold": "Poppins-Bold.ttf", "medium": "Poppins-Medium.ttf", "serif": "DejaVuSerif-Bold.ttf",
+         # SYKE Inc.'s paperwork: Big Shoulders for headings and figures, Playfair for ceremony
+         "display": "BigShoulders-ExtraBold.ttf", "display_bold": "BigShoulders-Bold.ttf",
+         "didone": "Playfair-Black.ttf", "didone_bold": "Playfair-Bold.ttf", "italic": "Playfair-Italic.ttf"}
 
 # ── palette ────────────────────────────────────────────────────────────────
 NIGHT_TOP = (13, 7, 26)
@@ -1153,7 +1156,11 @@ EMOJI_NAMES = ("cash", "chip", "bank", "coin", "cards", "slots", "roulette", "cr
 
 
 def emoji_icon(kind: str) -> bytes:
-    """A 128x128 transparent PNG for one of SYKE's custom economy emojis."""
+    """A 128x128 transparent PNG for one of SYKE's custom economy emojis. The money (SykeBucks, Credits,
+    offshore) comes from SYKE Inc.'s white icon set; the casino keeps its colourful ones."""
+    if kind in ("cash", "chip", "bank"):
+        from . import company_icons
+        return company_icons.emoji(kind)
     cv = Canvas(128, 128, scale=4)
     c = 64
     if kind == "cash":

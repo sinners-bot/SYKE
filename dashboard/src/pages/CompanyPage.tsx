@@ -68,7 +68,7 @@ export default function CompanyPage() {
           <StartCard data={data} busy={busy} save={save} />
           <PicturesCard data={data} busy={busy} save={save} />
           <Ladder data={data} />
-          <Forbes data={data} />
+          <RichList data={data} />
           <History data={data} />
         </>
       )}
@@ -266,13 +266,23 @@ function StartCard({ data, busy, save }: { data: Company; busy: string;
 function PicturesCard({ data, busy, save }: { data: Company; busy: string;
   save: (key: string, changes: CompanyChanges, ok: string) => void }) {
   return (
-    <Card title="Pictures" sub="Casino rounds, employee badges, payslips, memos and the subsidiaries map come with a
-      picture. Compact draws them as low banners, about half as tall, so they take less room in chat."
+    <Card title="Pictures" sub="Casino rounds, badges, payslips, memos, shift results, certificates, reviews, the
+      SYKE 500, the org chart and SYKEX come with a picture. Compact draws them as low banners, about half as tall,
+      so they take less room in chat."
       actions={<Toggle on={data.compact} label="Compact pictures" busy={busy === "compact"}
         onChange={(on) => save("compact", { compact: on }, on ? "Pictures are compact." :
           "Pictures are full size.")} />}>
       <p className="muted">{data.compact ? "Compact: low banners." : "Full size: the big pictures."} The change
         shows on the next picture SYKE posts.</p>
+      <div className="toggle-row">
+        <div>
+          <strong>December decorations</strong>
+          <p className="muted small">Snow on the paperwork and a Santa hat on SYKE's seal, all through December.</p>
+        </div>
+        <Toggle on={data.seasonal} label="December decorations" busy={busy === "seasonal"}
+          onChange={(on) => save("seasonal", { seasonal: on }, on ? "December decorations are on." :
+            "December decorations are off.")} />
+      </div>
     </Card>
   );
 }
@@ -303,13 +313,13 @@ function Ladder({ data }: { data: Company }) {
   );
 }
 
-function Forbes({ data }: { data: Company }) {
+function RichList({ data }: { data: Company }) {
   return (
-    <Card title="The Forbes list" sub="The richest employees here, by net worth.">
-      {data.forbes.length === 0 ? <Empty title="Nobody's rich yet">Once people collect payday or work a shift they
+    <Card title="The SYKE 500" sub="The richest employees here, by net worth.">
+      {data.rich.length === 0 ? <Empty title="Nobody's rich yet">Once people collect payday or work a shift they
         show up here.</Empty> : (
         <ol className="board-list">
-          {data.forbes.map((p, i) => (
+          {data.rich.map((p, i) => (
             <li key={p.id}>
               <span className="place">{i + 1}</span>
               <Avatar src={p.avatar} big />

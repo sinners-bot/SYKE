@@ -103,8 +103,12 @@ async def test_shift_pays_earns_points_and_promotes(inc):
     after = eco.bot.storage.econ_wallet(GID, 1)
     assert after["job_shifts"] == 1 and after["cash"] > before and after["career_xp"] == 17
     result = ctx.sent[-1].edits[-1]
-    assert "Sorted **4/4**" in result["embed"].description and isinstance(result["view"], shifts.Overtime)
-    assert any("Associate" in f.value for f in result["embed"].fields if "Promoted" in f.name)
+    card, certificate = result["embeds"]                     # the shift, then the framed certificate
+    assert "Sorted **4/4**" in card.description and isinstance(result["view"], shifts.Overtime)
+    assert any("Associate" in f.value for f in card.fields if "Promoted" in f.name)
+    assert card.image.url == "attachment://shift.png" and certificate.image.url == "attachment://promotion.png"
+    assert "Associate" in certificate.title
+    assert [f.filename for f in result["attachments"]] == ["shift.png", "promotion.png"]
     await company.job.callback(company, ctx)
     assert "Off the clock" in ctx.replies[-1].title
 
@@ -122,7 +126,7 @@ async def test_quiz_departments_and_promotion(inc, monkeypatch):
     await game.pick(2, took=1.0)
     w = eco.bot.storage.econ_wallet(GID, 1)
     assert w["career_xp"] == 16 and w["month_xp"] == 16
-    card = ctx.sent[-1].edits[-1]["embed"]
+    card = ctx.sent[-1].edits[-1]["embeds"][0]
     promo = next(f for f in card.fields if "Promoted" in f.name)
     assert "Associate" in promo.value and "Finance" in promo.value
     await company.career.callback(company, ctx, department="finance")
@@ -313,3 +317,115 @@ async def test_shock_moves_the_market(inc):
     extras.shock(GID, 0.5)
     after = extras.market(GID)["prices"]
     assert all(after[t] == round(before[t] * 0.5, 2) for t in before)
+
+
+# Pictures
+
+class Member:
+    def __init__(self, uid, name):
+        self.id, self.display_name, self.bot, self.mention = uid, name, False, f"<@{uid}>"
+        self.display_avatar = NS(with_size=lambda size: NS(read=self._read))
+
+    async def _read(self):
+        from syke.company_art import MARK
+        return MARK.read_bytes()
+
+
+def picture_ctx(members):
+    from test_economy import FakeCtx as Ctx
+    ctx = Ctx()
+    ctx.guild = NS(id=GID, me=None, name="The Office", get_member=lambda uid: members.get(uid),
+                   get_role=lambda rid: None)
+    return ctx
+
+
+async def test_review_comes_as_a_report_card(inc):
+    eco, company = inc
+    ctx = FakeCtx()
+    eco.bot.storage.econ_touch(GID, 1, econ.STARTING_CASH)
+    eco.bot.storage.econ_career(GID, 1, 12, co.month_tag(), job_shifts=4)
+    await company.review.callback(company, ctx)
+    sent = ctx.sent[-1].kwargs
+    review, certificate = sent["embeds"]                          # 22 points: promoted to Associate too
+    assert review.image.url == "attachment://review.png" and "Associate" in certificate.title
+    assert [f.filename for f in sent["files"]] == ["review.png", "promotion.png"]
+
+
+async def test_org_chart_puts_everyone_under_their_title(inc):
+    eco, company = inc
+    members = {1: Member(1, "Ada"), 2: Member(2, "Bo"), 3: Member(3, "Cy")}
+    for uid, xp in ((1, 0), (2, 20), (3, 800)):
+        eco.bot.storage.econ_career(GID, uid, xp, co.month_tag(), job_shifts=1)
+    eco.bot.storage.econ_touch(GID, 4, 500)                       # never worked a shift: not on the chart
+    ctx = picture_ctx(members)
+    await company.orgchart.callback(company, ctx)
+    sent = ctx.sent[-1].kwargs
+    assert "**3** people" in sent["embed"].description and "SYKE's Favourite" in sent["embed"].description
+    assert sent["file"].filename == "orgchart.png" and sent["embed"].image.url == "attachment://orgchart.png"
+    assert [r["user_id"] for r in eco.bot.storage.econ_roster(GID)] == [3, 2, 1]
+
+
+async def test_employee_of_the_month_gets_a_poster(inc):
+    eco, company = inc
+    channel = FakeChannel()
+    winner = Member(2, "Bo")
+    guild = NS(id=GID, me=None, get_channel=lambda cid: channel if cid == channel.id else None,
+               get_role=lambda rid: None, get_member=lambda uid: winner if uid == 2 else None)
+    eco.bot.storage.update_config(GID, co.CONFIG, channel=channel.id)
+    last = co.previous_month(co.month_tag())
+    eco.bot.storage.econ_career(GID, 2, 50, last)
+    await company.crown(guild, last)
+    msg = channel.sent[-1]
+    assert msg["file"].filename == "eotm.png" and msg["embed"].image.url == "attachment://eotm.png"
+    assert eco.bot.storage.get_config(GID, co.CONFIG)["eotm_points"] == 50
+    ctx = picture_ctx({2: winner})
+    await company.eotm.callback(company, ctx)
+    assert ctx.sent[-1].kwargs["file"].filename == "eotm.png"
+
+
+async def test_the_syke_500_and_sykex_come_as_pictures(inc):
+    eco, company = inc
+    members = {1: Member(1, "Ada"), 2: Member(2, "Bo")}
+    eco.bot.storage.econ_touch(GID, 1, 900)
+    eco.bot.storage.econ_touch(GID, 2, 500)
+    ctx = picture_ctx(members)
+    await eco.rich.callback(eco, ctx)
+    assert ctx.sent[-1].kwargs["file"].filename == "syke-500.png"
+    assert "SYKE 500" in ctx.replies[-1].title
+    extras = eco.bot.get_cog("StripExtras")
+    await extras.stocks.callback(extras, ctx)
+    sent = ctx.sent[-1].kwargs
+    assert sent["file"].filename == "sykex.png" and sent["embed"].image.url == "attachment://sykex.png"
+
+
+async def test_december_decorations_follow_the_switch(inc, monkeypatch):
+    eco, company = inc
+
+    class December(econ.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return econ.datetime(2026, 12, 25, tzinfo=tz)
+
+    monkeypatch.setattr(econ, "datetime", December)
+    assert eco.festive(GID) is True and company.look(GID) == {"compact": True, "festive": True}
+    eco.bot.storage.update_config(GID, econ.CONFIG_KEY, seasonal=False)
+    assert eco.festive(GID) is False
+
+    class June(econ.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return econ.datetime(2026, 6, 1, tzinfo=tz)
+
+    eco.bot.storage.update_config(GID, econ.CONFIG_KEY, seasonal=True)
+    monkeypatch.setattr(econ, "datetime", June)
+    assert eco.festive(GID) is False
+
+
+def test_departments_use_syke_s_own_icons_once_uploaded(inc):
+    eco, company = inc
+    finance = co.DEPARTMENTS["finance"]
+    assert company.icon(finance) == "📊"
+    eco.icons["dept_finance"] = "<:strip_dept_finance:9>"
+    assert company.icon(finance) == "<:strip_dept_finance:9>"
+    game = company.make_game("finance", 1, 1, None)
+    assert game.icon == "<:strip_dept_finance:9>" and game.card().title.startswith("<:strip_dept_finance:9>")

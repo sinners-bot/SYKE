@@ -1,23 +1,20 @@
-"""SYKE Inc.'s pictures as wide, low banners: the same art about half as tall, so a casino round, a badge or a
-memo doesn't fill the chat.
+"""The casino's pictures as wide, low banners: the same art about half as tall, so a round doesn't fill the chat.
 
 Servers choose on the dashboard (economy config `compact`, on unless they turn it off). The full-size renderers in
-`casino_art` and `company_art` take `compact=True` and hand over to the functions here, so callers never import
-this module themselves. Everything returns PNG bytes and is safe to run in a worker thread.
+`casino_art` take `compact=True` and hand over to the functions here, so callers never import this module
+themselves. (SYKE Inc.'s paperwork draws its own banners in `company_art`.) Everything returns PNG bytes and is
+safe to run in a worker thread.
 """
 
 from __future__ import annotations
 
-import io
 import random
-from datetime import datetime
 from functools import lru_cache
 
 from PIL import Image, ImageDraw
 
 from . import casino_art as art
-from . import company_art as paper
-from .casino_art import (BRAND_SIGN, CYAN, FELT_IN, FELT_OUT, GOLD, GOLD_DEEP, INK, LOSS, OUTCOME_STYLE, PINK, PUSH,
+from .casino_art import (BRAND_SIGN, CYAN, FELT_IN, FELT_OUT, GOLD, GOLD_DEEP, LOSS, OUTCOME_STYLE, PINK, PUSH,
                          WHITE, WIN, Canvas, betting_circle, chip_stack, fit, glow_shape, gradient, neon_text,
                          night_sky, pill, place_card, radial, shadow, short, slot_symbol, star)
 from .cardgames import hand_value
@@ -386,193 +383,4 @@ def strip_map(stores: list[dict]) -> bytes:
             cv.text((x + tw / 2, y + th / 2 + 38), "OWN A PIECE OF IT", "bold", 11, fill=(225, 214, 245))
             continue
         _shop(cv, x, y, tw, th, store)
-    return cv.png()
-
-
-# ── the employee badge ─────────────────────────────────────────────────────
-
-def badge_card(*, name: str, title: str, department: str, cash: int, chips: int, bank: int, rank: int | None,
-               employee_no: int, avatar: bytes | None = None, streak: int = 0, eotm: int = 0) -> bytes:
-    W, H = 1000, 300
-    cv = Canvas(W, H)
-    night_sky(cv, seed=11)
-    net = cash + chips + bank
-    clearance, base, accent = art.tier_for(net)
-    x0, y0, x1, y1 = 24, 18, W - 24, H - 18
-    shadow(cv, (x0, y0, x1, y1), 22, blur=14, offset=(0, 10), alpha=180)
-    cv.rrect((x0, y0, x1, y1), 22, fill=paper.PAPER)
-    band_h = 56
-    band = gradient(int((x1 - x0) * cv.S), int(band_h * cv.S), (92, 50, 200), (48, 22, 108))
-    mask = Image.new("L", band.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, band.size[0] - 1, band.size[1] + 40 * cv.S), radius=22 * cv.S,
-                                           fill=255)
-    cv.img.paste(band, tuple(cv.p(x0, y0)), mask)
-    cv.d = ImageDraw.Draw(cv.img)
-    paper._logo(cv, x0 + 36, y0 + band_h / 2, 18, ring=GOLD)
-    neon_text(cv, (x0 + 64, y0 + 23), BRAND_SIGN, PINK, 22, anchor="lm", glow=5)
-    cv.text((x0 + 65, y0 + 43), "EMPLOYEE IDENTIFICATION", "bold", 10, fill=(215, 200, 255), anchor="lm")
-    cv.text((x1 - 26, y0 + 23), clearance, "bold", paper._fit(cv, clearance, "bold", 20, 200), fill=accent,
-            anchor="rm")
-    cv.text((x1 - 26, y0 + 43), "CLEARANCE", "medium", 10, fill=(215, 200, 255), anchor="rm")
-    # the photo
-    ps = 128
-    px0, py0 = x0 + 26, y0 + band_h + 16
-    cv.rrect((px0 - 4, py0 - 4, px0 + ps + 4, py0 + ps + 4), 18, fill=base)
-    drawn = False
-    if avatar:
-        try:
-            paper._paste_round(cv, Image.open(io.BytesIO(avatar)), (px0, py0, px0 + ps, py0 + ps), 15)
-            drawn = True
-        except Exception:
-            drawn = False
-    if not drawn:
-        cv.rrect((px0, py0, px0 + ps, py0 + ps), 15, fill=paper.PLUM)
-        cv.text((px0 + ps / 2, py0 + ps / 2 + 3), (name[:1] or "?").upper(), "bold", 62, fill=(205, 189, 255))
-    cv.text((px0 + ps / 2, py0 + ps + 22), f"No. {employee_no % 10**10:010d}", "medium", 12, fill=paper.MUTED)
-    # who
-    tx = px0 + ps + 28
-    right = x1 - 26
-    width = right - tx
-    shown = name.upper() if len(name) <= 24 else name.upper()[:23] + "…"
-    cv.text((tx, py0 + 14), shown, "bold", paper._fit(cv, shown, "bold", 34, width * .62), fill=INK, anchor="lm")
-    cv.text((tx, py0 + 49), title, "bold", paper._fit(cv, title, "bold", 22, width * .62), fill=paper.VIOLET,
-            anchor="lm")
-    row = py0 + 82
-    dept = department.upper()
-    dept_w = cv.text_width(dept, "bold", 12) + 24
-    cv.rrect((tx, row - 12, tx + dept_w, row + 12), 12, fill=(236, 230, 252))
-    cv.text((tx + dept_w / 2, row), dept, "bold", 12, fill=paper.VIOLET_DEEP)
-    extras = []
-    if rank:
-        extras.append(f"#{rank} ON THE FORBES LIST")
-    if streak:
-        extras.append(f"{streak}-DAY STREAK")
-    x = tx + dept_w + 14
-    if extras:
-        line = "  •  ".join(extras)
-        cv.text((x, row), line, "bold", 13, fill=paper.MUTED, anchor="lm")
-        x += cv.text_width(line, "bold", 13) + 18
-    if eotm:
-        star(cv, x + 8, row, 8, GOLD)
-        label = f"EMPLOYEE OF THE MONTH ×{eotm}" if right - x > 250 else f"EOTM ×{eotm}"
-        cv.text((x + 22, row + 1), label, "bold", 13, fill=GOLD_DEEP, anchor="lm")
-    # money, with net worth as the last column
-    money_y = py0 + 118
-    cv.line([(tx, money_y - 16), (right, money_y - 16)], fill=paper.RULE + (255,), width=1.2)
-    col_w = width / 4
-    for i, (label, value, icon) in enumerate((("SYKEBUCKS", cash, "cash"), ("CREDITS", chips, "chip"),
-                                              ("OFFSHORE", bank, "bank"), ("NET WORTH", net, None))):
-        cx = tx + i * col_w
-        text_x = cx + (34 if icon else 0)
-        if icon:
-            art._mini_icon(cv, icon, cx + 12, money_y + 12, 24)
-        cv.text((text_x, money_y + 1), label, "bold", 11, fill=paper.MUTED, anchor="lm")
-        value_text = f"{value:,}"
-        cv.text((text_x, money_y + 22), value_text, "bold",
-                paper._fit(cv, value_text, "bold", 21, col_w - (text_x - cx) - 8),
-                fill=paper.VIOLET_DEEP if icon is None else INK, anchor="lm")
-    # a strip in the clearance colour along the bottom edge
-    strip = Image.new("L", (int((x1 - x0) * cv.S), int(22 * cv.S)), 0)
-    ImageDraw.Draw(strip).rounded_rectangle((0, -30 * cv.S, strip.size[0] - 1, strip.size[1] - 1),
-                                            radius=22 * cv.S, fill=255)
-    cut = Image.new("L", strip.size, 0)
-    cut.paste(255, (0, int(16 * cv.S), strip.size[0], strip.size[1]))
-    cv.img.paste(Image.new("RGBA", strip.size, base + (255,)), tuple(cv.p(x0, y1 - 22)),
-                 Image.composite(strip, Image.new("L", strip.size, 0), cut))
-    cv.d = ImageDraw.Draw(cv.img)
-    return cv.png()
-
-
-# ── the payslip ────────────────────────────────────────────────────────────
-
-def payslip(*, name: str, title: str, employee_no: int, base: int, streak: int, streak_pay: int, title_mult: float,
-            bonus_mult: float, net: int, when: datetime) -> bytes:
-    W, H = 1000, 290
-    cv = Canvas(W, H)
-    night_sky(cv, seed=5)
-    x0, y0, x1, y1 = 30, 22, W - 30, H - 20
-    shadow(cv, (x0, y0, x1, y1), 6, blur=12, offset=(0, 10), alpha=170)
-    cv.rect((x0, y0, x1, y1), fill=paper.PAPER)
-    for k in range(int((x1 - x0) / 18) + 1):
-        cv.circle(x0 + 9 + k * 18, y0, 4, fill=(20, 10, 40))
-    paper._logo(cv, x0 + 40, y0 + 46, 21)
-    cv.text((x0 + 72, y0 + 38), "SYKE INC. PAYROLL", "bold", 20, fill=INK, anchor="lm")
-    who = f"{name}  ·  {title}  ·  No. {employee_no:010d}"
-    cv.text((x0 + 73, y0 + 62), who, "medium", paper._fit(cv, who, "medium", 14, 520), fill=paper.MUTED,
-            anchor="lm")
-    cv.text((x1 - 30, y0 + 38), "PAYSLIP", "bold", 22, fill=paper.VIOLET, anchor="rm")
-    cv.text((x1 - 30, y0 + 62), when.strftime("%d %B %Y").lstrip("0"), "medium", 13, fill=paper.MUTED, anchor="rm")
-    # earnings, side by side
-    cells = [("BASE PAY", f"{base:,}")]
-    if streak > 1:
-        cells.append((f"LOYALTY (DAY {streak})", f"+{streak_pay:,}"))
-    cells.append(("TITLE", f"×{title_mult:g}"))
-    if bonus_mult > 1:
-        cells.append(("SURPRISE BONUS", f"×{bonus_mult:g}"))
-    cells.append(("MORALE", "0"))
-    ey0, ey1 = y0 + 86, y0 + 146
-    cv.rect((x0 + 24, ey0, x1 - 24, ey1), fill=(240, 236, 250))
-    cell_w = (x1 - x0 - 48) / len(cells)
-    for i, (label, value) in enumerate(cells):
-        cx = x0 + 24 + i * cell_w
-        if i:
-            cv.line([(cx, ey0 + 12), (cx, ey1 - 12)], fill=paper.RULE + (255,), width=1)
-        cv.text((cx + 18, ey0 + 19), label, "bold", 12, fill=paper.MUTED, anchor="lm")
-        cv.text((cx + 18, ey0 + 42), value, "bold", paper._fit(cv, value, "bold", 22, cell_w - 30), fill=INK,
-                anchor="lm")
-    # net pay
-    ny0, ny1 = ey1 + 20, y1 - 18
-    cv.rect((x0 + 24, ny0, x1 - 24, ny1), fill=(30, 16, 64))
-    my = (ny0 + ny1) / 2
-    cv.text((x0 + 46, my), "NET PAY", "bold", 14, fill=(205, 189, 255), anchor="lm")
-    amount = f"{net:,}"
-    neon_text(cv, (x0 + 140, my), amount, (94, 240, 200), 32, anchor="lm", glow=5, core=(230, 255, 248))
-    cv.text((x0 + 142 + cv.text_width(amount, "bold", 32) + 10, my + 4), "SYKEBUCKS", "bold", 12,
-            fill=(205, 189, 255), anchor="lm")
-    paper._signature(cv, x1 - 230, my - 2, 120, colour=(220, 210, 255))
-    cv.text((x1 - 46, my + 14), "SYKE, CEO", "bold", 11, fill=(205, 189, 255), anchor="rm")
-    return cv.png()
-
-
-# ── the company memo ───────────────────────────────────────────────────────
-
-def memo_card(*, title: str, kind: str, text: str, when: datetime) -> bytes:
-    W = 1000
-    x0, x1 = 36, W - 36
-    body = paper.plain(text, when)
-    measure = Canvas(10, 10, 1)
-    size = 20
-    width = x1 - x0 - 80
-    lines = paper._wrap(measure, body, "medium", size, width)
-    while len(lines) > 6 and size > 16:
-        size -= 1
-        lines = paper._wrap(measure, body, "medium", size, width)
-    lines = lines[:9]
-    lead = size * 1.45
-    H = int(max(250, 150 + len(lines) * lead + 80))
-    cv = Canvas(W, H)
-    cv.img.alpha_composite(gradient(*cv.img.size, (44, 28, 22), (26, 16, 12)))        # the CEO's desk
-    y0, y1 = 16, H - 14
-    shadow(cv, (x0, y0, x1, y1), 4, blur=12, offset=(4, 10), alpha=190)
-    cv.rect((x0, y0, x1, y1), fill=paper.PAPER)
-    cv.rect((x0, y0, x1, y0 + 7), fill=paper.VIOLET)
-    paper._logo(cv, x0 + 40, y0 + 46, 21)
-    cv.text((x0 + 72, y0 + 38), "SYKE INC.", "bold", 21, fill=INK, anchor="lm")
-    cv.text((x0 + 73, y0 + 61), "Office of the Chief Executive", "medium", 12, fill=paper.MUTED, anchor="lm")
-    cv.text((x1 - 32, y0 + 38), "INTERNAL MEMO", "bold", 16, fill=paper.VIOLET, anchor="rm")
-    cv.text((x1 - 32, y0 + 61), when.strftime("%d %B %Y, %H:%M").lstrip("0"), "medium", 12, fill=paper.MUTED,
-            anchor="rm")
-    ry = y0 + 96
-    cv.text((x0 + 40, ry), "RE:", "bold", 14, fill=paper.MUTED, anchor="lm")
-    cv.text((x0 + 76, ry), title, "bold", paper._fit(cv, title, "bold", 18, x1 - x0 - 120), fill=INK, anchor="lm")
-    cv.line([(x0 + 40, ry + 20), (x1 - 40, ry + 20)], fill=INK + (255,), width=1.6)
-    by = ry + 20 + 14 + lead / 2
-    for line in lines:
-        cv.text((x0 + 42, by), line, "medium", size, fill=(40, 34, 52), anchor="lm")
-        by += lead
-    cv.text((x0 + 42, y1 - 22), "— SYKE, Chief Executive Officer", "bold", 12, fill=paper.MUTED, anchor="lm")
-    stamp, colour = paper.STAMPS.get(kind, ("MEMO", (90, 60, 200)))
-    paper._stamp(cv, x1 - 130, y1 - 34, stamp, colour, size=17 if len(stamp) < 14 else 13)
-    if kind == "pizza":                 # a grease ring, for authenticity
-        cv.circle(x1 - 70, y0 + 120, 30, outline=(205, 170, 120, 120), width=5)
     return cv.png()

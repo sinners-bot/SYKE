@@ -162,7 +162,8 @@ class FakeCtx:
 
     async def reply(self, content=None, **kwargs):
         card = getattr(kwargs.get("view"), "card", None)          # result cards keep the embed they're built from
-        self.replies.append(kwargs.get("embed") if kwargs.get("embed") is not None else (card or content))
+        first = kwargs.get("embed") if kwargs.get("embed") is not None else (kwargs.get("embeds") or [None])[0]
+        self.replies.append(first if first is not None else (card or content))
         msg = FakeMessage(kwargs)
         self.sent.append(msg)
         return msg
@@ -504,16 +505,21 @@ async def test_art_failure_falls_back_to_text(eco, monkeypatch):
 class FakeEmoji:
     def __init__(self, name, eid):
         self.name, self.id = name, eid
+        self.deleted = False
 
     def __str__(self):
         return f"<:{self.name}:{self.id}>"
 
+    async def delete(self):
+        self.deleted = True
+
 
 async def test_emoji_sync_uploads_missing_and_reuses_existing(eco):
     created = []
+    old_chip = FakeEmoji("strip_chip", 1)
 
     async def fetch():
-        return [FakeEmoji("strip_chip", 1)]
+        return [FakeEmoji("strip_dice", 1), old_chip, FakeEmoji("strip_cash2", 2)]
 
     async def create(*, name, image):
         assert image[:8] == b"\x89PNG\r\n\x1a\n"
@@ -523,10 +529,15 @@ async def test_emoji_sync_uploads_missing_and_reuses_existing(eco):
     eco.bot.fetch_application_emojis = fetch
     eco.bot.create_application_emoji = create
     await eco.sync_emojis()
-    assert eco.e("chip") == "<:strip_chip:1>"                  # reused, not re-uploaded
-    assert "strip_chip" not in created and "strip_cash" in created
-    assert eco.e("cash").startswith("<:strip_cash:")
-    assert str(eco.partial("chip")) == "<:strip_chip:1>"
+    assert eco.e("dice") == "<:strip_dice:1>" and eco.e("cash") == "<:strip_cash2:2>"   # reused, not re-uploaded
+    assert "strip_dice" not in created and "strip_cash2" not in created
+    # the money was redrawn: the new chip uploads under its new name and the old drawing goes
+    assert "strip_chip2" in created and eco.e("chip").startswith("<:strip_chip2:") and old_chip.deleted
+    # SYKE Inc.'s departments get their own icons, used in place of the standard emoji
+    assert {"strip_dept_mailroom", "strip_dept_breakroom", "strip_dept_finance", "strip_dept_hr",
+            "strip_dept_marketing"} <= set(created)
+    assert eco.e("dept_finance").startswith("<:strip_dept_finance:")
+    assert str(eco.partial("dice")) == "<:strip_dice:1>"
 
 
 async def test_emoji_sync_failure_keeps_standard_emoji(eco):
