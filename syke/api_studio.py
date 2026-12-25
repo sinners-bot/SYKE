@@ -460,7 +460,12 @@ async def resolve_page(session: aiohttp.ClientSession, url: str) -> str | None:
                 return None
             if (response.content_type or "").startswith("image/"):
                 return url
-            page = (await response.content.read(600_000)).decode("utf-8", "ignore")
+            raw = b""
+            async for chunk in response.content.iter_chunked(64 * 1024):     # all of it, up to 600 KB
+                raw += chunk
+                if len(raw) >= 600_000:
+                    break
+            page = raw[:600_000].decode("utf-8", "ignore")
         found = []
         for tag in META.findall(page):
             content = CONTENT.search(tag)
@@ -519,10 +524,18 @@ def add_routes(api, app: web.Application, guarded) -> None:
         if (request.content_length or 0) > MAX_BYTES:
             raise Problem(f"Pictures can be {MAX_BYTES // 1048576} MB at most. Paste a link for bigger ones.",
                           status=413)
-        data = await request.content.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            raise Problem(f"Pictures can be {MAX_BYTES // 1048576} MB at most. Paste a link for bigger ones.",
-                          status=413)
+        # read the whole body: a single read() only returns what has arrived so far, which for anything bigger
+        # than a few KB is just its first piece (that stored the top of a GIF's first frame and nothing else)
+        chunks, size = [], 0
+        async for chunk in request.content.iter_chunked(64 * 1024):
+            size += len(chunk)
+            if size > MAX_BYTES:
+                raise Problem(f"Pictures can be {MAX_BYTES // 1048576} MB at most. Paste a link for bigger ones.",
+                              status=413)
+            chunks.append(chunk)
+        data = b"".join(chunks)
+        if request.content_length is not None and len(data) != request.content_length:
+            raise Problem("The picture didn't arrive in one piece. Try uploading it again.")
         if used + len(data) > MAX_TOTAL:
             raise Problem("This server's uploads are full. Delete a picture you don't use first.")
         kind = sniff(data)

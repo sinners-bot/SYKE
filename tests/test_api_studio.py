@@ -51,6 +51,56 @@ async def upload(a, routes, data: bytes):
     return response.status, json.loads(response.body)
 
 
+async def upload_in_pieces(a, routes, data: bytes, piece: int = 8000):
+    """Like a real upload through the website's proxy: the body arrives a few KB at a time."""
+    import asyncio
+    canonical = "/api/v1/servers/{gid}/media"
+    handler = routes[("POST", canonical)]
+    headers = {"Cookie": f"{api.SESSION_COOKIE}=" + session(a)[api.SESSION_COOKIE], "X-Syke-Request": "1",
+               "Origin": "https://syke-dash.vercel.app", "Content-Type": "image/gif", "X-File-Name": "big.gif",
+               "Content-Length": str(len(data))}
+
+    class Proto:
+        _reading_paused = False
+        connected = True
+
+        def pause_reading(self):
+            pass
+
+        def resume_reading(self):
+            pass
+    reader = streams.StreamReader(Proto(), 2 ** 16, loop=asyncio.get_running_loop())
+    reader.feed_data(data[:piece])
+
+    async def trickle():
+        for start in range(piece, len(data), piece):
+            await asyncio.sleep(0)
+            reader.feed_data(data[start:start + piece])
+        reader.feed_eof()
+    feeder = asyncio.create_task(trickle())
+    req = make_mocked_request("POST", canonical.replace("{gid}", str(GID)), headers=headers,
+                              match_info={"gid": str(GID)}, payload=reader)
+    response = await handler(req)
+    await feeder
+    return response.status, json.loads(response.body)
+
+
+async def test_a_big_gif_is_stored_whole():
+    """Bodies arrive in pieces; the whole GIF has to be kept, not just its first piece."""
+    a, bot, guild, general, logs, routes = setup()
+    out = io.BytesIO()
+    frames = [Image.effect_noise((200, 120), 60 + i * 10).convert("P") for i in range(8)]
+    frames[0].save(out, "GIF", save_all=True, append_images=frames[1:], duration=80, loop=0)
+    big = out.getvalue()
+    assert len(big) > 50_000
+    status, data = await upload_in_pieces(a, routes, big)
+    assert status == 200, data
+    item = data["item"]
+    assert item["size"] == len(big)
+    stored = bot.storage.media_file(item["id"])[1]
+    assert stored == big and Image.open(io.BytesIO(stored)).n_frames == 8
+
+
 def test_sniff_reads_the_bytes_not_the_name():
     assert sniff(_png()) == "png" and sniff(_gif()) == "gif"
     assert sniff(b"<svg onload=alert(1)>") is None
@@ -219,3 +269,25 @@ def test_the_role_menu_banners_are_built():
         assert path.stat().st_size < 1024 * 1024
     assert set(menu_banners.NAMES) == set(menu_banners.BANNERS)
     assert menu_banners.banner_url("", "age") == "" and menu_banners.banners("") == []
+
+
+async def test_a_page_is_read_to_the_end_to_find_its_gif():
+    """The picture's tag can sit past the first piece of the page that arrives."""
+    class Content:
+        async def iter_chunked(self, n):
+            yield b"<html><head>" + b"<meta name='x' content='y'>" * 400
+            yield b"<meta property='og:image' content='https://media.tenor.com/abc/cat.gif'></head>"
+
+    class Response:
+        status, headers, content_type, content = 200, {}, "text/html", Content()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class Session:
+        def get(self, url, **kw):
+            return Response()
+    assert await resolve_page(Session(), "https://tenor.com/view/cat-123") == "https://media.tenor.com/abc/cat.gif"
