@@ -392,6 +392,19 @@ def section_json(storage, guild, section: Section) -> dict:
             "fields": fields, "action": section.action or None, "studio": section.studio or None}
 
 
+def server_emojis(guild) -> list[dict]:
+    """The server's own emojis for the dashboard's emoji picker: name, the tag to store, a picture and animation."""
+    out = []
+    for e in getattr(guild, "emojis", ()) or ():
+        if not getattr(e, "available", True):       # lost with a boost level
+            continue
+        animated = bool(getattr(e, "animated", False))
+        out.append({"id": str(e.id), "name": e.name, "tag": f"<{'a' if animated else ''}:{e.name}:{e.id}>",
+                    "url": f"https://cdn.discordapp.com/emojis/{e.id}.{'gif' if animated else 'png'}?size=64",
+                    "animated": animated})
+    return out
+
+
 def choices(guild) -> dict:
     """The channels and roles the pickers offer."""
     from .verify import outranks
@@ -416,7 +429,8 @@ def choices(guild) -> dict:
     voices = [{"id": str(c.id), "name": c.name, "category": getattr(getattr(c, "category", None), "name", None)}
               for c in getattr(guild, "voice_channels", []) or []]
     categories = [{"id": str(c.id), "name": c.name} for c in getattr(guild, "categories", []) or []]
-    return {"channels": channels, "roles": roles, "voices": voices, "categories": categories}
+    return {"channels": channels, "roles": roles, "voices": voices, "categories": categories,
+            "emojis": server_emojis(guild)}
 
 
 # --- checking and saving -----------------------------------------------------------------------------------------------
@@ -467,7 +481,7 @@ def clean(guild, member, f: Field, raw):
         return name
     if f.type == "emoji":
         from .rolemenus import parse_emoji
-        value, error = parse_emoji(str(raw or ""))
+        value, error = parse_emoji(str(raw or ""), guild)
         if error or value is None:
             raise Invalid(f.key, "Use one emoji.")
         return value

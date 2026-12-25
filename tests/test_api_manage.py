@@ -81,6 +81,16 @@ async def test_role_menu_create_edit_delete():
                                                                                 "emoji": "notanemoji"}]},
                               {"n": number})
     assert status == 422 and data["field"] == "items"
+    guild.emojis = [NS(id=555, name="they_them", animated=False)]
+    bot.get_emoji = lambda i: None
+    status, data = await call(a, routes, "PATCH", "/rolemenus/{n}", {"items": [{"role": str(gamer.id),
+                                                                                "emoji": "<:they_them:555>"}]},
+                              {"n": number})
+    assert status == 200 and data["menus"][0]["items"][0]["emoji"] == "<:they_them:555>"
+    status, data = await call(a, routes, "PATCH", "/rolemenus/{n}", {"items": [{"role": str(gamer.id),
+                                                                                "emoji": "<:elsewhere:999>"}]},
+                              {"n": number})
+    assert status == 422 and "isn't in" in data["error"]
     boss = await guild.create_role("Boss")
     boss.position = 60
     status, data = await call(a, routes, "PATCH", "/rolemenus/{n}", {"items": [{"role": str(boss.id)}]},

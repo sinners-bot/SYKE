@@ -268,7 +268,7 @@ def add_routes(api, app: web.Application) -> None:
                 "maxMenus": MAX_MENUS, "maxItems": MAX_ITEMS}
 
     async def clean_menu(guild, uid, body, old: dict | None) -> dict:
-        from .rolemenus import MAX_ITEMS, parse_emoji, role_issue
+        from .rolemenus import MAX_ITEMS, emoji_reachable, parse_emoji, role_issue
         title = str(body.get("title") if "title" in body else (old or {}).get("title", "")).strip()
         if not title or len(title) > 200:
             raise Problem("Give it a title (200 characters at most).", "title")
@@ -290,9 +290,12 @@ def add_routes(api, app: web.Application) -> None:
             issue = role_issue(role, guild, author=member)
             if issue:
                 raise Problem(issue.replace("**", ""), "items")
-            emoji, error = parse_emoji(item.get("emoji"))
+            emoji, error = parse_emoji(item.get("emoji"), guild)
             if error:
                 raise Problem(error.replace("**", ""), "items")
+            if not emoji_reachable(api.bot, guild, emoji):
+                raise Problem(f"The emoji for {role.name} is from a server SYKE isn't in. Pick one from this server.",
+                              "items")
             if style == "reactions" and not emoji:
                 raise Problem("Reaction menus need an emoji on every role.", "items")
             seen.add(role.id)

@@ -73,8 +73,8 @@ def role_issue(role, guild, author=None, positions: dict | None = None) -> str |
     return None
 
 
-def parse_emoji(text: str | None) -> tuple[str | None, str | None]:
-    """(stored emoji string or None, error)."""
+def parse_emoji(text: str | None, guild=None) -> tuple[str | None, str | None]:
+    """(stored emoji string or None, error). With `guild`, a server emoji can also be given by name: `:blob:`."""
     text = (text or "").strip()
     if not text:
         return None, None
@@ -82,7 +82,25 @@ def parse_emoji(text: str | None) -> tuple[str | None, str | None]:
         return text, None
     if emoji_lib.is_emoji(text):
         return text, None
+    name = text.strip(":")
+    if guild is not None and re.fullmatch(r"\w{2,32}", name):
+        emojis = list(getattr(guild, "emojis", ()) or ())
+        found = next((e for e in emojis if e.name == name), None) or \
+            next((e for e in emojis if e.name.lower() == name.lower()), None)
+        if found is not None:
+            return f"<{'a' if getattr(found, 'animated', False) else ''}:{found.name}:{found.id}>", None
     return None, f"**{text[:30]}** isn't an emoji."
+
+
+def emoji_reachable(bot, guild, stored: str | None) -> bool:
+    """Whether SYKE can show this emoji: unicode, one of this server's, or one from another server SYKE is in."""
+    custom = re.fullmatch(r"<a?:\w+:(\d+)>", stored or "")
+    if not custom:
+        return True
+    emoji_id = int(custom.group(1))
+    if any(e.id == emoji_id for e in getattr(guild, "emojis", ()) or ()):
+        return True
+    return bool(getattr(bot, "get_emoji", None) and bot.get_emoji(emoji_id))
 
 
 def menu_embed(menu: dict, guild=None) -> discord.Embed:
@@ -425,7 +443,7 @@ class RoleMenus(commands.Cog):
         if issue:
             await ctx.reply(embed=problem("Can't use that role", issue), ephemeral=True)
             return
-        stored, error = parse_emoji(emoji)
+        stored, error = parse_emoji(emoji, ctx.guild)
         if error and not label:  # "!rolemenu add 1 @role Gamers": the word was the label, not an emoji
             stored, error, label = None, None, emoji or ""
         if error:

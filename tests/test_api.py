@@ -253,6 +253,18 @@ async def test_settings_lists_sections_and_pickers():
     names = {c["name"]: c["postable"] for c in data["channels"]}
     assert names["general"] and names["staff-only"] is False
     assert all(r["id"] != str(GID) for r in data["roles"])                       # never @everyone
+    assert data["emojis"] == []
+
+
+def test_server_emojis_for_the_picker():
+    guild = NS(emojis=[NS(id=1, name="blob", animated=False, available=True),
+                       NS(id=2, name="dance", animated=True, available=True),
+                       NS(id=3, name="lost", animated=False, available=False)])
+    assert sa.server_emojis(guild) == [
+        {"id": "1", "name": "blob", "tag": "<:blob:1>", "url": "https://cdn.discordapp.com/emojis/1.png?size=64",
+         "animated": False},
+        {"id": "2", "name": "dance", "tag": "<a:dance:2>", "url": "https://cdn.discordapp.com/emojis/2.gif?size=64",
+         "animated": True}]
 
 
 async def test_saving_checks_values_and_posts_an_audit():

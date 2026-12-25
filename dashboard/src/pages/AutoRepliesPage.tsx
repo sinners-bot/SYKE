@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Plus, SmilePlus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { api, type AutoReplies, type Responder, type Trigger } from "../api";
 import { useServer } from "../layout/ServerLayout";
 import { Card, Empty, Failed, Note, PageHead, Skeleton, Tabs, type Notice, useLoad } from "../ui/kit";
+import { EmojiPicker } from "../ui/EmojiPicker";
 import { useSettings } from "./SettingsPage";
 
 const MODES: Record<string, string> = {
@@ -57,32 +58,14 @@ function EmojiInput({ value, onChange, emojis, label }: {
   value: string[]; onChange: (v: string[]) => void; emojis: AutoReplies["emojis"]; label: string;
 }) {
   const [text, setText] = useState(value.join(" "));
-  const [open, setOpen] = useState(false);
   useEffect(() => setText(value.join(" ")), [value]);
   const commit = (raw: string) => onChange(raw.split(/\s+/).filter(Boolean).slice(0, 3));
   return (
     <div className="emoji-input">
       <input aria-label={label} value={text} placeholder="💀 👍" onChange={(e) => setText(e.target.value)}
         onBlur={(e) => commit(e.target.value)} />
-      {emojis.length > 0 && (
-        <button type="button" className="icon-btn" aria-label="Server emojis" aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}>
-          <SmilePlus size={17} aria-hidden="true" />
-        </button>
-      )}
-      {open && (
-        <div className="emoji-pop" role="listbox" aria-label="Server emojis">
-          {emojis.map((e) => (
-            <button key={e.id} type="button" role="option" aria-selected={false} title={e.name} onClick={() => {
-              const next = [...value, e.tag].slice(0, 3);
-              onChange(next);
-              setOpen(false);
-            }}>
-              <img src={e.url} alt={e.name} width={24} height={24} loading="lazy" />
-            </button>
-          ))}
-        </div>
-      )}
+      <EmojiPicker trigger="add" align="right" value="" server={emojis} label={`Add an emoji to ${label.toLowerCase()}`}
+        disabled={value.length >= 3} onPick={(emoji) => emoji && onChange([...value, emoji].slice(0, 3))} />
     </div>
   );
 }

@@ -383,6 +383,20 @@ def test_emoji_parsing():
     assert rolemenus.parse_emoji("gamers")[1]
 
 
+
+def test_server_emojis_can_be_given_by_name():
+    """In `rolemenu add` (and the dashboard) a server emoji can be written as :name: or just its name."""
+    guild = NS(emojis=[NS(id=55, name="HeHim", animated=False), NS(id=56, name="wave", animated=True)])
+    assert rolemenus.parse_emoji(":HeHim:", guild) == ("<:HeHim:55>", None)
+    assert rolemenus.parse_emoji("hehim", guild) == ("<:HeHim:55>", None)          # any case
+    assert rolemenus.parse_emoji("wave", guild) == ("<a:wave:56>", None)
+    assert rolemenus.parse_emoji(":nope:", guild)[1]
+    bot = NS(get_emoji=lambda i: NS(id=i) if i == 77 else None)
+    assert rolemenus.emoji_reachable(bot, guild, "<:HeHim:55>") and rolemenus.emoji_reachable(bot, guild, "🎮")
+    assert rolemenus.emoji_reachable(bot, guild, "<:other:77>")                     # a server SYKE is in
+    assert not rolemenus.emoji_reachable(bot, guild, "<:stranger:88>")
+
+
 def setup_menu(bot, exclusive=True, style="buttons"):
     red, blue = Role(101, "Red"), Role(102, "Blue")
     guild = Guild([Channel(10)], [red, blue])

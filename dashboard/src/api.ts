@@ -53,12 +53,16 @@ export type MyPage = {
 export type Board = { title: string; unit: string; rows: { rank: number; name: string; avatar: string; value: number }[] };
 export type Boards = { server: { id: string; name: string; members: number; icon: string | null }; boards: Board[] };
 export type PlaceChoice = { id: string; name: string; category?: string | null };
+/** One of the server's own emojis: `tag` is what gets stored and sent, like <:blob:123>. */
+export type ServerEmoji = { id: string; name: string; tag: string; url: string; animated: boolean };
+
 export type Settings = {
   sections: Section[];
   channels: ChannelChoice[];
   roles: RoleChoice[];
   voices: PlaceChoice[];
   categories: PlaceChoice[];
+  emojis: ServerEmoji[];
 };
 export type Palette = { palette: Colour[]; channel: string | null; gradients: boolean; max: number };
 export type MenuItem = { role: string; emoji: string; label: string };
@@ -167,7 +171,7 @@ export type Responder = { trigger: string; response: string; match: string; repl
 export type Trigger = { trigger: string; emojis: string[]; match: string };
 export type AutoReplies = {
   responders: Responder[]; triggers: Trigger[]; channels: { id: string; name: string; emojis: string[] }[];
-  modes: string[]; emojis: { id: string; name: string; tag: string; url: string }[];
+  modes: string[]; emojis: ServerEmoji[];
 };
 
 export type CompanyPerson = { id: string; name: string; avatar: string | null };

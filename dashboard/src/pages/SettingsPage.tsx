@@ -12,6 +12,7 @@ import {
   type Section,
   type Settings,
 } from "../api";
+import { EmojiPicker } from "../ui/EmojiPicker";
 import { Failed, Note, PageHead, Skeleton, Toggle, type Notice } from "../ui/kit";
 
 const ACTION_LABELS: Record<string, string> = {
@@ -330,6 +331,14 @@ function Control({
           onChange(field.type === "words" ? e.target.value.split("\n") : e.target.value)
         }
       />
+    );
+  } else if (field.type === "emoji") {
+    input = (
+      <div className="emoji-field">
+        <EmojiPicker value={(value as string) ?? ""} server={settings.emojis ?? []} label={field.label}
+          onPick={(emoji) => onChange(emoji || null)} />
+        <span className="help">{value ? "Tap to change it." : "Tap to pick one."}</span>
+      </div>
     );
   } else if (field.type === "number") {
     input = (

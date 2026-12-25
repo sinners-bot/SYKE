@@ -5,6 +5,7 @@ import { api, ApiError, type Control, type Library, type Look, type Me, type Men
 import { useServer } from "../layout/ServerLayout";
 import { DiscordPreview, type MentionCtx } from "../ui/discord";
 import { cornerUrl, LookFields } from "../ui/look";
+import { EmojiPicker } from "../ui/EmojiPicker";
 import { Loading } from "./Servers";
 import { LoginFirst } from "./AdminNav";
 import { Failed } from "./ColoursPage";
@@ -163,8 +164,9 @@ function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel, lib
       <ul className="items">
         {draft.items.map((item, i) => (
           <li key={i}>
-            <input className="emoji-in" aria-label="Emoji" value={item.emoji} placeholder="🙂" maxLength={60}
-              onChange={(e) => set({ items: draft.items.map((x, j) => (j === i ? { ...x, emoji: e.target.value } : x)) })} />
+            <EmojiPicker value={item.emoji} server={settings.emojis ?? []} clearable
+              label={`Emoji for ${item.role ? `@${roleName(item.role)}` : "this role"}`}
+              onPick={(emoji) => set({ items: draft.items.map((x, j) => (j === i ? { ...x, emoji } : x)) })} />
             <select aria-label="Role" value={item.role}
               onChange={(e) => set({ items: draft.items.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)) })}>
               <option value="">Pick a role</option>

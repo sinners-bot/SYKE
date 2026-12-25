@@ -22,6 +22,7 @@ import discord
 
 from . import features, insights
 from .api_manage import Problem, audit, postable
+from .api_settings import server_emojis
 
 GIF = re.compile(r"^https?://(?:media\d*\.giphy\.com|giphy\.com|tenor\.com|media\.tenor\.com|c\.tenor\.com|"
                  r"i\.imgur\.com|cdn\.discordapp\.com|media\.discordapp\.net)/\S+$", re.I)
@@ -479,8 +480,7 @@ def add_routes(api, app, guarded) -> None:
                              "emojis": emojis})
         return {"responders": list(bot.storage.get_config(guild.id, AR_KEY).get("items") or []),
                 "triggers": list(rt.get("items") or []), "channels": channels, "modes": list(MODES),
-                "emojis": [{"id": str(e.id), "name": e.name, "tag": str(e), "url": str(e.url)}
-                           for e in getattr(guild, "emojis", []) or []][:200]}
+                "emojis": server_emojis(guild)}
 
     async def replies_put(request, guild, uid, body):
         kind = request.match_info.get("kind")
