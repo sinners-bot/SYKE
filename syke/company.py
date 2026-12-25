@@ -1,6 +1,8 @@
 """SYKE Inc.: careers, company memos and Employee of the Month.
 
-* **Careers.** Five departments, each with its own shift mini-game (`job` / `clockin`). Good, fast shifts earn
+* **Careers.** Five departments, each with its own shift mini-game (`job` / `clockin`, see `shifts.py`: the
+  Mailroom's sorting conveyor, the Break Room's barista memory game, the Finance trading floor, and quick questions
+  in HR and Marketing), with overtime after a good shift. Good, fast shifts earn
   performance points; points move you up the ladder from Intern to SYKE's Favourite, and every title pays more
   (shifts, `work` and payday). Better departments open as you climb. `career` shows the ladder and switches
   department; `review` is a weekly performance review that can pay a bonus.
@@ -27,6 +29,7 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands, tasks
 
+from . import shifts
 from .moderation import BRAND, OK, WARN, embed
 
 log = logging.getLogger("syke.company")
@@ -98,6 +101,8 @@ def month_name(tag: int) -> str:
 
 JOB_COOLDOWN = 45 * 60
 JOB_SECONDS = 20
+OVERTIME_SECONDS = 12           # a quiz department's overtime question
+OVERTIME_MIN = 0.8              # overtime is offered after a shift that paid at least this share
 WORK_XP = 1                     # a plain `work` shift
 DEFAULT_DEPARTMENT = "mailroom"
 
@@ -114,9 +119,9 @@ class Department:
 
 
 DEPARTMENTS = {
-    "mailroom": Department("mailroom", "Mailroom", "📦", 0, 140, 320, "Find the right parcel"),
-    "breakroom": Department("breakroom", "Break Room", "☕", 0, 150, 340, "Get the coffee order right"),
-    "finance": Department("finance", "Finance", "📊", 1, 220, 460, "Balance the books"),
+    "mailroom": Department("mailroom", "Mailroom", "📦", 0, 140, 320, "Sort parcels against the clock"),
+    "breakroom": Department("breakroom", "Break Room", "☕", 0, 150, 340, "Remember the order, build the drink"),
+    "finance": Department("finance", "Finance", "📊", 1, 220, 460, "Buy low, sell high on SYKEX"),
     "hr": Department("hr", "HR", "🗂️", 2, 260, 540, "Spot the fake expense report"),
     "marketing": Department("marketing", "Marketing", "📣", 3, 320, 650, "Pick the buzzword"),
 }
@@ -238,50 +243,6 @@ def shift_result(picked: int | None, right: int, seconds: float) -> tuple[float,
     if seconds <= 12:
         return 1.0, 2, "Solid shift."
     return 0.8, 1, "Right, but slow. Your manager sighed audibly."
-
-
-class ShiftView(discord.ui.View):
-    """A shift's four answers. Calls `finish(picked or None, seconds)` once: on a pick or when time runs out."""
-
-    def __init__(self, owner: int, options: list[str], finish) -> None:
-        super().__init__(timeout=JOB_SECONDS)
-        self.owner = owner
-        self.finish = finish
-        self.started = time.monotonic()
-        self.message: discord.Message | None = None
-        self._over = False
-        for i, label in enumerate(options):
-            button = discord.ui.Button(label=label[:80], style=discord.ButtonStyle.secondary)
-            button.callback = self._choose(i)
-            self.add_item(button)
-
-    def _choose(self, index: int):
-        async def callback(interaction: discord.Interaction) -> None:
-            if interaction.user.id != self.owner:
-                await interaction.response.send_message("This isn't your shift.", ephemeral=True)
-                return
-            if self._over:
-                await interaction.response.defer()
-                return
-            self._over = True
-            took = time.monotonic() - self.started
-            for child in self.children:
-                child.disabled = True
-            self.stop()
-            card = await self.finish(index, took)
-            await interaction.response.edit_message(embed=card, view=self)
-        return callback
-
-    async def on_timeout(self) -> None:
-        if self._over:
-            return
-        self._over = True
-        for child in self.children:
-            child.disabled = True
-        card = await self.finish(None, float(JOB_SECONDS))
-        if self.message is not None:
-            with contextlib.suppress(discord.HTTPException):
-                await self.message.edit(embed=card, view=self)
 
 
 # ── performance reviews ────────────────────────────────────────────────────
@@ -619,40 +580,94 @@ class Company(commands.Cog, name="Company"):
                                         WARN), ephemeral=True)
             return
         key = self.department_of(ctx.guild.id, ctx.author.id)
-        d = DEPARTMENTS[key]
-        question, options, right = make_task(key, self.rng)
+        rank = title_index(int(w.get("career_xp") or 0))
         self.bot.storage.econ_adjust(ctx.guild.id, ctx.author.id, job_at=now)    # the shift starts now
         shifts_before = int(w.get("job_shifts") or 0)
         guild_id, user_id, p = ctx.guild.id, ctx.author.id, self.p(ctx)
 
-        async def finish(picked: int | None, took: float) -> discord.Embed:
-            return self.settle_shift(guild_id, user_id, key, question, options, right, picked, took, shifts_before, p)
+        async def done(score: shifts.Score):
+            card, pay = self.settle_shift(guild_id, user_id, key, score, shifts_before, p)
+            if pay <= 0 or score.factor < OVERTIME_MIN:
+                return card, None
+            offer = shifts.Overtime(user_id, None, card)
+            offer.begin = lambda interaction: self.overtime(offer, guild_id, user_id, key, rank, pay, card,
+                                                            interaction)
+            card.add_field(name="⏱️ Overtime?", value="One more quick round. Clean it and this shift pays double; "
+                                                     "slip up and you lose half of it.", inline=False)
+            return card, offer
 
-        view = ShiftView(ctx.author.id, options, finish)
-        card = embed(f"{d.emoji} {d.name} shift", f"{question}\n\n*{JOB_SECONDS} seconds.*")
-        view.message = await ctx.reply(embed=card, view=view)
+        game = self.make_game(key, rank, user_id, done)
+        game.message = await ctx.reply(embed=game.card(), view=game)
+        await game.start(game.message)
 
-    def settle_shift(self, guild_id: int, user_id: int, key: str, question: str, options: list[str], right: int,
-                     picked: int | None, took: float, shifts_before: int, p: str) -> discord.Embed:
+    def make_game(self, key: str, rank: int, user_id: int, done, overtime: bool = False) -> shifts.Game:
+        """The mini-game for a department's shift (shorter and faster for overtime)."""
+        d = DEPARTMENTS[key]
+        if key == "mailroom":
+            parcels = shifts.conveyor_parcels(self.rng, shifts.conveyor_count(rank, overtime))
+            return shifts.Conveyor(user_id, done, parcels, overtime=overtime)
+        if key == "breakroom":
+            who, drink, order = shifts.barista_order(self.rng, shifts.barista_length(rank, overtime))
+            return shifts.Barista(user_id, done, who, drink, order, self.rng, overtime=overtime)
+        if key == "finance":
+            moves = shifts.OVERTIME_TICKS if overtime else shifts.TICKS
+            return shifts.Trading(user_id, done, shifts.market_prices(self.rng, moves), overtime=overtime)
+        question, options, right = make_task(key, self.rng)
+        return shifts.Quiz(user_id, done, f"{d.emoji} {d.name} shift", question, options, right,
+                           OVERTIME_SECONDS if overtime else JOB_SECONDS, shift_result, overtime=overtime)
+
+    async def overtime(self, offer, guild_id: int, user_id: int, key: str, rank: int, pay: int,
+                       shift_card: discord.Embed, interaction) -> None:
+        d = DEPARTMENTS[key]
+
+        async def done(score: shifts.Score):
+            change = shifts.overtime_change(pay, score.won)
+            if change < 0:
+                change = -min(-change, int(self.bot.storage.econ_wallet(guild_id, user_id).get("cash") or 0))
+            self.bot.storage.econ_adjust(guild_id, user_id, cash=change)
+            promoted = None
+            if score.won:
+                _, promoted = self.gain(guild_id, user_id, 1)
+            eco = self.eco
+            if score.won:
+                head, colour = f"Clean overtime: this shift paid double, {eco.money(change)} more.", OK
+            else:
+                head, colour = (f"Overtime went wrong: you gave back half the shift's pay ({eco.money(-change)})."
+                                if change else "Overtime went wrong, but there was nothing left to take."), WARN
+            card = embed(f"{d.emoji} Overtime done", "\n".join(score.lines + [score.verdict, "", head]), colour)
+            if promoted is not None:
+                card.add_field(name="🎉 Promoted", value=self.promotion_note(promoted, "!"), inline=False)
+            return card, None
+
+        game = self.make_game(key, rank, user_id, done, overtime=True)
+        game.message = offer.message
+        if interaction is not None:
+            await interaction.response.edit_message(embed=game.card(), view=game)
+        elif offer.message is not None:
+            await offer.message.edit(embed=game.card(), view=game)
+        await game.start(game.message)
+
+    def settle_shift(self, guild_id: int, user_id: int, key: str, score: shifts.Score, shifts_before: int,
+                     p: str) -> tuple[discord.Embed, int]:
+        """Pay and points for a finished shift, the same sum for every department's game."""
         eco = self.eco
         d = DEPARTMENTS[key]
-        factor, xp, verdict = shift_result(picked, right, took)
         wallet = self.bot.storage.econ_wallet(guild_id, user_id)
         title = title_for(int(wallet.get("career_xp") or 0))
-        pay = int(self.rng.randint(d.low, d.high) * factor * title.pay * eco.happy(guild_id)
+        pay = int(self.rng.randint(d.low, d.high) * score.factor * title.pay * eco.happy(guild_id)
                   * self.department_mult(guild_id, key) * eco.work_boost(guild_id, user_id))
-        shifts = shifts_before + 1
+        shifts_done = shifts_before + 1
         self.bot.storage.econ_adjust(guild_id, user_id, cash=pay)
-        _, promoted = self.gain(guild_id, user_id, xp, job_shifts=shifts)
-        correct = picked == right
-        result = embed(f"{d.emoji} Shift done", f"{question}\n\n{'✅' if correct else '❌'} The answer was "
-                                                f"**{options[right]}**.\n{verdict} You earned {eco.money(pay)}"
-                                                + (f" and **+{xp}** points." if xp else "."), OK if correct else WARN)
+        _, promoted = self.gain(guild_id, user_id, score.xp, job_shifts=shifts_done)
+        good = score.factor >= 1.0
+        result = embed(f"{d.emoji} Shift done", "\n".join(score.lines + [
+            f"{score.verdict} You earned {eco.money(pay)}" + (f" and **+{score.xp}** points." if score.xp else ".")]),
+            OK if good else WARN)
         if promoted is not None:
             result.add_field(name="🎉 Promoted", value=self.promotion_note(promoted, p), inline=False)
-        result.set_footer(text=f"{shifts} shifts worked · {title.name} pay ×{title.pay:g} · next shift in "
+        result.set_footer(text=f"{shifts_done} shifts worked · {title.name} pay ×{title.pay:g} · next shift in "
                                f"{JOB_COOLDOWN // 60} min")
-        return result
+        return result, pay
 
     @commands.hybrid_command(name="review", aliases=["perf", "appraisal", "performance"], with_app_command=False,
                              description="Your weekly performance review: a rating and maybe a bonus")

@@ -288,9 +288,11 @@ CATALOG: list[Category] = [
                       "→ Middle Manager → Director → VP of Vibes → SYKE's Favourite. Each title pays more. Departments: "
                       "Mailroom and Break Room to start, Finance from Associate, HR from Senior Associate, Marketing "
                       "from Team Lead. `career finance` moves you. Aliases: `jobs`, `ladder`.",
-            "job": "Work a shift in your department (`clockin`): find the right parcel, get the coffee order right, "
-                   "balance the books, spot the fake expense report, or pick the buzzword. Right and fast pays most "
-                   "and earns performance points (up to 3). Every 45 minutes.",
+            "job": "Work a shift in your department (`clockin`). Mailroom: sort parcels to the right shelf before the "
+                   "next one arrives, with combos for a streak. Break Room: the order shows for 3 seconds, then build "
+                   "the drink in order. Finance: buy and sell SYKEX as the price ticks. HR and Marketing: one quick "
+                   "question. Good shifts earn up to 3 performance points and offer overtime: one more round that "
+                   "doubles the shift's pay, or costs half. Every 45 minutes.",
             "review": "Your weekly performance review: rated on your shifts since the last one (at least 3). Exceeds "
                       "expectations pays a bonus and points; a performance plan costs points and can demote you.",
             "eotm": "Employee of the Month: who's leading this month on performance points. The winner is crowned when "

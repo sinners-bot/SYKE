@@ -9,7 +9,7 @@ from dataclasses import replace
 import discord
 import pytest
 
-from syke import company as co, economy as econ, strip_extras as sx
+from syke import company as co, economy as econ, shifts, strip_extras as sx
 from syke.bot import Syke
 from syke.config import load_settings
 from test_economy import FakeCtx
@@ -95,30 +95,66 @@ async def test_shift_pays_earns_points_and_promotes(inc):
     await company.career.callback(company, ctx, department="finance")
     assert "Not yet" in ctx.replies[-1].title
     await company.job.callback(company, ctx)
-    view = ctx.sent[-1].kwargs["view"]
+    game = ctx.sent[-1].kwargs["view"]
+    assert isinstance(game, shifts.Conveyor) and len(game.parcels) == 4          # an Intern sorts four
     before = eco.bot.storage.econ_wallet(GID, 1)["cash"]
-    assert ctx.replies[-1].description
-    await view.finish(0, 2.0)
+    for _, _, right in list(game.parcels):
+        await game.pick(right)
     after = eco.bot.storage.econ_wallet(GID, 1)
-    assert after["job_shifts"] == 1 and after["cash"] >= before
+    assert after["job_shifts"] == 1 and after["cash"] > before and after["career_xp"] == 17
+    result = ctx.sent[-1].edits[-1]
+    assert "Sorted **4/4**" in result["embed"].description and isinstance(result["view"], shifts.Overtime)
+    assert any("Associate" in f.value for f in result["embed"].fields if "Promoted" in f.name)
     await company.job.callback(company, ctx)
     assert "Off the clock" in ctx.replies[-1].title
 
 
-async def test_right_answer_promotes_and_opens_finance(inc, monkeypatch):
+async def test_quiz_departments_and_promotion(inc, monkeypatch):
     eco, company = inc
     ctx = FakeCtx()
     eco.bot.storage.econ_touch(GID, 1, econ.STARTING_CASH)
     eco.bot.storage.econ_career(GID, 1, 13, co.month_tag())
+    eco.bot.storage.update_config(GID, "jobs", **{"1": "hr"})
     monkeypatch.setattr(co, "make_task", lambda dept, rng: ("Q?", ["a", "b", "c", "d"], 2))
     await company.job.callback(company, ctx)
-    card = await ctx.sent[-1].kwargs["view"].finish(2, 1.0)
+    game = ctx.sent[-1].kwargs["view"]
+    assert isinstance(game, shifts.Quiz)
+    await game.pick(2, took=1.0)
     w = eco.bot.storage.econ_wallet(GID, 1)
     assert w["career_xp"] == 16 and w["month_xp"] == 16
+    card = ctx.sent[-1].edits[-1]["embed"]
     promo = next(f for f in card.fields if "Promoted" in f.name)
     assert "Associate" in promo.value and "Finance" in promo.value
     await company.career.callback(company, ctx, department="finance")
     assert company.department_of(GID, 1) == "finance"
+
+
+async def test_overtime_doubles_or_halves(inc):
+    eco, company = inc
+    eco.bot.storage.econ_touch(GID, 1, 0)
+
+    async def shift_then_overtime(clean: bool):
+        ctx = FakeCtx()
+        eco.bot.storage.econ_adjust(GID, 1, job_at=0)
+        await company.job.callback(company, ctx)
+        game = ctx.sent[-1].kwargs["view"]
+        for _, _, right in list(game.parcels):
+            await game.pick(right)
+        cash_after_shift = eco.bot.storage.econ_wallet(GID, 1)["cash"]
+        offer = ctx.sent[-1].edits[-1]["view"]
+        await offer.go(None)
+        ot = ctx.sent[-1].edits[-1]["view"]
+        assert isinstance(ot, shifts.Conveyor) and ot.overtime and len(ot.parcels) == 3
+        for _, _, right in list(ot.parcels):
+            await ot.pick(right if clean else (right + 1) % 4)
+        return cash_after_shift, eco.bot.storage.econ_wallet(GID, 1)["cash"], ctx.sent[-1].edits[-1]["embed"]
+
+    start = eco.bot.storage.econ_wallet(GID, 1)["cash"]
+    after_shift, after_ot, card = await shift_then_overtime(True)
+    pay = after_shift - start
+    assert after_ot - after_shift == pay and "paid double" in card.description
+    after_shift, after_ot, card = await shift_then_overtime(False)
+    assert after_shift - after_ot > 0 and "half" in card.description
 
 
 async def test_title_raises_payday(inc):
