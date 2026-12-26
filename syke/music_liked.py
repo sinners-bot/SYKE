@@ -24,7 +24,7 @@ log = logging.getLogger("syke.music.liked")
 LIBRARY_MAX = 500
 PAGE = 10
 PLAY_MAX = 100          # songs queued at once from a library
-BRAND = discord.Colour.from_str("#ec4899")
+BRAND = discord.Colour.from_str("#FFC738")
 
 
 # Storage

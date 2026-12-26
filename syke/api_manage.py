@@ -36,7 +36,7 @@ def _hex(value, field: str) -> int | None:
         return None
     match = HEX.match(str(value).strip())
     if not match:
-        raise Problem("Use a hex colour like #8b5cf6.", field)
+        raise Problem("Use a hex colour like #ffc738.", field)
     return int(match[1], 16)
 
 
@@ -78,7 +78,7 @@ def build_embed(data: dict) -> tuple[str | None, discord.Embed | None, discord.u
         if len(str(spec.get(key) or "")) > LIMITS[key]:
             raise Problem(f"The {key} can be {LIMITS[key]} characters at most.", key)
     out = discord.Embed(title=title or None, description=description or None,
-                        colour=discord.Colour(_hex(spec.get("colour"), "colour") or 0x8B5CF6),
+                        colour=discord.Colour(_hex(spec.get("colour"), "colour") or 0xFFC738),
                         url=_url(spec.get("url"), "url"))
     author = str(spec.get("author") or "").strip()
     if author:
@@ -407,7 +407,7 @@ def add_routes(api, app: web.Application) -> None:
         spec = {}
         if e is not None:
             spec = {"title": e.title or "", "description": e.description or "",
-                    "colour": f"#{e.colour.value:06x}" if e.colour else "#8b5cf6", "url": e.url or "",
+                    "colour": f"#{e.colour.value:06x}" if e.colour else "#ffc738", "url": e.url or "",
                     "author": e.author.name or "" if e.author else "", "footer": e.footer.text or "" if e.footer else "",
                     "image": e.image.url or "" if e.image else "", "thumbnail": e.thumbnail.url or "" if e.thumbnail
                     else "", "fields": [{"name": f.name, "value": f.value, "inline": f.inline} for f in e.fields],

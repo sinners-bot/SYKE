@@ -273,7 +273,7 @@ main{padding:12px 0}.msg{display:flex;gap:14px;padding:6px 28px}.msg:hover{backg
 .who{font-weight:600;color:#f2f3f5}.bot{background:#5865f2;color:#fff;font-size:10px;padding:1px 4px;
 border-radius:3px;margin-left:5px;vertical-align:2px}.when{color:#949ba4;font-size:12px;margin-left:6px}
 .text{word-wrap:break-word;white-space:normal}.m{background:#3c4270;color:#c9cdfb;border-radius:3px;padding:0 2px}
-a{color:#00a8fc}.emb{border-left:4px solid #8b5cf6;background:#2b2d31;border-radius:4px;padding:8px 12px;
+a{color:#00a8fc}.emb{border-left:4px solid #ffc738;background:#2b2d31;border-radius:4px;padding:8px 12px;
 margin-top:6px;max-width:520px}.emb .et{display:block;font-weight:700;color:#f2f3f5}.file{margin-top:4px}
 footer{color:#949ba4;font-size:12px;padding:16px 28px 28px}
 code{background:#2b2d31;border-radius:3px;padding:1px 4px;font:13px Consolas,monospace}
@@ -1398,7 +1398,7 @@ f"`{p}ticket delete`, `{p}ticket closerequest`, `{p}ticket stats`.\n"
             elif part in ("colour", "color"):
                 colour = None if off else parse_hex(value)
                 if not off and colour is None:
-                    await ctx.reply(embed=problem("Not a colour", f"Use a hex colour: `{p}ticket panel colour #8b5cf6`."),
+                    await ctx.reply(embed=problem("Not a colour", f"Use a hex colour: `{p}ticket panel colour #ffc738`."),
                                     ephemeral=True)
                     return
                 change = {"colour": colour}

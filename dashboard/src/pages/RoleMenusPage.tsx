@@ -132,7 +132,7 @@ function MenuEditor({ id, menu, settings, maxItems, isNew, onDone, onCancel, lib
   const controls: Control[] = draft.style === "dropdown" ? [{ type: "select", label: "Pick your roles…" }]
     : draft.style === "reactions" ? draft.items.filter((i) => i.emoji).map((i) => ({ type: "reaction" as const, label: "", emoji: i.emoji }))
     : draft.items.filter((i) => i.role).map((i) => ({ type: "button" as const, label: i.label || roleName(i.role), emoji: i.emoji, style: "secondary" }));
-  const defaults = { colour: "#8b5cf6", thumbnail: "none", footer: hint(draft.style, draft.exclusive) };
+  const defaults = { colour: "#ffc738", thumbnail: "none", footer: hint(draft.style, draft.exclusive) };
   const fitsKey = bannerFor(draft.title);
   const fits = library?.banners?.find((b) => b.key === fitsKey);
   return (

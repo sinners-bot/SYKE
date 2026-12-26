@@ -155,7 +155,7 @@ def _welcome() -> Panel:
 
     return Panel("welcome", "Welcome card", "👋", "Posted when someone is verified. {name}, {mention}, {server}, "
                  "{count} and {roast} are filled in.", "embed", read, write,
-                 lambda bot, guild: {"title": DEFAULT_TITLE, "text": DEFAULT_TEXT, "footer": "", "colour": "#8b5cf6",
+                 lambda bot, guild: {"title": DEFAULT_TITLE, "text": DEFAULT_TEXT, "footer": "", "colour": "#ffc738",
                                      "thumbnail": "avatar"},
                  refresh=refresh, where=lambda bot, guild: _cfg(bot, guild, "welcome").get("channel"),
                  corners=("avatar", "icon", "none"), tokens=TOKENS,
@@ -208,7 +208,7 @@ def _tickets() -> Panel:
     def defaults(bot, guild):
         kinds = tickets.kinds_on(_cfg(bot, guild, "tickets")) or ["support"]
         return {"title": tickets.DEFAULT_TITLE if kinds == ["support"] else "Talk to staff",
-                "text": tickets.DEFAULT_TEXT, "footer": tickets.PANEL_FOOTER, "colour": "#8b5cf6",
+                "text": tickets.DEFAULT_TEXT, "footer": tickets.PANEL_FOOTER, "colour": "#ffc738",
                 "thumbnail": "icon"}
 
     def controls(bot, guild):
@@ -257,7 +257,7 @@ def _confessions() -> Panel:
     return Panel("confessions", "Confessions panel", "💭", "The message with the Confess button.", "card", read,
                  write, lambda bot, guild: {"title": confessions.PANEL_TITLE,
                                             "text": confessions.panel_text(_cfg(bot, guild, confessions.CONFIG)),
-                                            "footer": confessions.PANEL_FOOTER, "colour": "#8b5cf6",
+                                            "footer": confessions.PANEL_FOOTER, "colour": "#ffc738",
                                             "thumbnail": "none"},
                  controls=lambda bot, guild: [_button("Confess", "📝", "primary")], refresh=refresh,
                  where=lambda bot, guild: _cfg(bot, guild, confessions.CONFIG).get("channel"),
@@ -288,7 +288,7 @@ def _colours() -> Panel:
     return Panel("colours", "Colour menu", "🎨", "The colour picker. The colour chart is always its big picture.",
                  "card", read, write,
                  lambda bot, guild: {"title": colors.PANEL_TITLE, "text": colors.PANEL_TEXT,
-                                     "footer": colors.panel_footer(_prefix(bot, guild)), "colour": "#8b5cf6",
+                                     "footer": colors.panel_footer(_prefix(bot, guild)), "colour": "#ffc738",
                                      "thumbnail": "none"},
                  controls=lambda bot, guild: [{"type": "select", "label": "🎨 Pick a colour…"},
                                               _button("Random", "🎲", "secondary"),
@@ -359,7 +359,7 @@ def _menu(number: str, menu: dict) -> Panel:
     return Panel(f"menu-{number}", menu.get("title") or f"Role menu #{number}", "🎭",
                  f"Role menu #{number}. The roles are listed under the text.", "embed", read, write,
                  lambda bot, guild: {"title": "Pick your roles", "text": "", "footer": hint(current(bot, guild)),
-                                     "colour": "#8b5cf6", "thumbnail": "none"},
+                                     "colour": "#ffc738", "thumbnail": "none"},
                  controls=controls, refresh=refresh, extra=extra,
                  where=lambda bot, guild: menu.get("channel"), limits={"title": 200, "text": 1500, "footer": 300})
 
@@ -402,7 +402,7 @@ def clean(panel: Panel, body: dict, base: str) -> dict:
     if colour in (None, ""):
         out["colour"] = None
     elif looks.colour_of(colour, -1) < 0:
-        raise Problem("Pick a colour like #8b5cf6.", "colour")
+        raise Problem("Pick a colour like #ffc738.", "colour")
     else:
         out["colour"] = hex_of(colour)
     image = str(body.get("image") or "").strip() if "image" in panel.fields else ""

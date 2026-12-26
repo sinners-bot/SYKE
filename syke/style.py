@@ -11,9 +11,9 @@ import emoji as emoji_lib
 import discord
 
 # --- palette ---------------------------------------------------------------------------------------------------
-BRAND = discord.Colour.from_str("#8B5CF6")      # SYKE violet
+BRAND = discord.Colour.from_str("#FFC738")      # SYKE gold: the glow of his eyes (his avatar)
 OK = discord.Colour.from_str("#22C55E")
-WARN = discord.Colour.from_str("#F59E0B")
+WARN = discord.Colour.from_str("#F2780C")      # orange, so it never reads as the brand gold
 DANGER = discord.Colour.from_str("#EF4444")
 INFO = discord.Colour.from_str("#3B82F6")
 GOLD = discord.Colour.from_str("#F5B301")

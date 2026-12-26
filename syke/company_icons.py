@@ -3,7 +3,8 @@
 Each icon is drawn once as a shape (a greyscale mask) and used two ways:
 
 * `emoji(kind)`: a 128 x 128 Discord emoji in the white style of the server's role emojis (white with a soft glow,
-  a faint lilac shade at the bottom and a dark hairline so it still shows on the light theme; no background).
+  a faint warm shade at the bottom and a dark espresso hairline so it still shows on the light theme; no
+  background).
 * `paste(cv, kind, cx, cy, size, colour)`: the same shape in one colour on a picture, so the badge, payslip and the
   rest use the icons people see in chat.
 
@@ -22,7 +23,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 FONT = Path(__file__).parent / "assets" / "fonts" / "BigShoulders-ExtraBold.ttf"
 SS = 4                     # icons are drawn at 4x and scaled down
 N = 128 * SS
-WHITE, SOFT, HAIRLINE = (255, 255, 255), (226, 222, 238), (21, 12, 36)
+WHITE, SOFT, HAIRLINE = (255, 255, 255), (238, 228, 206), (24, 17, 10)   # warm, as SYKE's avatar
 
 CURRENCY = ("cash", "chip", "bank")
 DEPARTMENTS = ("mailroom", "breakroom", "finance", "hr", "marketing")

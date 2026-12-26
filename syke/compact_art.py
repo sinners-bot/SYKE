@@ -14,21 +14,21 @@ from functools import lru_cache
 from PIL import Image, ImageDraw
 
 from . import casino_art as art
-from .casino_art import (BRAND_SIGN, CYAN, FELT_IN, FELT_OUT, GOLD, GOLD_DEEP, LOSS, OUTCOME_STYLE, PINK, PUSH,
+from .casino_art import (BRAND_SIGN, EMBER, FELT_IN, FELT_OUT, GOLD, GOLD_DEEP, LOSS, OUTCOME_STYLE, NEON, PUSH,
                          WHITE, WIN, Canvas, betting_circle, chip_stack, fit, glow_shape, gradient, neon_text,
                          night_sky, pill, place_card, radial, shadow, short, slot_symbol, star)
 from .cardgames import hand_value
 
 BAR = 44                     # height of the slim sign strip across the top
-SUBTLE = (200, 190, 230)
-LABEL = (195, 182, 222)
+SUBTLE = (222, 206, 176)
+LABEL = (216, 200, 168)
 
 
 def sign(cv: Canvas, title: str, right: str = "") -> None:
     """The neon sign strip, slimmed down: brand, game and a note on the right."""
     cv.rect((0, 0, cv.w, BAR), fill=(8, 4, 16, 235))
     cv.line([(0, BAR), (cv.w, BAR)], fill=GOLD_DEEP + (255,), width=1.5)
-    neon_text(cv, (20, BAR / 2), BRAND_SIGN, PINK, 20, anchor="lm", glow=6)
+    neon_text(cv, (20, BAR / 2), BRAND_SIGN, NEON, 20, anchor="lm", glow=6)
     x = 20 + cv.text_width(BRAND_SIGN, "bold", 20) + 18
     cv.circle(x - 9, BAR / 2, 2.6, fill=GOLD)
     cv.text((x, BAR / 2 + 1), title, "bold", 16, fill=GOLD, anchor="lm")
@@ -61,12 +61,12 @@ def slots_machine(reels: list[str], *, bet: int, won: int, multiplier: int, seed
     cx0, cy0, cx1, cy1 = 24, BAR + 16, 724, H - 18
     shadow(cv, (cx0, cy0, cx1, cy1), 26, blur=14, offset=(0, 10), alpha=180)
     _gold_frame(cv, (cx0, cy0, cx1, cy1), 26)
-    cv.rrect((cx0 + 10, cy0 + 10, cx1 - 10, cy1 - 10), 18, fill=(70, 12, 50))
+    cv.rrect((cx0 + 10, cy0 + 10, cx1 - 10, cy1 - 10), 18, fill=(52, 38, 24))
     bulbs = cv.sub((cx0, cy0, cx1, cy1), pad=10)
     for side in (cx0 + 19, cx1 - 19):
         for i in range(7):
             y = cy0 + 26 + i * (cy1 - cy0 - 52) / 6
-            bulbs.circle(side, y, 4, fill=((255, 236, 150) if i % 2 == 0 else PINK) + (255,))
+            bulbs.circle(side, y, 4, fill=((255, 236, 150) if i % 2 == 0 else NEON) + (255,))
     cv.blur_over(bulbs, 4)
     cv.over(bulbs)
     rx0, ry0, rx1, ry1 = cx0 + 40, cy0 + 22, cx1 - 40, cy1 - 22
@@ -88,7 +88,7 @@ def slots_machine(reels: list[str], *, bet: int, won: int, multiplier: int, seed
         reel.img.putalpha(Image.composite(reel.img.getchannel("A"), Image.new("L", mask.size, 0), mask))
         cv.over(reel)
     glow_shape(cv, (rx0 - 4, mid - 3, rx1 + 4, mid + 3), 5,
-               lambda g: g.line([(rx0 - 4, mid), (rx1 + 4, mid)], fill=PINK + (255,), width=4))
+               lambda g: g.line([(rx0 - 4, mid), (rx1 + 4, mid)], fill=NEON + (255,), width=4))
     cv.line([(rx0 - 4, mid), (rx1 + 4, mid)], fill=(255, 170, 215, 230), width=1.6)
     # the result, beside the machine
     px0, py0, px1, py1 = 748, cy0, W - 24, cy1
@@ -127,7 +127,7 @@ def roulette_wheel(number: int, *, space: str, bet: int, won: int, red: set[int]
     name = "GREEN" if number == 0 else ("RED" if number in red else "BLACK")
     tags = [name] if number == 0 else [name, "EVEN" if number % 2 == 0 else "ODD",
                                        "LOW" if number <= 18 else "HIGH"]
-    cv.text((nx, ny + 100), "  •  ".join(tags), "bold", 15, fill=(230, 222, 245))
+    cv.text((nx, ny + 100), "  •  ".join(tags), "bold", 15, fill=(242, 234, 216))
     px0, py0, px1, py1 = 640, BAR + 30, W - 24, H - 30
     _panel(cv, (px0, py0, px1, py1))
     mx = (px0 + px1) / 2
@@ -154,7 +154,7 @@ def coin_flip(result: str, *, pick: str, bet: int, won: int) -> bytes:
     art.coin(cv, cx, cy, r, result)
     mx = 650
     neon_text(cv, (mx, 102), result.upper(), GOLD, 50, glow=10)
-    cv.text((mx, 150), f"YOU CALLED {pick.upper()}", "medium", 17, fill=(205, 192, 230))
+    cv.text((mx, 150), f"YOU CALLED {pick.upper()}", "medium", 17, fill=(224, 208, 178))
     if won > 0:
         neon_text(cv, (mx, 204), f"+{won - bet:,}", WIN, 40, glow=9)
         cv.text((mx, 246), "CHIPS WON", "bold", 15, fill=(205, 240, 215))
@@ -169,7 +169,7 @@ def coin_flip(result: str, *, pick: str, bet: int, won: int) -> bytes:
 def hilo_table(game, *, higher_mult: float, lower_mult: float) -> bytes:
     W, H = 1200, 380
     cv = Canvas(W, H)
-    cv.img.alpha_composite(radial(*cv.img.size, (36, 30, 96), (10, 6, 30)))
+    cv.img.alpha_composite(radial(*cv.img.size, (64, 48, 26), (12, 9, 6)))
     sign(cv, "STOCK TIP", "ACES HIGH  •  TIES LOSE")
     foot = H - 40
     # the card in play
@@ -177,39 +177,39 @@ def hilo_table(game, *, higher_mult: float, lower_mult: float) -> bytes:
     ch = cw * 1.4
     cx0, cy0 = W / 2 - cw / 2, BAR + 22
     gbox = (cx0 - 8, cy0 - 8, cx0 + cw + 8, cy0 + ch + 8)
-    gcol = (CYAN if not game.done else (WIN if game.won else LOSS)) + (150,)
+    gcol = (EMBER if not game.done else (WIN if game.won else LOSS)) + (150,)
     glow_shape(cv, gbox, 18, lambda g: g.rrect(gbox, 20, fill=gcol))
     place_card(cv, game.current, cx0, cy0, cw)
     # left: what came before
     history = game.cards[:-1][-7:]
-    cv.text((40, BAR + 28), "PREVIOUS", "bold", 13, fill=(180, 170, 220), anchor="lm")
+    cv.text((40, BAR + 28), "PREVIOUS", "bold", 13, fill=(206, 190, 156), anchor="lm")
     if history:
         for i, c in enumerate(history):
             place_card(cv, c, 40 + i * 44, BAR + 44, 56)
     else:
-        cv.text((40, BAR + 70), "First card of the round", "medium", 14, fill=(150, 140, 190), anchor="lm")
+        cv.text((40, BAR + 70), "First card of the round", "medium", 14, fill=(176, 160, 128), anchor="lm")
     # right: the multiplier
     mx0, mx1 = W - 420, W - 40
     _panel(cv, (mx0, BAR + 22, mx1, BAR + 112), 18)
     cv.text(((mx0 + mx1) / 2, BAR + 46), "MULTIPLIER", "medium", 14, fill=LABEL)
     neon_text(cv, ((mx0 + mx1) / 2, BAR + 84), f"×{game.multiplier:.2f}", GOLD, 32, glow=8)
     if not game.done:
-        grey = (90, 90, 110)
+        grey = (96, 86, 70)
         for (x0, x1), label, mult, colour in (((40, 420), "HIGHER", higher_mult, WIN),
-                                              ((mx0, mx1), "LOWER", lower_mult, PINK)):
+                                              ((mx0, mx1), "LOWER", lower_mult, EMBER)):
             on = mult > 0
             y0, y1 = BAR + 130, foot - 14
-            cv.rrect((x0, y0, x1, y1), 18, fill=(12, 6, 26, 230), outline=colour if on else grey, width=2.5)
+            cv.rrect((x0, y0, x1, y1), 18, fill=(14, 10, 6, 230), outline=colour if on else grey, width=2.5)
             ax, ay = x0 + 46, (y0 + y1) / 2
             tip = (ax, ay - 16) if label == "HIGHER" else (ax, ay + 16)
             base_y = ay + 9 if label == "HIGHER" else ay - 9
             cv.polygon([tip, (ax - 18, base_y), (ax + 18, base_y)], fill=colour if on else grey)
-            cv.text((ax + 40, ay - 13), label, "bold", 22, fill=WHITE if on else (120, 120, 140), anchor="lm")
+            cv.text((ax + 40, ay - 13), label, "bold", 22, fill=WHITE if on else (130, 120, 102), anchor="lm")
             cv.text((ax + 40, ay + 17), f"PAYS ×{mult:.2f}" if on else "NOT POSSIBLE", "bold", 15,
-                    fill=GOLD if on else (120, 120, 140), anchor="lm")
+                    fill=GOLD if on else (130, 120, 102), anchor="lm")
         cv.rect((0, foot, W, H), fill=(6, 4, 12, 215))
         cv.text((W / 2, foot + 20), f"BET {game.bet:,}  •  CASH OUT NOW FOR {int(game.bet * game.multiplier):,}",
-                "bold", 16, fill=(225, 220, 245))
+                "bold", 16, fill=(240, 232, 214))
     else:
         cv.rect((0, foot, W, H), fill=(6, 4, 12, 225))
         if game.won:
@@ -278,8 +278,8 @@ def blackjack_table(game, *, player_name: str = "You", shoe_left: int | None = N
         hx0 = cx - span / 2
         if not done and game.phase == "player" and i == game.active:
             box = (hx0 - 9, top - 9, hx0 + span + 9, top + ph + 9)
-            glow_shape(cv, box, 7, lambda g, b=box: g.rrect(b, 14, outline=CYAN + (255,), width=4))
-            cv.rrect(box, 14, outline=CYAN + (235,), width=1.8)
+            glow_shape(cv, box, 7, lambda g, b=box: g.rrect(b, 14, outline=EMBER + (255,), width=4))
+            cv.rrect(box, 14, outline=EMBER + (235,), width=1.8)
         for j, c in enumerate(cards):
             place_card(cv, c, hx0 + j * pdx, top, pw)
         if cards:
@@ -312,7 +312,7 @@ def blackjack_table(game, *, player_name: str = "You", shoe_left: int | None = N
     else:
         hint = ("INSURANCE?  DEALER SHOWS AN ACE" if not game.even_money else "EVEN MONEY?") \
             if game.phase == "insurance" else f"{player_name.upper()} TO ACT"
-        cv.text((W / 2, H - 19), hint, "bold", 18, fill=(225, 220, 245))
+        cv.text((W / 2, H - 19), hint, "bold", 18, fill=(240, 232, 214))
     return cv.png()
 
 
@@ -324,7 +324,7 @@ def _shop(cv: Canvas, x, y, w, h, store: dict) -> None:
     shadow(cv, (x, y, x + w, y + h), 12, blur=6, offset=(0, 4), alpha=160)
     cv.paste(art._facade(int(w), int(h), cv.S), x, y)
     sx0, sy0, sx1, sy1 = x + 8, y + 8, x + w - 8, y + 42
-    cv.rrect((sx0, sy0, sx1, sy1), 8, fill=(10, 4, 14, 235))
+    cv.rrect((sx0, sy0, sx1, sy1), 8, fill=(12, 8, 5, 235))
     glow_shape(cv, (sx0, sy0, sx1, sy1), 4, lambda g: g.rrect((sx0, sy0, sx1, sy1), 8, outline=colour + (255,),
                                                               width=3))
     cv.rrect((sx0, sy0, sx1, sy1), 8, outline=tuple(min(255, c + 70) for c in colour), width=1.2)
@@ -356,7 +356,7 @@ def _shop(cv: Canvas, x, y, w, h, store: dict) -> None:
         cv.text((x + 14, iy + 35), f"+{store['income']:,} / HR", "medium", 13, fill=(160, 240, 190), anchor="lm")
     else:
         cv.text((x + 14, iy + 15), f"{store['price']:,}", "bold", 16, fill=GOLD, anchor="lm")
-        cv.text((x + 14, iy + 35), f"EARNS {store['income']:,} / HR", "medium", 12, fill=(200, 190, 220),
+        cv.text((x + 14, iy + 35), f"EARNS {store['income']:,} / HR", "medium", 12, fill=(220, 206, 176),
                 anchor="lm")
 
 
@@ -375,12 +375,12 @@ def strip_map(stores: list[dict]) -> bytes:
         y = BAR + 14 + (i // cols) * (th + gap)
         if store is None:      # the company's own sign fills the last lot
             box = (x + 10, y + 10, x + tw - 10, y + th - 10)
-            glow_shape(cv, box, 12, lambda g, b=box: g.rrect(b, 16, outline=PINK + (200,), width=3))
-            cv.rrect(box, 16, outline=(255, 150, 205, 220), width=1.4)
-            neon_text(cv, (x + tw / 2, y + th / 2 - 22), BRAND_SIGN, PINK, 26, glow=8)
+            glow_shape(cv, box, 12, lambda g, b=box: g.rrect(b, 16, outline=NEON + (200,), width=3))
+            cv.rrect(box, 16, outline=(255, 226, 150, 220), width=1.4)
+            neon_text(cv, (x + tw / 2, y + th / 2 - 22), BRAND_SIGN, NEON, 26, glow=8)
             for k in range(3):
                 star(cv, x + tw / 2 - 22 + k * 22, y + th / 2 + 10, 6, GOLD)
-            cv.text((x + tw / 2, y + th / 2 + 38), "OWN A PIECE OF IT", "bold", 11, fill=(225, 214, 245))
+            cv.text((x + tw / 2, y + th / 2 + 38), "OWN A PIECE OF IT", "bold", 11, fill=(240, 230, 210))
             continue
         _shop(cv, x, y, tw, th, store)
     return cv.png()

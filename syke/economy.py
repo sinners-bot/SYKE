@@ -26,6 +26,7 @@ import io
 import logging
 import math
 import random
+import re
 import time
 from datetime import datetime
 
@@ -66,7 +67,8 @@ EMOJI_FALLBACK = {"cash": CASH, "chip": CHIP, "bank": BANK_EMOJI, "coin": "🪙"
                   "slots": "🎰", "roulette": "🎡", "crown": "👑", "dice": "🎲"}
 EMOJI_PREFIX = "strip_"
 # Emojis that were redrawn get a new name, so the new drawing uploads and the old one can go.
-EMOJI_VERSIONS = {"cash": "2", "chip": "2", "bank": "2"}
+EMOJI_VERSIONS = {"cash": "3", "chip": "3", "bank": "3", "dept_mailroom": "2", "dept_breakroom": "2",
+                  "dept_finance": "2", "dept_hr": "2", "dept_marketing": "2"}
 
 
 def emoji_name(kind: str) -> str:
@@ -337,10 +339,11 @@ class Economy(commands.Cog, name="Economy"):
                     draw = company_icons.emoji if kind in company_icons.SHAPES else art.emoji_icon
                     data = await asyncio.to_thread(draw, kind)
                     emoji = await self.bot.create_application_emoji(name=name, image=data)
-                    old = existing.get(EMOJI_PREFIX + kind)
-                    if old is not None and name != EMOJI_PREFIX + kind:
-                        with contextlib.suppress(Exception):
-                            await old.delete()
+                    stale = re.compile(rf"{EMOJI_PREFIX}{kind}\d*")      # earlier drawings of the same emoji
+                    for old_name, old in existing.items():
+                        if old_name != name and stale.fullmatch(old_name):
+                            with contextlib.suppress(Exception):
+                                await old.delete()
                 self.icons[kind] = str(emoji)
             log.info("Economy emojis ready (%d)", len(kinds))
         except Exception:

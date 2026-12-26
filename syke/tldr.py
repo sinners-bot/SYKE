@@ -354,7 +354,7 @@ def tldr_embed(summary: str, vibe: str, facts: Digest, channel: str, ai_used: bo
     embed = discord.Embed(
         title=f"📝 TL;DR · #{channel}"[:256],
         description=(summary.strip()[:4096 - len(note)] + note),
-        colour=discord.Colour.from_str("#8B5CF6"),
+        colour=discord.Colour.from_str("#FFC738"),
     )
     embed.add_field(name="Vibe", value=(vibe or "—")[:1024], inline=False)
     embed.add_field(name="Loudest", value=talkers_text(facts)[:1024], inline=True)

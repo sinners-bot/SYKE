@@ -516,10 +516,10 @@ class FakeEmoji:
 
 async def test_emoji_sync_uploads_missing_and_reuses_existing(eco):
     created = []
-    old_chip = FakeEmoji("strip_chip", 1)
+    old_chip, older_chip = FakeEmoji("strip_chip2", 1), FakeEmoji("strip_chip", 3)
 
     async def fetch():
-        return [FakeEmoji("strip_dice", 1), old_chip, FakeEmoji("strip_cash2", 2)]
+        return [FakeEmoji("strip_dice", 1), old_chip, older_chip, FakeEmoji("strip_cash3", 2)]
 
     async def create(*, name, image):
         assert image[:8] == b"\x89PNG\r\n\x1a\n"
@@ -529,14 +529,15 @@ async def test_emoji_sync_uploads_missing_and_reuses_existing(eco):
     eco.bot.fetch_application_emojis = fetch
     eco.bot.create_application_emoji = create
     await eco.sync_emojis()
-    assert eco.e("dice") == "<:strip_dice:1>" and eco.e("cash") == "<:strip_cash2:2>"   # reused, not re-uploaded
-    assert "strip_dice" not in created and "strip_cash2" not in created
-    # the money was redrawn: the new chip uploads under its new name and the old drawing goes
-    assert "strip_chip2" in created and eco.e("chip").startswith("<:strip_chip2:") and old_chip.deleted
+    assert eco.e("dice") == "<:strip_dice:1>" and eco.e("cash") == "<:strip_cash3:2>"   # reused, not re-uploaded
+    assert "strip_dice" not in created and "strip_cash3" not in created
+    # the money was redrawn: the new chip uploads under its new name and every older drawing goes
+    assert "strip_chip3" in created and eco.e("chip").startswith("<:strip_chip3:")
+    assert old_chip.deleted and older_chip.deleted
     # SYKE Inc.'s departments get their own icons, used in place of the standard emoji
-    assert {"strip_dept_mailroom", "strip_dept_breakroom", "strip_dept_finance", "strip_dept_hr",
-            "strip_dept_marketing"} <= set(created)
-    assert eco.e("dept_finance").startswith("<:strip_dept_finance:")
+    assert {"strip_dept_mailroom2", "strip_dept_breakroom2", "strip_dept_finance2", "strip_dept_hr2",
+            "strip_dept_marketing2"} <= set(created)
+    assert eco.e("dept_finance").startswith("<:strip_dept_finance2:")
     assert str(eco.partial("dice")) == "<:strip_dice:1>"
 
 

@@ -527,7 +527,7 @@ export function OwnerAnnounce() {
             </form>
           </Card>
           <Card title="Preview">
-            <DiscordPreview parts={{ kind: "embed", colour: "#8b5cf6", title, text: body, image: null, thumbnail: null,
+            <DiscordPreview parts={{ kind: "embed", colour: "#ffc738", title, text: body, image: null, thumbnail: null,
               footer: "SYKE • !help", timestamp: true, controls: [] }} />
           </Card>
         </div>

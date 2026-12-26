@@ -9,7 +9,7 @@ import { DiscordPreview, type MentionCtx } from "../ui/discord";
 import { PicturePicker } from "../ui/media";
 import { PageHead } from "../ui/kit";
 
-const EMPTY: EmbedDraft = { content: "", embed: { title: "", description: "", colour: "#8b5cf6", fields: [] }, buttons: [] };
+const EMPTY: EmbedDraft = { content: "", embed: { title: "", description: "", colour: "#ffc738", fields: [] }, buttons: [] };
 
 export default function EmbedsPage({ me }: { me: Me | null }) {
   const { id = "" } = useParams();
@@ -59,7 +59,7 @@ export default function EmbedsPage({ me }: { me: Me | null }) {
   });
   const load = () => run(async () => {
     const got = await api.loadEmbed(id, link);
-    setDraft({ content: got.content ?? "", embed: { colour: "#8b5cf6", fields: [], ...got.embed }, buttons: got.buttons ?? [] });
+    setDraft({ content: got.content ?? "", embed: { colour: "#ffc738", fields: [], ...got.embed }, buttons: got.buttons ?? [] });
     setNote({ ok: true, text: "Loaded. Change it, then press Update message." });
   });
   const saveAs = () => run(async () => {
@@ -99,7 +99,7 @@ export default function EmbedsPage({ me }: { me: Me | null }) {
           <div className="control">
             <span className="label">Colour</span>
             <div className="colour-row">
-              <input type="color" aria-label="Embed colour" value={e.colour || "#8b5cf6"} onChange={(ev) => setE({ colour: ev.target.value })} />
+              <input type="color" aria-label="Embed colour" value={e.colour || "#ffc738"} onChange={(ev) => setE({ colour: ev.target.value })} />
               <input type="text" value={e.colour ?? ""} onChange={(ev) => setE({ colour: ev.target.value })} />
             </div>
           </div>
@@ -161,7 +161,7 @@ export default function EmbedsPage({ me }: { me: Me | null }) {
             {draft.content || e.title || e.description || e.image || e.author || (e.fields ?? []).length ? (
               <DiscordPreview ctx={ctx} parts={{
                 kind: "embed", content: draft.content, author: e.author, timestamp: !!e.timestamp,
-                colour: e.colour || "#8b5cf6", title: e.title ?? "", text: e.description ?? "",
+                colour: e.colour || "#ffc738", title: e.title ?? "", text: e.description ?? "",
                 image: /^https?:\/\//.test(e.image ?? "") ? e.image ?? null : null,
                 thumbnail: /^https?:\/\//.test(e.thumbnail ?? "") ? e.thumbnail ?? null : null,
                 footer: e.footer || null, fields: (e.fields ?? []).map((f) => ({ name: f.name, value: f.value })),

@@ -494,7 +494,7 @@ def clean(guild, member, f: Field, raw):
         if not text:
             return None
         if not re.fullmatch(r"[0-9a-fA-F]{6}", text):
-            raise Invalid(f.key, "Use a hex colour like #8b5cf6.")
+            raise Invalid(f.key, "Use a hex colour like #ffc738.")
         return int(text, 16)
     if f.type == "url":
         text = str(raw or "").strip()

@@ -275,7 +275,7 @@ async def step_staff(b: Build) -> None:
     if how == "pick":
         b.made["staff"] = b.picked("staff", "role")
     elif how == "create":
-        b.made["staff"] = await ensure_role(b.guild, "🛡️ Staff", b.report, discord.Colour(0x8B5CF6), hoist=True)
+        b.made["staff"] = await ensure_role(b.guild, "🛡️ Staff", b.report, discord.Colour(0xFFC738), hoist=True)
         b.report.ok(f"Staff role {b.made['staff'].mention} (no permissions yet: give it the ones your mods need)")
 
 
@@ -598,7 +598,7 @@ def guide_card(b: Build) -> discord.ui.LayoutView:
                                or "Read the rules and say hi.")
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(_panel(_text(f"## 👋 Start here\n{body}"), _line(), _text(_sub("Set up with SYKE")),
-                         colour=discord.Colour(0x8B5CF6)))
+                         colour=discord.Colour(0xFFC738)))
     return view
 
 

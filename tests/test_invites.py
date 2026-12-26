@@ -133,7 +133,7 @@ def test_inviter_command_reports_the_stored_person(cog):
     assert embed.title == "Invited by 📨"
     assert "Ada" in embed.description and "Bob" in embed.description
     assert embed.author.name == "Ada"
-    assert embed.colour == discord.Colour.from_str("#8B5CF6")
+    assert embed.colour == discord.Colour.from_str("#FFC738")
 
     ctx.author.id = 77
     ctx.author.display_name = "Ada"

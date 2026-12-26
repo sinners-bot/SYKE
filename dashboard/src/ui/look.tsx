@@ -2,7 +2,7 @@ import type { Library, Look } from "../api";
 import { PicturePicker } from "./media";
 import { Segmented, Toggle } from "./kit";
 
-export const SWATCHES = ["#8b5cf6", "#5865f2", "#3ba55c", "#1fb88f", "#faa61a", "#f47b67", "#ed4245", "#eb459e", "#ffffff", "#23272a"];
+export const SWATCHES = ["#ffc738", "#9c8248", "#5865f2", "#3ba55c", "#1fb88f", "#8b5cf6", "#f47b67", "#ed4245", "#eb459e", "#ffffff", "#23272a"];
 const CORNER_LABEL: Record<string, string> = { avatar: "Avatar", icon: "Server icon", none: "None" };
 const KEYWORDS = ["avatar", "icon", "none"];
 

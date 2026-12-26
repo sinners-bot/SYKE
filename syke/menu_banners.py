@@ -24,14 +24,15 @@ W, H = 800, 260
 FRAMES, MS = 36, 70                   # a 2.5 second loop
 S = 2
 
-INK = (21, 12, 36)
-DEEP = (46, 26, 82)
-LILAC = (205, 189, 255)
-VIOLET = (167, 139, 250)
+# SYKE's own colours, from his avatar: espresso dark, the khaki of his hood, the gold of his eyes, and ember.
+INK = (16, 12, 9)
+DEEP = (60, 44, 26)
+LILAC = (208, 186, 130)
+VIOLET = (255, 199, 56)
 GOLD = (255, 200, 90)
-MINT = (94, 240, 200)
-PINK = (255, 105, 160)
-SKY = (96, 196, 255)
+MINT = (255, 226, 150)
+PINK = (255, 138, 60)
+SKY = (214, 184, 112)
 
 OUT = Path(__file__).resolve().parent.parent / "dashboard" / "public" / "banners"
 NAMES = {"pronouns": "Pronouns", "age": "Age", "location": "Location", "pings": "Pings", "games": "Games"}
@@ -100,16 +101,16 @@ def pronouns_move(cv: Canvas, t: float, accent: tuple) -> None:
     x0, y0 = pad, pad
     glow_shape(tag, (x0, y0 + 8, x0 + tw, y0 + th + 8), 10, lambda g: g.rrect((x0, y0 + 8, x0 + tw, y0 + th + 8), 18,
                                                                               fill=(0, 0, 0, 150)))
-    tag.rrect((x0, y0, x0 + tw, y0 + th), 18, fill=(250, 247, 255))
+    tag.rrect((x0, y0, x0 + tw, y0 + th), 18, fill=(254, 252, 248))
     tag.rrect((x0, y0, x0 + tw, y0 + 64), 18, fill=accent)
     tag.rect((x0, y0 + 40, x0 + tw, y0 + 64), fill=accent)
     tag.text((x0 + tw / 2, y0 + 25), "HELLO", "bold", 27, fill=WHITE)
-    tag.text((x0 + tw / 2, y0 + 51), "my pronouns are", "medium", 14, fill=(245, 240, 255))
+    tag.text((x0 + tw / 2, y0 + 51), "my pronouns are", "medium", 14, fill=(253, 248, 242))
     body = tag.sub((x0 + 6, y0 + 66, x0 + tw - 6, y0 + th - 8))
     n = len(WORDS)
     idx, local = int(t * n) % n, (t * n) % 1
     mid = y0 + 118
-    ink = (58, 30, 120)
+    ink = (109, 81, 41)
     if local < .2:                     # the old word slides up and out as the new one slides in
         e = local / .2
         e = e * e * (3 - 2 * e)
@@ -118,7 +119,7 @@ def pronouns_move(cv: Canvas, t: float, accent: tuple) -> None:
     else:
         body.text((x0 + tw / 2, mid), WORDS[idx], "bold", 46, fill=ink)
     tag.over(body)
-    tag.line([(x0 + 40, y0 + th - 24), (x0 + tw - 40, y0 + th - 24)], fill=(222, 214, 240), width=1.5)
+    tag.line([(x0 + 40, y0 + th - 24), (x0 + tw - 40, y0 + th - 24)], fill=(237, 229, 217), width=1.5)
     turned = tag.img.rotate(4 + 1.2 * wave(t, 1), resample=Image.BICUBIC, expand=True)
     cv.paste(turned, 612 - turned.width / (2 * S), 128 - turned.height / (2 * S))
     twinkles(cv, t, [(470, 52, 9, 0), (760, 70, 7, .3), (748, 214, 10, .55), (482, 210, 6, .8)], [PINK, MINT, LILAC])
@@ -191,7 +192,7 @@ def _rosette(cv: Canvas, x: float, y: float, r: float, cream: tuple) -> None:
     cv.circle(x, y, r, fill=cream)
     swirl = [(x + r * .62 * (1 - k / 14) * math.cos(k * .9), y + r * .5 * (1 - k / 14) * math.sin(k * .9))
              for k in range(15)]
-    cv.line(swirl, fill=_mix(cream, (120, 60, 110), .3), width=1.1)
+    cv.line(swirl, fill=_mix(cream, (112, 94, 67), .3), width=1.1)
     cv.circle(x - r * .35, y - r * .4, r * .22, fill=(255, 255, 255))
 
 
@@ -205,12 +206,12 @@ def _cherry(cv: Canvas, x: float, y: float) -> None:
 def _candle(cv: Canvas, x: float, base: float, accent: tuple) -> None:
     top = base - CANDLE_H
     stick = Canvas(14, CANDLE_H + 6, S, origin=(x - 7, top - 3))
-    stick.rrect((x - 5, top, x + 5, base + 2), 2, fill=(252, 249, 255))
+    stick.rrect((x - 5, top, x + 5, base + 2), 2, fill=(254, 252, 250))
     for k in range(-1, 6):                             # a spiral stripe
         y = top + k * 7
         stick.polygon([(x - 5, y + 6), (x + 5, y), (x + 5, y + 3.5), (x - 5, y + 9.5)],
                       fill=accent if k % 2 else PINK)
-    veil(stick, lambda v: v.rect((x + 2.4, top, x + 5, base + 2), fill=(40, 20, 60, 46)))   # shade on the right
+    veil(stick, lambda v: v.rect((x + 2.4, top, x + 5, base + 2), fill=(55, 43, 25, 46)))   # shade on the right
     cv.over(stick)
     cv.ellipse((x - 5, top - 1.8, x + 5, top + 1.8), fill=(255, 255, 255))
     cv.rrect((x - 5.4, top - .5, x - 2.4, top + 7), 1.5, fill=(255, 252, 240))  # a wax drip
@@ -220,16 +221,16 @@ def _candle(cv: Canvas, x: float, base: float, accent: tuple) -> None:
 def age_still(cv: Canvas, accent: tuple) -> None:
     cx = CAKE_X
     # the stand: a white plate on a short stem
-    cv.ellipse((cx - 44, 240, cx + 44, 254), fill=(196, 186, 214))
-    cv.ellipse((cx - 44, 238, cx + 44, 250), fill=(236, 230, 246))
-    cv.polygon([(cx - 10, 222), (cx + 10, 222), (cx + 16, 244), (cx - 16, 244)], fill=(214, 206, 230))
-    cv.ellipse((cx - 142, 202, cx + 142, 236), fill=(190, 178, 210))
-    cv.ellipse((cx - 142, 198, cx + 142, 230), fill=(244, 240, 252))
-    veil(cv, lambda v: v.ellipse((cx - 124, 202, cx + 124, 228), fill=(60, 30, 70, 70)))        # the cake's shadow
+    cv.ellipse((cx - 44, 240, cx + 44, 254), fill=(210, 202, 190))
+    cv.ellipse((cx - 44, 238, cx + 44, 250), fill=(244, 239, 232))
+    cv.polygon([(cx - 10, 222), (cx + 10, 222), (cx + 16, 244), (cx - 16, 244)], fill=(227, 220, 209))
+    cv.ellipse((cx - 142, 202, cx + 142, 236), fill=(206, 196, 182))
+    cv.ellipse((cx - 142, 198, cx + 142, 230), fill=(251, 247, 242))
+    veil(cv, lambda v: v.ellipse((cx - 124, 202, cx + 124, 228), fill=(65, 53, 35, 70)))        # the cake's shadow
     # the bottom tier: strawberry with chocolate drips and a gold ribbon
-    _tier(cv, cx, 150, 206, 112, 19, (238, 118, 168), (96, 50, 40),
+    _tier(cv, cx, 150, 206, 112, 19, (223, 186, 133), (96, 50, 40),
           [(.25, 18), (.55, 30), (.9, 14), (1.2, 26), (1.5, 20), (1.85, 31), (2.15, 16), (2.5, 27), (2.85, 13)],
-          (255, 236, 244))
+          (253, 247, 238))
     ribbon = _arc(cx, 188, 112, 19, 0, math.pi) + _arc(cx, 196, 112, 19, math.pi, 0)
     cv.polygon(ribbon, fill=(232, 176, 70))
     cv.line(_arc(cx, 189, 111, 19, .05, math.pi - .05), fill=(255, 226, 150), width=1.2)
@@ -240,16 +241,16 @@ def age_still(cv: Canvas, accent: tuple) -> None:
         x0, y0 = cx + dx - 3.4 * math.cos(a), y - 1.6 * math.sin(a)
         cv.line([(x0, y0), (x0 + 6.8 * math.cos(a), y0 + 3.2 * math.sin(a))], fill=colour, width=2.4)
     # the top tier: lilac with cream drips
-    _tier(cv, cx, 100, 150, 74, 13, (176, 146, 246), (252, 244, 250),
-          [(.3, 12), (.7, 22), (1.1, 15), (1.45, 24), (1.8, 13), (2.2, 21), (2.7, 11)], (255, 250, 255))
+    _tier(cv, cx, 100, 150, 74, 13, (233, 202, 158), (251, 249, 245),
+          [(.3, 12), (.7, 22), (1.1, 15), (1.45, 24), (1.8, 13), (2.2, 21), (2.7, 11)], (254, 253, 251))
     for k in range(9):                                 # rosettes round the back of the top
         angle = math.pi + math.pi * (k + .5) / 9
-        _rosette(cv, cx + 66 * math.cos(angle), 100 + 11 * math.sin(angle), 5.2, (255, 214, 232))
+        _rosette(cv, cx + 66 * math.cos(angle), 100 + 11 * math.sin(angle), 5.2, (250, 237, 219))
     for x, base in CANDLES:
         _candle(cv, x, base, accent)
     for k in range(7):                                 # and round the front
         angle = math.pi * (k + .5) / 7
-        _rosette(cv, cx + 68 * math.cos(angle), 100 + 12 * math.sin(angle), 6, (255, 214, 232))
+        _rosette(cv, cx + 68 * math.cos(angle), 100 + 12 * math.sin(angle), 6, (250, 237, 219))
     for angle in (math.pi * .22, math.pi * .5, math.pi * .78):
         _cherry(cv, cx + 52 * math.cos(angle), 104 + 9 * math.sin(angle))
 
@@ -297,7 +298,7 @@ def location_still(cv: Canvas, accent: tuple) -> None:
     cx, cy, r = GLOBE
     glow_shape(cv, (cx - r, cy - r, cx + r, cy + r), 14, lambda g: g.circle(cx, cy, r, outline=accent + (220,), width=5))
     disc = Canvas(2 * r, 2 * r, S, origin=(cx - r, cy - r))
-    disc.img.alpha_composite(radial(int(2 * r * S), int(2 * r * S), (26, 62, 86), (10, 20, 40)))
+    disc.img.alpha_composite(radial(int(2 * r * S), int(2 * r * S), (78, 60, 33), (36, 27, 14)))
     mask = Image.new("L", disc.img.size, 0)
     ImageDraw.Draw(mask).ellipse((0, 0, mask.width - 1, mask.height - 1), fill=255)
     disc.img.putalpha(mask)
@@ -321,7 +322,7 @@ def location_move(cv: Canvas, t: float, accent: tuple) -> None:
             if z > .12:
                 glow_shape(cv, (x - 6, y - 6, x + 6, y + 6), 5, lambda g, gx=x, gy=y: g.circle(gx, gy, 4.5,
                                                                                             fill=PINK + (230,)))
-                cv.circle(x, y, 2.6, fill=(255, 220, 236))
+                cv.circle(x, y, 2.6, fill=(251, 240, 224))
     # the pin, bouncing on its spot, with a ripple where it lands
     tx, ty = 640, 96
     phase = (2 * t) % 1
@@ -334,7 +335,7 @@ def location_move(cv: Canvas, t: float, accent: tuple) -> None:
     glow_shape(cv, (tx - 22, py - 60, tx + 22, py), 10, lambda g: g.circle(head[0], head[1], 17, fill=PINK + (170,)))
     cv.polygon([(tx - 15, py - 30), (tx + 15, py - 30), (tx, py)], fill=PINK)
     cv.circle(head[0], head[1], 17, fill=PINK)
-    cv.circle(head[0], head[1], 6.5, fill=(255, 240, 248))
+    cv.circle(head[0], head[1], 6.5, fill=(253, 248, 242))
     twinkles(cv, t, [(482, 48, 8, .2), (756, 58, 9, .5), (760, 206, 7, .75), (474, 214, 6, 0)], [MINT, LILAC, PINK])
 
 
@@ -389,7 +390,7 @@ def pings_move(cv: Canvas, t: float, accent: tuple) -> None:
     bell.polygon(pts, fill=accent)
     shine = [(px - 14, py + 34), (px - 24, py + 62), (px - 38, py + 112), (px - 28, py + 112), (px - 16, py + 62),
              (px - 8, py + 36)]
-    bell.polygon(shine, fill=(255, 200, 222, 190))
+    bell.polygon(shine, fill=(248, 231, 207, 190))
     bell.rrect((px - 66, py + 126, px + 66, py + 136), 5, fill=tuple(max(0, c - 40) for c in accent))
     bell.circle(px, py + 6, 8, fill=(255, 214, 120))
     turned = bell.img.rotate(angle, resample=Image.BICUBIC, center=(px * S, py * S))
@@ -426,13 +427,13 @@ def _button(cv: Canvas, x: float, y: float, r: float, colour: tuple, pressed: bo
 
 
 def _stick(cv: Canvas, x: float, y: float, dx: float, dy: float) -> None:
-    cv.circle(x, y, 18, fill=(16, 11, 30))
-    cv.circle(x, y, 18, outline=(70, 58, 110), width=1.4)
+    cv.circle(x, y, 18, fill=(28, 22, 13))
+    cv.circle(x, y, 18, outline=(104, 87, 64), width=1.4)
     cx, cy = x + dx, y + dy
-    cv.circle(cx, cy + 2, 13, fill=(20, 14, 36))
-    cv.circle(cx, cy, 13, fill=(64, 54, 100))
-    cv.circle(cx, cy, 9.5, fill=(48, 40, 80))
-    cv.circle(cx - 3.5, cy - 4, 3.4, fill=(120, 108, 170))
+    cv.circle(cx, cy + 2, 13, fill=(33, 26, 17))
+    cv.circle(cx, cy, 13, fill=(94, 80, 60))
+    cv.circle(cx, cy, 9.5, fill=(75, 63, 45))
+    cv.circle(cx - 3.5, cy - 4, 3.4, fill=(162, 143, 116))
 
 
 def games_still(cv: Canvas, accent: tuple) -> None:
@@ -458,9 +459,9 @@ def games_move(cv: Canvas, t: float, accent: tuple) -> None:
     pad.d = ImageDraw.Draw(pad.img)
     for side in (-1, 1):                    # the shoulder buttons, peeking out behind the top corners
         x = cx + side * 62
-        pad.rrect((x - 24, cy - 61, x + 24, cy - 40), 9, fill=(46, 38, 80))
-        pad.rrect((x - 22, cy - 59, x + 22, cy - 52), 4, fill=(84, 72, 130))
-    body = gradient(mask.width, mask.height, (78, 64, 126), (30, 22, 56))
+        pad.rrect((x - 24, cy - 61, x + 24, cy - 40), 9, fill=(75, 62, 43))
+        pad.rrect((x - 22, cy - 59, x + 22, cy - 52), 4, fill=(123, 105, 79))
+    body = gradient(mask.width, mask.height, (118, 99, 72), (52, 41, 26))
     pad.img.paste(body, (0, 0), mask)
     shine = Image.new("L", mask.size, 0)
     ImageDraw.Draw(shine).rounded_rectangle(pad.p(cx - 84, cy - 48, cx + 84, cy - 26), radius=int(18 * S),
@@ -475,19 +476,19 @@ def games_move(cv: Canvas, t: float, accent: tuple) -> None:
     pad.rrect((cx - 14, cy - 40, cx + 14, cy - 34), 3, fill=tuple(min(255, int(c * (.6 + .4 * beat)) + 30)
                                                                    for c in accent))
     for side in (-1, 1):
-        pad.rrect((cx + side * 18 - 6, cy - 22, cx + side * 18 + 6, cy - 17), 2.5, fill=(18, 12, 32))
+        pad.rrect((cx + side * 18 - 6, cy - 22, cx + side * 18 + 6, cy - 17), 2.5, fill=(29, 23, 15))
     # the d-pad, pressed in turn
     dx, dy = cx - 60, cy - 12
     arms = {"up": (dx - 7, dy - 22, dx + 7, dy - 6), "down": (dx - 7, dy + 6, dx + 7, dy + 22),
             "left": (dx - 22, dy - 7, dx - 6, dy + 7), "right": (dx + 6, dy - 7, dx + 22, dy + 7)}
     pressed_dir = ["up", "right", "down", "left"][int(t * 4 + .5) % 4] if (t * 4 + .5) % 1 < .45 else None
-    pad.rrect((dx - 7, dy - 22, dx + 7, dy + 22), 3, fill=(14, 10, 26))
-    pad.rrect((dx - 22, dy - 7, dx + 22, dy + 7), 3, fill=(14, 10, 26))
+    pad.rrect((dx - 7, dy - 22, dx + 7, dy + 22), 3, fill=(24, 19, 12))
+    pad.rrect((dx - 22, dy - 7, dx + 22, dy + 7), 3, fill=(24, 19, 12))
     for name, box in arms.items():
         x0, y0, x1, y1 = box
         lit = name == pressed_dir
-        pad.rrect((x0 + 1, y0 + 1, x1 - 1, y1 - 1), 2.5, fill=accent if lit else (70, 60, 110))
-    pad.circle(dx, dy, 4, fill=(30, 24, 52))
+        pad.rrect((x0 + 1, y0 + 1, x1 - 1, y1 - 1), 2.5, fill=accent if lit else (104, 88, 66))
+    pad.circle(dx, dy, 4, fill=(48, 40, 28))
     # the four face buttons, pressed one after another
     bx, by = cx + 60, cy - 12
     turn = int(t * 4) % 4
@@ -521,11 +522,11 @@ def games_move(cv: Canvas, t: float, accent: tuple) -> None:
 
 
 BANNERS: dict[str, Banner] = {
-    "pronouns": Banner("Pronouns", "Let people know how to refer to you", VIOLET, pronouns_still, pronouns_move),
-    "age": Banner("Age", "Pick your age range", GOLD, age_still, age_move),
-    "location": Banner("Location", "Where in the world are you?", MINT, location_still, location_move),
-    "pings": Banner("Pings", "Choose what you get pinged for", PINK, pings_still, pings_move),
-    "games": Banner("Games", "Pick the games you play", SKY, games_still, games_move),
+    "pronouns": Banner("Pronouns", "Let people know how to refer to you", (255, 199, 56), pronouns_still, pronouns_move),
+    "age": Banner("Age", "Pick your age range", (255, 222, 150), age_still, age_move),
+    "location": Banner("Location", "Where in the world are you?", (204, 172, 100), location_still, location_move),
+    "pings": Banner("Pings", "Choose what you get pinged for", (255, 138, 60), pings_still, pings_move),
+    "games": Banner("Games", "Pick the games you play", (247, 236, 210), games_still, games_move),
 }
 
 

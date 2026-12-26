@@ -327,7 +327,7 @@ def _medal(icon: Image.Image | None, label: str, size: int = 118) -> Image.Image
     d = ImageDraw.Draw(medal)
     d.ellipse((0, 0, big - 1, big - 1), fill=(255, 196, 61, 255))                        # gold rim
     d.ellipse((6 * scale, 6 * scale, big - 6 * scale, big - 6 * scale), fill=(255, 226, 140, 255))
-    d.ellipse((12 * scale, 12 * scale, big - 12 * scale, big - 12 * scale), fill=(40, 18, 64, 255))  # disc
+    d.ellipse((12 * scale, 12 * scale, big - 12 * scale, big - 12 * scale), fill=(40, 28, 16, 255))  # disc
     d.arc((14 * scale, 14 * scale, big - 14 * scale, big - 14 * scale), 200, 340, fill=(255, 255, 255, 70),
           width=3 * scale)                                                              # shine
     medal = medal.resize((size, size), Image.LANCZOS)
@@ -350,8 +350,8 @@ def render_wrapped(name: str, year: int, stats: dict, avatar: bytes | None = Non
     rows_of_badges = math.ceil(len(badges) / BADGES_PER_ROW)
     extra = (70 + rows_of_badges * BADGE_ROW) if badges else 0
     W, H = 1080, 1350 + extra
-    card = Image.new("RGB", (W, H), (20, 12, 36))
-    top, bottom = (124, 58, 237), (236, 72, 153)
+    card = Image.new("RGB", (W, H), (16, 12, 9))
+    top, bottom = (46, 34, 20), (196, 136, 34)          # SYKE's colours: espresso to the gold of his eyes
     grad = Image.new("RGB", (1, H))
     for y in range(H):
         t = y / H
@@ -368,13 +368,13 @@ def render_wrapped(name: str, year: int, stats: dict, avatar: bytes | None = Non
             mask = Image.new("L", (150, 150), 0)
             ImageDraw.Draw(mask).ellipse((0, 0, 150, 150), fill=255)
             card.paste(face, (70, 70), mask)
-    draw.text((245, 82), f"{year} WRAPPED", font=_font("Poppins-Bold.ttf", 34), fill=(255, 230, 250))
+    draw.text((245, 82), f"{year} WRAPPED", font=_font("Poppins-Bold.ttf", 34), fill=(255, 236, 200))
     draw.text((245, 122), name, font=_fit(draw, name, "Poppins-Bold.ttf", 64, 770), fill=white)
     if server:
-        draw.text((247, 200), server, font=_fit(draw, server, "Poppins-Medium.ttf", 26, 760), fill=(240, 220, 255))
+        draw.text((247, 200), server, font=_fit(draw, server, "Poppins-Medium.ttf", 26, 760), fill=(240, 226, 196))
 
     def block(x, y, label, value, size=78, width=440):
-        draw.text((x, y), label.upper(), font=_font("Poppins-Medium.ttf", 26), fill=(255, 225, 245))
+        draw.text((x, y), label.upper(), font=_font("Poppins-Medium.ttf", 26), fill=(255, 232, 196))
         draw.text((x, y + 36), value, font=_fit(draw, value, "Poppins-Bold.ttf", size, width, 30), fill=white)
 
     block(70, 300, "Messages sent", f"{stats['messages']:,}", 96)
@@ -383,11 +383,11 @@ def render_wrapped(name: str, year: int, stats: dict, avatar: bytes | None = Non
     block(560, 470, "Favourite day", stats.get("weekday") or "—", 64)
     block(70, 630, "Days active", f"{stats['active_days']}  ·  best streak {stats['streak']}", 48, 940)
     y = 770
-    draw.text((70, y), "TOP WORDS", font=_font("Poppins-Medium.ttf", 26), fill=(255, 225, 245))
+    draw.text((70, y), "TOP WORDS", font=_font("Poppins-Medium.ttf", 26), fill=(255, 232, 196))
     for i, word in enumerate(stats.get("top_words")[:5] or ["—"]):
         draw.text((70, y + 40 + i * 52), f"{i + 1}  {word}", font=_fit(draw, f"{i + 1}  {word}", "Poppins-Bold.ttf",
                                                                        42, 440, 24), fill=white)
-    draw.text((560, y), "FAVOURITE EMOJI", font=_font("Poppins-Medium.ttf", 26), fill=(255, 225, 245))
+    draw.text((560, y), "FAVOURITE EMOJI", font=_font("Poppins-Medium.ttf", 26), fill=(255, 232, 196))
     if emoji_image is not None:
         icon = emoji_image.convert("RGBA").resize((120, 120), Image.LANCZOS)
         card.paste(icon, (560, y + 44), icon)
@@ -398,7 +398,7 @@ def render_wrapped(name: str, year: int, stats: dict, avatar: bytes | None = Non
                   fill=white)
     else:
         draw.text((560, y + 50), "none", font=_font("Poppins-Bold.ttf", 40), fill=white)
-    draw.text((560, y + 190), "TALKS TO MOST", font=_font("Poppins-Medium.ttf", 26), fill=(255, 225, 245))
+    draw.text((560, y + 190), "TALKS TO MOST", font=_font("Poppins-Medium.ttf", 26), fill=(255, 232, 196))
     partners = [n for n, _ in stats.get("partners") or []][:3] or ["the void"]
     for i, partner in enumerate(partners):
         draw.text((560, y + 230 + i * 48), partner, font=_fit(draw, partner, "Poppins-Bold.ttf", 38, 450, 22),
@@ -414,7 +414,7 @@ def render_wrapped(name: str, year: int, stats: dict, avatar: bytes | None = Non
     if badges:
         top_y = 1250
         draw.text((70, top_y), f"BADGES UNLOCKED IN {year}  ·  {len(badges)}", font=_font("Poppins-Medium.ttf", 26),
-                  fill=(255, 225, 245))
+                  fill=(255, 232, 196))
         cell = (W - 140) // BADGES_PER_ROW
         for i, (label, icon) in enumerate(badges):
             row, col = divmod(i, BADGES_PER_ROW)
@@ -470,7 +470,7 @@ def render_persona_card(name: str, year: int, persona: dict, avatar: bytes | Non
                         message_count: int = 0) -> bytes:
     """The Spotify-style 'Your Vibe' page: sound status, the place you'd feel at home, and your Discord age."""
     W, H = 1080, 1350
-    top, bottom = (14, 116, 144), (168, 42, 132)                     # teal -> magenta, distinct from the main card
+    top, bottom = (34, 22, 14), (204, 98, 42)                         # espresso -> ember, distinct from the main card
     grad = Image.new("RGB", (1, H))
     for y in range(H):
         t = y / H
@@ -488,10 +488,10 @@ def render_persona_card(name: str, year: int, persona: dict, avatar: bytes | Non
             ImageDraw.Draw(mask).ellipse((0, 0, 150, 150), fill=255)
             card.paste(face, (70, 70), mask)
     draw = ImageDraw.Draw(card)
-    draw.text((245, 82), f"{year} WRAPPED", font=_font("Poppins-Bold.ttf", 34), fill=(225, 245, 255))
+    draw.text((245, 82), f"{year} WRAPPED", font=_font("Poppins-Bold.ttf", 34), fill=(255, 236, 210))
     draw.text((245, 124), "YOUR VIBE", font=_font("Poppins-Bold.ttf", 60), fill=white)
     draw.text((247, 200), _no_tofu(name) or name, font=_fit(draw, name, "Poppins-Medium.ttf", 28, 760),
-              fill=(225, 235, 255))
+              fill=(250, 234, 210))
 
     panels = [("SOUND STATUS", persona.get("sound_status", "—"), persona.get("status_blurb", "")),
               ("YOU'D FEEL AT HOME IN", persona.get("home_place", "—"), persona.get("place_blurb", "")),
@@ -505,17 +505,17 @@ def render_persona_card(name: str, year: int, persona: dict, avatar: bytes | Non
     draw = ImageDraw.Draw(card)
     y = 310
     for label, value, blurb in panels:
-        draw.text((96, y + 30), label, font=_font("Poppins-Medium.ttf", 28), fill=(220, 235, 255))
+        draw.text((96, y + 30), label, font=_font("Poppins-Medium.ttf", 28), fill=(246, 230, 204))
         value_font = _fit(draw, _no_tofu(value), "Poppins-Bold.ttf", 84, W - 220, 34)
         draw.text((96, y + 74), _no_tofu(value) or "—", font=value_font, fill=white)
         blurb_font = _font("Poppins-Medium.ttf", 30)
         for i, line in enumerate(_wrap(draw, _no_tofu(blurb), blurb_font, W - 220, 2)):
-            draw.text((96, y + 196 + i * 40), line, font=blurb_font, fill=(235, 240, 255))
+            draw.text((96, y + 196 + i * 40), line, font=blurb_font, fill=(250, 240, 222))
         y += 330
     if message_count:
         foot = f"Judged by SYKE from {message_count:,} messages this year"
         draw.text((70, H - 96), foot, font=_fit(draw, foot, "Poppins-Medium.ttf", 30, 940, 18), fill=white)
-    draw.text((W - 150, H - 60), "SYKE", font=_font("Poppins-Bold.ttf", 28), fill=(225, 240, 255))
+    draw.text((W - 150, H - 60), "SYKE", font=_font("Poppins-Bold.ttf", 28), fill=(250, 236, 210))
     out = io.BytesIO()
     card.convert("RGB").save(out, "PNG", optimize=True)
     return out.getvalue()

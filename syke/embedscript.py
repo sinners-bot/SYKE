@@ -1,6 +1,6 @@
 """Embed scripts: bleed-style text that builds a rich message.
 
-    {embed}$v{title: Welcome {user.name}}$v{description: You're member #{guild.count}}$v{color: #8b5cf6}
+    {embed}$v{title: Welcome {user.name}}$v{description: You're member #{guild.count}}$v{color: #ffc738}
     $v{thumbnail: {user.avatar}}$v{footer: Read the rules && {guild.icon}}$v{button: Rules && https://…}
 
 Sections are separated by `$v`; parameters inside one are separated by `&&`. Anything not starting with
@@ -186,7 +186,7 @@ from discord.ext import commands  # noqa: E402
 from .moderation import BRAND, DANGER, OK, WARN, embed as card_embed, moderator  # noqa: E402
 
 EXAMPLE = ("{embed}$v{title: Welcome to {guild.name}}$v{description: Hey {user.mention}, read the rules!}"
-           "$v{color: #8b5cf6}$v{thumbnail: {user.avatar}}$v{footer: Member #{guild.count}}"
+           "$v{color: #ffc738}$v{thumbnail: {user.avatar}}$v{footer: Member #{guild.count}}"
            "$v{button: Rules && https://discord.com}")
 
 

@@ -385,7 +385,7 @@ CATALOG: list[Category] = [
                         "Steam keys` picks three winners. `giveaway list`, `giveaway end <id>`, `giveaway reroll <id>`, "
                         "`giveaway cancel <id>`. Needs Manage Server or Manage Events. The dashboard can run them "
                         "too, with a role requirement.",
-            "embed": "Embed scripts — `{embed}$v{title: Hi}$v{description: …}$v{color: #8b5cf6}$v{button: Rules && "
+            "embed": "Embed scripts — `{embed}$v{title: Hi}$v{description: …}$v{color: #ffc738}$v{button: Rules && "
                      "https://…}`. `embed preview <script>`, `embed send #ch <script>`, `embed variables`. Works in "
                      "welcome, joinleave, boosts and autoresponder messages too.",
             "autoresponder": "Replies to triggers — `autoresponder add \"ip\" play.server.net` or `autoresponder add "

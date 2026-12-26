@@ -4,7 +4,7 @@ import { fmt } from "./kit";
 /* Charts drawn by hand in SVG, to the house rules: 2px lines with a 10% wash, columns at most 24px wide with a
    4px rounded end on a single baseline, hairline solid grid, a legend for two series, values in text colours
    only, a crosshair/tooltip on hover and touch, and every chart carries its numbers as a table for screen
-   readers. Series colours were checked against the card surface (#21153a) for colour-blind separation. */
+   readers. Series colours were checked against the card surface (#1e1710) for colour-blind separation. */
 
 export const SERIES = ["var(--series-1)", "var(--series-2)"];
 

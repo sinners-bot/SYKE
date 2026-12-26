@@ -277,10 +277,10 @@ function Control({
         <input
           type="color"
           aria-label={`${field.label} picker`}
-          value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : "#8b5cf6"}
+          value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : "#ffc738"}
           onChange={(e) => onChange(e.target.value)}
         />
-        <input id={id} type="text" value={hex} placeholder="#8b5cf6" onChange={(e) => onChange(e.target.value || null)} />
+        <input id={id} type="text" value={hex} placeholder="#ffc738" onChange={(e) => onChange(e.target.value || null)} />
       </div>
     );
   } else if (field.type === "role") {
