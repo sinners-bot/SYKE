@@ -870,7 +870,7 @@ class Company(commands.Cog, name="Company"):
         await ctx.reply(embed=card, **({"file": file} if file else {}))
 
     async def poster(self, guild_id: int, member, month: str, points) -> discord.File | None:
-        """The Employee of the Month poster: their portrait in a gold frame with a nameplate."""
+        """The Employee of the Month poster: their portrait in a gold frame with a brass plaque."""
         from . import company_pictures
         wins = int((self.cfg(guild_id).get("eotm_wins") or {}).get(str(member.id), 1))
         look = self.look(guild_id)

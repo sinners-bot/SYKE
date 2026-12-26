@@ -1,7 +1,7 @@
 """SYKE Inc.'s moments, drawn: shift results, promotion certificates, Employee of the Month, performance reviews,
 the SYKE 500, the org chart and the SYKEX board.
 
-All in SYKE's colours, the same as the dashboard (`company_art`'s palette and fonts). Every renderer draws a full-size picture or, with
+All in the company's look (`company_art`'s palette and fonts). Every renderer draws a full-size picture or, with
 `compact=True`, a low banner about half as tall, and returns PNG bytes. Safe to run in a worker thread.
 """
 
@@ -17,53 +17,43 @@ from PIL import Image, ImageDraw, ImageOps
 
 from . import company_icons as icons
 from .casino_art import Canvas, arc_text, font, gradient, shadow, star
-from .company_art import (AMBER, BARK, DANGER, ESPRESSO, GLOW, GLOW_HOT, GOLD, GREEN, HOOD, HOOD_LIGHT, INK, IVORY,
-                          MUTED, NOIR, RED, ROAST, RULE, SIGNAL, WHITE, _avatar, _fit, _guilloche, _logo, _mark,
-                          _short, _signature, _snow, _snow_cap, _stamp, _veil, _wrap, desk)
+from .company_art import (AMBER, BARK, ESPRESSO, GLOW, GLOW_HOT, GREEN, HOOD, HOOD_LIGHT, INK, IVORY, MUTED, NOIR, RED, ROAST, RULE, WHITE, _avatar, _fit, _guilloche, _logo, _mark, _short,
+                          _signature, _snow, _snow_cap, _stamp, _veil, _wrap, desk)
 
-UP = SIGNAL                         # gains, on the dark screens (the dashboard's --signal)
-DOWN = DANGER                       # losses (--danger)
-SCREEN_TEXT = GLOW_HOT              # --bone
-SCREEN_MUTED = (165, 151, 198)      # --muted
-FRAME = (74, 56, 116)               # panel outlines on the dark
+UP = (92, 204, 132)                 # gains, on the dark screens
+DOWN = (240, 100, 88)               # losses
+SCREEN_TEXT = (236, 226, 204)
+SCREEN_MUTED = (168, 148, 112)
 
 
 # ── shared pieces ──────────────────────────────────────────────────────────
 
 def _screen(cv: Canvas, title: str, right: str = "", z: float = 1.0, hat: bool = False) -> float:
-    """A dark company screen, like the dashboard: plum with a faint grid and a header bar. Returns its height."""
-    _dashboard(cv)
+    """A dark company screen: espresso with a faint grid and a header bar. Returns the header's height."""
+    cv.img.alpha_composite(gradient(*cv.img.size, ROAST, NOIR))
 
     def grid(layer):
         step = 28 * z
         x = 0.0
         while x < cv.w:
-            layer.line([(x, 0), (x, cv.h)], fill=HOOD + (16,), width=1)
+            layer.line([(x, 0), (x, cv.h)], fill=HOOD + (14,), width=1)
             x += step
         y = 0.0
         while y < cv.h:
-            layer.line([(0, y), (cv.w, y)], fill=HOOD + (16,), width=1)
+            layer.line([(0, y), (cv.w, y)], fill=HOOD + (14,), width=1)
             y += step
     _veil(cv, grid)
     bar = 42 * z
     _veil(cv, lambda layer: layer.rect((0, 0, cv.w, bar), fill=NOIR + (200,)))
-    cv.rect((0, bar - 1.5, cv.w, bar), fill=HOOD)
+    cv.rect((0, bar - 1.5, cv.w, bar), fill=GLOW)
     _logo(cv, 24 * z, bar / 2, 13 * z, hat=hat)
-    cv.text((46 * z, bar / 2 + 1), "SYKE INC.", "display", 20 * z, fill=GLOW_HOT, anchor="lm")
+    cv.text((46 * z, bar / 2 + 1), "SYKE INC.", "display", 20 * z, fill=GLOW, anchor="lm")
     x = 46 * z + cv.text_width("SYKE INC.", "display", 20 * z) + 12 * z
     cv.circle(x, bar / 2, 2.4 * z, fill=HOOD)
     cv.text((x + 10 * z, bar / 2 + 1), title, "display_bold", 18 * z, fill=HOOD_LIGHT, anchor="lm")
     if right:
         cv.text((cv.w - 20 * z, bar / 2 + 1), right, "display_bold", 15 * z, fill=SCREEN_MUTED, anchor="rm")
     return bar
-
-
-def _dashboard(cv: Canvas) -> None:
-    """The dashboard's background: deep plum with SYKE violet glowing in from the top left."""
-    cv.img.alpha_composite(gradient(*cv.img.size, NOIR, NOIR))
-    glow = cv.layer()
-    glow.ellipse((-cv.w * .35, -cv.h * .9, cv.w * .55, cv.h * .7), fill=HOOD + (78,))
-    cv.blur_over(glow, min(cv.w, cv.h) * .22)
 
 
 def _check(cv: Canvas, cx: float, cy: float, s: float, colour, width: float | None = None) -> None:
@@ -79,7 +69,7 @@ def _cross(cv: Canvas, cx: float, cy: float, s: float, colour, width: float | No
 
 def _badge(cv: Canvas, cx: float, cy: float, r: float, good: bool) -> None:
     cv.circle(cx, cy, r + 2, fill=NOIR)
-    cv.circle(cx, cy, r, fill=(22, 168, 128) if good else (224, 72, 104))
+    cv.circle(cx, cy, r, fill=(40, 150, 86) if good else (196, 56, 46))
     (_check if good else _cross)(cv, cx, cy + (r * .04 if good else 0), r * 1.1, WHITE, r * .26)
 
 
@@ -97,7 +87,7 @@ def _results_panel(cv: Canvas, x0: float, y0: float, y1: float, big: str, big_co
     """The right-hand column of a shift result: the headline figure, details, the pay and the verdict."""
     x1 = cv.w - 22 * z
     _veil(cv, lambda layer: layer.rrect((x0, y0, x1, y1), 16 * z, fill=NOIR + (150,)))
-    cv.rrect((x0, y0, x1, y1), 16 * z, outline=FRAME, width=1.2)
+    cv.rrect((x0, y0, x1, y1), 16 * z, outline=(92, 76, 50), width=1.2)
     px = x0 + 20 * z
     width = x1 - px - 18 * z
     y = y0 + 22 * z
@@ -112,9 +102,9 @@ def _results_panel(cv: Canvas, x0: float, y0: float, y1: float, big: str, big_co
     y += 8 * z
     cv.line([(px, y), (x1 - 18 * z, y)], fill=HOOD + (110,), width=1)
     y += 22 * z
-    icons.paste(cv, "cash", px + 12 * z, y, 24 * z, SIGNAL if pay else SCREEN_MUTED)
+    icons.paste(cv, "cash", px + 12 * z, y, 24 * z, GLOW)
     amount = f"+{pay:,}" if pay else "0"
-    cv.text((px + 32 * z, y + 1), amount, "display", 28 * z, fill=SIGNAL if pay else SCREEN_TEXT, anchor="lm")
+    cv.text((px + 32 * z, y + 1), amount, "display", 28 * z, fill=GLOW, anchor="lm")
     if xp:
         cv.text((x1 - 18 * z, y + 2), f"+{xp} POINT{'S' if xp != 1 else ''}", "display_bold", 15 * z,
                 fill=HOOD_LIGHT, anchor="rm")
@@ -124,16 +114,15 @@ def _results_panel(cv: Canvas, x0: float, y0: float, y1: float, big: str, big_co
         y += 18 * z
 
 
-def _foil(cv: Canvas, xy, text: str, kind: str, size: float, anchor: str = "mm", top=(176, 150, 255),
-          bottom=(88, 44, 196)) -> None:
-    """Text in violet foil: a vertical gradient through the letters, with a thin dark edge under them."""
+def _foil(cv: Canvas, xy, text: str, kind: str, size: float, anchor: str = "mm", top=GLOW_HOT, bottom=AMBER) -> None:
+    """Text in gold foil: a vertical gradient through the letters, with a thin dark edge under them."""
     f = font(kind, int(size * cv.S))
     x, y = cv.p(*xy)
     box = cv.d.textbbox((x, y), text, font=f, anchor=anchor)
     w, h = box[2] - box[0] + 4, box[3] - box[1] + 4
     mask = Image.new("L", (w, h), 0)
     ImageDraw.Draw(mask).text((x - box[0] + 2, y - box[1] + 2), text, font=f, fill=255, anchor=anchor)
-    edge = Image.new("RGBA", (w, h), (36, 16, 84, 0))
+    edge = Image.new("RGBA", (w, h), (70, 44, 6, 0))
     edge.putalpha(mask.point(lambda v: v * 150 // 255))
     cv.img.alpha_composite(edge, (box[0] - 2, box[1] - 2 + max(1, int(cv.S))))
     fill = gradient(w, h, top, bottom).convert("RGBA")
@@ -144,7 +133,7 @@ def _foil(cv: Canvas, xy, text: str, kind: str, size: float, anchor: str = "mm",
 
 def _medallion(cv: Canvas, cx: float, cy: float, r: float, text: str = "SYKE INC. · SEAL OF APPROVAL · ",
                hat: bool = False) -> None:
-    """A violet seal with ribbons, SYKE in the middle."""
+    """A gold seal with ribbons, SYKE in the middle."""
     for side in (-1, 1):
         a = cv.layer()
         pts = [(cx + side * r * .18, cy + r * .2), (cx + side * r * .72, cy + r * .3),
@@ -159,16 +148,16 @@ def _medallion(cv: Canvas, cx: float, cy: float, r: float, text: str = "SYKE INC
         ang = math.tau * k / 30
         cv.circle(cx + math.cos(ang) * r * .93, cy + math.sin(ang) * r * .93, r * .12, fill=AMBER)
     cv.circle(cx, cy, r * .96, fill=AMBER)
-    disc = gradient(int(r * 1.8 * cv.S), int(r * 1.8 * cv.S), HOOD_LIGHT, HOOD).convert("RGBA")
+    disc = gradient(int(r * 1.8 * cv.S), int(r * 1.8 * cv.S), GLOW_HOT, (214, 150, 30)).convert("RGBA")
     m = Image.new("L", disc.size, 0)
     ImageDraw.Draw(m).ellipse((0, 0, disc.size[0] - 1, disc.size[1] - 1), fill=255)
     disc.putalpha(m)
     cv.img.alpha_composite(disc, (int((cx - r * .9) * cv.S), int((cy - r * .9) * cv.S)))
     cv.d = ImageDraw.Draw(cv.img)
-    cv.circle(cx, cy, r * .86, outline=(70, 36, 156), width=max(1.0, r * .025))
-    cv.circle(cx, cy, r * .56, outline=(70, 36, 156), width=max(1.0, r * .025))
-    arc_text(cv, text, cx, cy, r * .71, r * .14, (48, 22, 112), kind="display", spread=1.0)
-    _logo(cv, cx, cy, r * .46, ring=(70, 36, 156), hat=hat)
+    cv.circle(cx, cy, r * .86, outline=(150, 96, 14), width=max(1.0, r * .025))
+    cv.circle(cx, cy, r * .56, outline=(150, 96, 14), width=max(1.0, r * .025))
+    arc_text(cv, text, cx, cy, r * .71, r * .14, (110, 68, 8), kind="display", spread=1.0)
+    _logo(cv, cx, cy, r * .46, ring=(150, 96, 14), hat=hat)
 
 
 def _dt(when: datetime) -> str:
@@ -213,11 +202,11 @@ def _trading(cv: Canvas, top: float, detail: dict, z: float) -> tuple[str, tuple
         cv.text((x1 + 8 * z, y), f"{price:.0f}", "display_bold", 12 * z, fill=SCREEN_MUTED, anchor="lm")
     bi, si, best = best_trade(prices)
     if best > 0:
-        _veil(cv, lambda layer: layer.rect((X(bi), y0, X(si), y1), fill=HOOD + (36,)))
+        _veil(cv, lambda layer: layer.rect((X(bi), y0, X(si), y1), fill=HOOD + (40,)))
         cv.text(((X(bi) + X(si)) / 2, y0 - 12 * z), f"BEST TRADE {best:+.1%}", "display_bold", 13 * z,
                 fill=HOOD_LIGHT)
     pts = [(X(i), Y(p)) for i, p in enumerate(prices)]
-    _veil(cv, lambda layer: layer.polygon(pts + [(x1, y1), (x0, y1)], fill=HOOD + (44,)))
+    _veil(cv, lambda layer: layer.polygon(pts + [(x1, y1), (x0, y1)], fill=GLOW + (34,)))
     cv.line(pts, fill=GLOW + (255,), width=3 * z)
     for p in pts:
         cv.circle(*p, 2.6 * z, fill=GLOW_HOT)
@@ -396,7 +385,7 @@ def _conveyor(cv: Canvas, top: float, detail: dict, z: float) -> tuple[str, tupl
     holes = cv.sub((0, top, area_x1, top + 48 * z))
     hx = 6 * z
     while hx < area_x1:
-        holes.rect((hx, top + 8 * z, hx + 34 * z, top + 40 * z), fill=(14, 8, 26))
+        holes.rect((hx, top + 8 * z, hx + 34 * z, top + 40 * z), fill=(26, 19, 13))
         if random.Random(int(hx)).random() < .6:
             holes.rect((hx + 6 * z, top + 22 * z, hx + 28 * z, top + 38 * z), fill=(226, 214, 190))
         hx += 40 * z
@@ -457,7 +446,7 @@ def shift_result(department: str, detail: dict, *, pay: int, xp: int, verdict: s
         sx = panel_x + 20 * z + cv.text_width(lines[1], "display_bold", 15 * z) + 16 * z
         for k in range(5):
             star(cv, sx + k * 18 * z, top + 14 * z + 22 * z + 30 * z + 34 * z + 21 * z, 7 * z,
-                 GOLD if k < stars else (70, 58, 100))
+                 GLOW if k < stars else (90, 76, 56))
     if festive:
         _snow(cv, seed=17, count=int(W * H / 5200))
     return _png(cv)
@@ -541,14 +530,14 @@ def certificate(*, name: str, title: str, pay: float, when: datetime, compact: b
 # ── Employee of the Month ──────────────────────────────────────────────────
 
 def _panelled_wall(cv: Canvas) -> None:
-    cv.img.alpha_composite(gradient(*cv.img.size, (44, 28, 74), (18, 10, 32)))
+    cv.img.alpha_composite(gradient(*cv.img.size, (46, 34, 22), (24, 17, 11)))
     plank = 58
     x = 0.0
     while x < cv.w:
         _veil(cv, lambda layer, x=x: layer.line([(x, 0), (x, cv.h)], fill=(0, 0, 0, 90), width=2))
         x += plank
     light = cv.layer()
-    light.polygon([(cv.w * .36, 0), (cv.w * .64, 0), (cv.w * .86, cv.h), (cv.w * .14, cv.h)], fill=(214, 196, 255, 40))
+    light.polygon([(cv.w * .36, 0), (cv.w * .64, 0), (cv.w * .86, cv.h), (cv.w * .14, cv.h)], fill=(255, 226, 160, 34))
     cv.blur_over(light, 40)
 
 
@@ -569,31 +558,32 @@ def _frame(cv: Canvas, box, z: float) -> None:
 
 
 def _plaque(cv: Canvas, box, lines: list[tuple[str, str, float]], z: float) -> None:
-    """The nameplate under the portrait: a plum panel with a violet rim, like the dashboard's cards."""
     x0, y0, x1, y1 = box
-    shadow(cv, box, 12 * z, blur=10 * z, offset=(0, 6 * z), alpha=170)
-    panel = gradient(int((x1 - x0) * cv.S), int((y1 - y0) * cv.S), ROAST, ESPRESSO).convert("RGBA")
-    m = Image.new("L", panel.size, 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, panel.size[0] - 1, panel.size[1] - 1), radius=int(12 * z * cv.S),
+    shadow(cv, box, 10 * z, blur=8 * z, offset=(0, 6 * z), alpha=170)
+    brass = gradient(int((x1 - x0) * cv.S), int((y1 - y0) * cv.S), (236, 200, 120), (170, 120, 46)).convert("RGBA")
+    m = Image.new("L", brass.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, brass.size[0] - 1, brass.size[1] - 1), radius=int(10 * z * cv.S),
                                         fill=255)
-    panel.putalpha(m)
-    cv.img.alpha_composite(panel, (int(x0 * cv.S), int(y0 * cv.S)))
+    brass.putalpha(m)
+    cv.img.alpha_composite(brass, (int(x0 * cv.S), int(y0 * cv.S)))
     cv.d = ImageDraw.Draw(cv.img)
-    cv.rrect(box, 12 * z, outline=HOOD, width=1.6 * z)
-    cv.rect((x0 + 24 * z, y0, x1 - 24 * z, y0 + 2 * z), fill=HOOD_LIGHT)
-    colours = [HOOD_LIGHT, GLOW_HOT, SCREEN_MUTED]
+    cv.rrect((x0 + 7 * z, y0 + 7 * z, x1 - 7 * z, y1 - 7 * z), 6 * z, outline=(120, 80, 20), width=1.4 * z)
+    for sx in (x0 + 16 * z, x1 - 16 * z):
+        for sy in (y0 + 16 * z, y1 - 16 * z):
+            cv.circle(sx, sy, 3.4 * z, fill=(130, 90, 30))
     total = sum(size * 1.25 for _, _, size in lines)
     y = (y0 + y1) / 2 - total / 2
-    for i, (text, kind, size) in enumerate(lines):
+    for text, kind, size in lines:
         y += size * .62
         size = _fit(cv, text, kind, size, x1 - x0 - 60 * z)
-        cv.text(((x0 + x1) / 2, y), text, kind, size, fill=colours[min(i, len(colours) - 1)])
+        cv.text(((x0 + x1) / 2, y + 1.2 * z), text, kind, size, fill=(250, 226, 160))     # engraved highlight
+        cv.text(((x0 + x1) / 2, y), text, kind, size, fill=(64, 40, 10))
         y += size * .63
 
 
 def eotm_poster(*, name: str, month: str, points: int | None, wins: int = 1, avatar: bytes | None = None,
                 compact: bool = False, festive: bool = False) -> bytes:
-    """Employee of the Month: their portrait in a gold frame on SYKE's plum wall, with a nameplate."""
+    """Employee of the Month: their portrait in a gold frame on the boardroom wall, with a brass plaque."""
     W, H = (1000, 380) if compact else (1000, 720)
     cv = Canvas(W, H)
     _panelled_wall(cv)
@@ -609,7 +599,7 @@ def eotm_poster(*, name: str, month: str, points: int | None, wins: int = 1, ava
         _avatar(cv, avatar, (fx0, fy0, fx0 + ps, fy0 + ps), 0, name)
         _plaque(cv, (W / 2 - 280, 506, W / 2 + 280, 650), lines, 1.15)
         for k in range(min(wins, 9)):
-            star(cv, W / 2 - (min(wins, 9) - 1) * 15 + k * 30, 680, 9, GOLD)
+            star(cv, W / 2 - (min(wins, 9) - 1) * 15 + k * 30, 680, 9, GLOW)
         _ribbon_rosette(cv, fx0 + ps + 10, fy0 + ps - 20, 34)
         if festive:
             _snow_cap(cv, fx0 - 32, fx0 + ps + 32, fy0 - 30, 12)
@@ -621,7 +611,7 @@ def eotm_poster(*, name: str, month: str, points: int | None, wins: int = 1, ava
     _ribbon_rosette(cv, fx0 + ps + 6, fy0 + ps - 14, 26)
     _plaque(cv, (430, H / 2 - 82, W - 50, H / 2 + 82), lines, 1.0)
     for k in range(min(wins, 9)):
-        star(cv, (430 + W - 50) / 2 - (min(wins, 9) - 1) * 13 + k * 26, H / 2 + 112, 8, GOLD)
+        star(cv, (430 + W - 50) / 2 - (min(wins, 9) - 1) * 13 + k * 26, H / 2 + 112, 8, GLOW)
     if festive:
         _snow_cap(cv, fx0 - 22, fx0 + ps + 22, fy0 - 20, 9)
     return _png(cv)
@@ -630,13 +620,13 @@ def eotm_poster(*, name: str, month: str, points: int | None, wins: int = 1, ava
 def _ribbon_rosette(cv: Canvas, cx: float, cy: float, r: float) -> None:
     for side in (-1, 1):
         cv.polygon([(cx + side * r * .2, cy), (cx + side * r * .7, cy + r * 1.6), (cx + side * r * .35, cy + r * 1.4),
-                    (cx, cy + r * 1.7), (cx - side * r * .05, cy + r * .2)], fill=(92, 50, 200))
+                    (cx, cy + r * 1.7), (cx - side * r * .05, cy + r * .2)], fill=(170, 30, 36))
     for k in range(16):
         a = math.tau * k / 16
-        cv.circle(cx + math.cos(a) * r * .8, cy + math.sin(a) * r * .8, r * .3, fill=(116, 70, 230))
-    cv.circle(cx, cy, r * .72, fill=HOOD)
-    cv.circle(cx, cy, r * .5, fill=GOLD)
-    cv.text((cx, cy + r * .04), "1", "didone", r * .7, fill=(60, 30, 130))
+        cv.circle(cx + math.cos(a) * r * .8, cy + math.sin(a) * r * .8, r * .3, fill=(196, 40, 44))
+    cv.circle(cx, cy, r * .72, fill=(220, 60, 60))
+    cv.circle(cx, cy, r * .5, fill=GLOW)
+    cv.text((cx, cy + r * .04), "1", "didone", r * .7, fill=(120, 20, 24))
 
 
 # ── the performance review ─────────────────────────────────────────────────
@@ -671,7 +661,7 @@ def review_card(*, name: str, title: str, rating: str, stars: int, note: str, sh
             _fit(cv, f"{name} · {title} · week ending {_dt(when)}", "medium", 13 * z, x1 - x0 - 380 * z),
             fill=MUTED, anchor="lm")
     for k in range(5):
-        star(cv, x1 - 30 * z - (4 - k) * 26 * z, y0 + 40 * z, 10 * z, GOLD if k < stars else RULE)
+        star(cv, x1 - 30 * z - (4 - k) * 26 * z, y0 + 40 * z, 10 * z, GLOW if k < stars else RULE)
     cv.text((x1 - 30 * z, y0 + 62 * z), rating.upper(), "display_bold", 13 * z, fill=colour, anchor="rm")
     top = y0 + 84 * z
     cv.line([(x0 + 24 * z, top), (x1 - 24 * z, top)], fill=RULE + (255,), width=1.2)
@@ -754,8 +744,7 @@ def _cover(cv: Canvas, box, entries: list[dict], when: datetime, z: float) -> No
     topshade.putalpha(Image.linear_gradient("L").rotate(180).resize(topshade.size).point(lambda v: int(v * .6)))
     cv.img.alpha_composite(topshade, (int(x0 * cv.S), int(y0 * cv.S)))
     cv.d = ImageDraw.Draw(cv.img)
-    cv.text((x0 + 22 * z, y0 + 22 * z), "THE RICHEST PEOPLE AT SYKE INC.", "display", 15 * z, fill=HOOD_LIGHT,
-            anchor="lm")
+    cv.text((x0 + 22 * z, y0 + 22 * z), "THE RICHEST PEOPLE AT SYKE INC.", "display", 15 * z, fill=GLOW, anchor="lm")
     cv.text((x1 - 22 * z, y0 + 22 * z), when.strftime("%B %Y").upper(), "display", 15 * z, fill=IVORY, anchor="rm")
     mast = "SYKE 500"
     size = _fit(cv, mast, "didone", 200 * z, w - 36 * z)
@@ -780,7 +769,7 @@ def rich_cover(entries: list[dict], *, when: datetime, compact: bool = False, fe
         others = entries[1:5]
         if others:
             y = 330
-            cv.text((W - 30, y), "ALSO RICHER THAN YOU", "display", 22, fill=HOOD_LIGHT, anchor="rm")
+            cv.text((W - 30, y), "ALSO RICHER THAN YOU", "display", 22, fill=GLOW, anchor="rm")
             y += 34
             for i, e in enumerate(others, 2):
                 cv.text((W - 30, y + 10), f"#{i} {_short(e['name'], 16)}", "bold", 24, fill=IVORY, anchor="rm")
@@ -796,10 +785,10 @@ def rich_cover(entries: list[dict], *, when: datetime, compact: bool = False, fe
         return _png(cv)
     W, H = 1200, 440
     cv = Canvas(W, H)
-    _dashboard(cv)
+    cv.img.alpha_composite(gradient(*cv.img.size, ROAST, NOIR))
     cw = 330
     _cover(cv, (0, 0, cw, H), entries, when, .55)
-    cv.rect((cw, 0, cw + 3, H), fill=HOOD)
+    cv.rect((cw, 0, cw + 3, H), fill=GLOW)
     lx0 = cw + 40
     cv.text((lx0, 46), "THE SYKE 500", "didone", 34, fill=IVORY, anchor="lm")
     cv.text((W - 36, 48), f"NET WORTH · {when.strftime('%B %Y').upper()}", "display_bold", 16, fill=SCREEN_MUTED,
@@ -811,7 +800,7 @@ def rich_cover(entries: list[dict], *, when: datetime, compact: bool = False, fe
         col, row = divmod(i, 5)
         x = lx0 + col * col_w
         y = 112 + row * row_h
-        cv.text((x + 18, y), f"{i + 1}", "display", 30, fill=GOLD if i < 3 else SCREEN_MUTED)
+        cv.text((x + 18, y), f"{i + 1}", "display", 30, fill=GLOW if i < 3 else SCREEN_MUTED)
         _avatar(cv, e.get("avatar"), (x + 42, y - 22, x + 86, y + 22), 22, e.get("name", "?"))
         cv.text((x + 100, y - 9), _short(e.get("name", "?"), 18), "bold", 18, fill=IVORY, anchor="lm")
         cv.text((x + 100, y + 14), e.get("tier", ""), "display_bold", 13, fill=SCREEN_MUTED, anchor="lm")
@@ -833,9 +822,9 @@ def org_chart(tiers: list[dict], *, server: str, compact: bool = False, festive:
     # SYKE at the top
     ceo_y = top + 46 * z
     cv.rrect((W / 2 - 150 * z, ceo_y - 30 * z, W / 2 + 150 * z, ceo_y + 30 * z), 14 * z, fill=ESPRESSO,
-             outline=HOOD + (255,), width=1.6)
+             outline=GLOW + (255,), width=1.6)
     _logo(cv, W / 2 - 118 * z, ceo_y, 21 * z, hat=festive)
-    cv.text((W / 2 - 88 * z, ceo_y - 9 * z), "SYKE", "display", 24 * z, fill=GLOW_HOT, anchor="lm")
+    cv.text((W / 2 - 88 * z, ceo_y - 9 * z), "SYKE", "display", 24 * z, fill=GLOW, anchor="lm")
     cv.text((W / 2 - 88 * z, ceo_y + 14 * z), "CHIEF EXECUTIVE OFFICER", "display_bold", 13 * z, fill=HOOD_LIGHT,
             anchor="lm")
     n = len(tiers)
@@ -854,7 +843,7 @@ def org_chart(tiers: list[dict], *, server: str, compact: bool = False, festive:
         cv.line([(cx, bus), (cx, plate_y - 20 * z)], fill=HOOD + (255,), width=2)
         filled = bool(tier["count"])
         cv.rrect((cx - col_w / 2 + 6 * z, plate_y - 20 * z, cx + col_w / 2 - 6 * z, plate_y + 20 * z), 10 * z,
-                 fill=ROAST if filled else NOIR, outline=(HOOD if filled else FRAME) + (255,), width=1.2)
+                 fill=ROAST if filled else NOIR, outline=(HOOD if filled else (70, 58, 40)) + (255,), width=1.2)
         name = tier["title"].upper()
         cv.text((cx, plate_y - 5 * z), name, "display", _fit(cv, name, "display", 16 * z, col_w - 22 * z),
                 fill=HOOD_LIGHT if filled else SCREEN_MUTED)
@@ -869,7 +858,7 @@ def org_chart(tiers: list[dict], *, server: str, compact: bool = False, festive:
             r, c = divmod(k, per_row)
             x = cx - col_w / 2 + gap + c * (av + gap)
             yy = y + r * (av + 8 * z)
-            cv.circle(x + av / 2, yy + av / 2, av / 2 + 2 * z, fill=GOLD if i == n - 1 else HOOD)
+            cv.circle(x + av / 2, yy + av / 2, av / 2 + 2 * z, fill=GLOW if i == n - 1 else HOOD)
             _avatar(cv, pic, (x, yy, x + av, yy + av), av / 2, who)
         if len(members) > room:
             r, c = divmod(room - 1, per_row)
@@ -905,7 +894,7 @@ def sykex_board(stocks: list[dict], *, updated: datetime | None, compact: bool =
         x0, y0 = pad + c * (pw + pad), top + pad + r * (ph + pad)
         x1, y1 = x0 + pw, y0 + ph
         _veil(cv, lambda layer, b=(x0, y0, x1, y1): layer.rrect(b, 14 * z, fill=NOIR + (170,)))
-        cv.rrect((x0, y0, x1, y1), 14 * z, outline=FRAME, width=1.2)
+        cv.rrect((x0, y0, x1, y1), 14 * z, outline=(80, 66, 44), width=1.2)
         hist = [float(v) for v in (s.get("history") or [s["price"]])]
         if len(hist) < 2:
             hist = [hist[0], hist[0]]

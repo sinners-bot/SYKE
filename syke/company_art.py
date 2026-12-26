@@ -1,7 +1,8 @@
 """SYKE Inc.'s paperwork, drawn with Pillow: the employee badge, the payslip and the company memo.
 
-In SYKE's colours, the same as the dashboard and the embeds: deep plum, SYKE violet and lilac, mint for money coming
-in, on lavender-white paper. Headings and figures are set in Big Shoulders; names and running text in Poppins.
+The company has its own look, taken from SYKE's avatar: espresso dark, the khaki of his hood, and the gold of his
+eyes, on warm ivory paper. (The casino keeps its neon: the company is work, the casino is a night out.) Headings and
+figures are set in Big Shoulders; names and running text in Poppins.
 
 Every renderer draws a full-size picture or, with `compact=True`, a low banner about half as tall; `festive=True`
 adds December's snow and a Santa hat on the seal. All return PNG bytes and are safe to run in a worker thread.
@@ -23,26 +24,23 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from . import company_icons as icons
 from .casino_art import Canvas, gradient, neon_text, shadow, star, tier_for
 
-# ── the company palette: SYKE's own, the same as the dashboard's (dashboard/src/styles.css) ──
-NOIR = (21, 12, 36)                 # --ink: the darkest background
-ESPRESSO = (33, 21, 58)             # --plum: panels on the dark
-ROAST = (43, 29, 74)                # --plum-2
-BARK = (91, 77, 122)                # --dim: icons on paper
-HOOD = (139, 92, 246)               # --violet: SYKE violet, rules and outlines
-HOOD_LIGHT = (205, 189, 255)        # --lilac: text on the dark
-GLOW = (167, 139, 250)              # neon violet, as in the casino
-GLOW_HOT = (244, 239, 255)          # --bone: the bright core of the neon
-AMBER = (108, 60, 220)              # violet that reads on paper
-IVORY = (245, 241, 253)             # paper, a touch of lavender
-IVORY_DEEP = (231, 224, 248)
-RULE = (215, 206, 236)
-INK = (28, 18, 46)                  # text on paper
-MUTED = (112, 98, 146)
-GREEN = (24, 140, 98)
-RED = (196, 44, 74)
-SIGNAL = (94, 240, 200)             # --signal: money coming in, on the dark
-DANGER = (255, 122, 147)            # --danger
-GOLD = (255, 201, 74)               # stars and gold things, as in the casino
+# ── the company palette ────────────────────────────────────────────────────
+NOIR = (16, 12, 9)
+ESPRESSO = (30, 23, 16)
+ROAST = (52, 40, 27)
+BARK = (88, 67, 42)
+HOOD = (156, 130, 72)               # the khaki of his hood
+HOOD_LIGHT = (208, 186, 130)
+GLOW = (255, 199, 56)               # the gold of his eyes
+GLOW_HOT = (255, 234, 156)
+AMBER = (156, 104, 16)              # gold that still reads on paper
+IVORY = (247, 241, 228)
+IVORY_DEEP = (236, 226, 204)
+RULE = (218, 204, 176)
+INK = (38, 29, 19)
+MUTED = (124, 107, 82)
+GREEN = (36, 128, 76)
+RED = (186, 44, 36)
 WHITE = (255, 255, 255)
 SNOW = (250, 252, 255)
 
@@ -124,7 +122,7 @@ def _barcode(cv: Canvas, x: float, y: float, w: float, h: float, seed: str, colo
     _veil(cv, bars) if len(colour) == 4 else bars(cv)
 
 
-def _signature(cv: Canvas, x: float, y: float, w: float, colour=(40, 28, 72)) -> None:
+def _signature(cv: Canvas, x: float, y: float, w: float, colour=(54, 40, 24)) -> None:
     pts = []
     for i in range(60):
         t = i / 59
@@ -164,16 +162,10 @@ def _guilloche(cv: Canvas, box, colour, alpha: int = 34, rows: int = 9, step: fl
 
 @lru_cache(maxsize=8)
 def _desk(w: int, h: int, scale: int, seed: int = 3) -> Image.Image:
-    """The surface paperwork lies on: the dashboard's dark plum, lit violet from the top left (cached)."""
+    """A dark walnut desk top for paperwork to lie on (cached)."""
     W, H = w * scale, h * scale
-    grain = Image.effect_noise((max(2, W // 3), max(2, H // 3)), 22).resize((W, H), Image.BICUBIC)
-    wood = ImageOps.colorize(grain, (14, 8, 26), (32, 20, 54)).convert("RGBA")
-    light = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(light).ellipse((-W * .45, -H * .7, W * .55, H * .55), fill=255)
-    light = light.filter(ImageFilter.GaussianBlur(min(W, H) * .2)).point(lambda v: int(v * .32))
-    violet = Image.new("RGBA", (W, H), HOOD + (0,))
-    violet.putalpha(light)
-    wood.alpha_composite(violet)
+    grain = Image.effect_noise((max(2, W // 24), H), 48).resize((W, H), Image.BICUBIC)
+    wood = ImageOps.colorize(grain, (22, 15, 10), (62, 44, 28)).convert("RGBA")
     shade = gradient(W, H, (0, 0, 0), (0, 0, 0))
     vignette = Image.new("L", (W, H), 0)
     ImageDraw.Draw(vignette).ellipse((-W * .25, -H * .4, W * 1.25, H * 1.4), fill=255)
@@ -280,7 +272,7 @@ def _clearance_strip(cv: Canvas, box, radius: float, colour) -> None:
 
 
 def _band(cv: Canvas, box, radius: float) -> None:
-    """The plum header band of a badge, rounded at the top, with a violet line under it."""
+    """The espresso header band of a badge, rounded at the top, with a gold line under it."""
     x0, y0, x1, y1 = box
     band = gradient(int((x1 - x0) * cv.S), int((y1 - y0) * cv.S), ROAST, ESPRESSO)
     mask = Image.new("L", band.size, 0)
@@ -300,7 +292,7 @@ def _band(cv: Canvas, box, radius: float) -> None:
     stripe_layer.img.putalpha(Image.composite(stripe_layer.img.getchannel("A"), Image.new("L", stripe_mask.size, 0),
                                               stripe_mask))
     cv.over(stripe_layer)
-    cv.rect((x0, y1 - 2, x1, y1), fill=HOOD)
+    cv.rect((x0, y1 - 2, x1, y1), fill=GLOW)
 
 
 def _dept_chip(cv: Canvas, x: float, cy: float, department: str, size: float) -> float:
@@ -390,7 +382,7 @@ def badge_card(*, name: str, title: str, department: str, cash: int, chips: int,
         if eotm:
             sx = tx + (cv.text_width("   ·   ".join(extras), "display_bold", 16) + 22 if extras else 0)
             for k in range(min(eotm, 5)):
-                star(cv, sx + 9 + k * 22, line_y, 9, GOLD)
+                star(cv, sx + 9 + k * 22, line_y, 9, GLOW)
             cv.text((sx + min(eotm, 5) * 22 + 6, line_y + 1), f"EMPLOYEE OF THE MONTH ×{eotm}", "display_bold", 16,
                     fill=AMBER, anchor="lm")
         row_y = py0 + 192
@@ -445,7 +437,7 @@ def badge_card(*, name: str, title: str, department: str, cash: int, chips: int,
         line = "  ·  ".join(bits)
         size = _fit(cv, line, "display_bold", 14, right - x)
         if eotm:
-            star(cv, x + 7, row, 7, GOLD)
+            star(cv, x + 7, row, 7, GLOW)
             x += 18
         cv.text((x, row + 1), line, "display_bold", size, fill=MUTED, anchor="lm")
     money_y = py0 + 116
@@ -516,10 +508,10 @@ def payslip(*, name: str, title: str, employee_no: int, base: int, streak: int, 
             cv.line([(x0 + 56, ry + 17), (x1 - 56, ry + 17)], fill=RULE + (255,), width=1)
         ny = y1 - 92
         cv.rect((x0 + 36, ny, x1 - 36, y1 - 26), fill=ESPRESSO)
-        cv.rect((x0 + 36, ny, x1 - 36, ny + 2), fill=HOOD)
+        cv.rect((x0 + 36, ny, x1 - 36, ny + 2), fill=GLOW)
         my = (ny + y1 - 26) / 2
         cv.text((x0 + 60, my), "NET PAY", "display_bold", 18, fill=HOOD_LIGHT, anchor="lm")
-        neon_text(cv, (x0 + 160, my), amount, SIGNAL, 46, kind="display", anchor="lm", glow=6, core=(214, 255, 242))
+        neon_text(cv, (x0 + 160, my), amount, GLOW, 46, kind="display", anchor="lm", glow=6, core=GLOW_HOT)
         aw = cv.text_width(amount, "display", 46)
         icons.paste(cv, "cash", x0 + 176 + aw + 14, my, 26, HOOD_LIGHT)
         cv.text((x0 + 176 + aw + 34, my + 1), "SYKEBUCKS", "display_bold", 16, fill=HOOD_LIGHT, anchor="lm")
@@ -560,10 +552,10 @@ def payslip(*, name: str, title: str, employee_no: int, base: int, streak: int, 
                 anchor="lm")
     ny0, ny1 = ey1 + 20, y1 - 18
     cv.rect((x0 + 24, ny0, x1 - 24, ny1), fill=ESPRESSO)
-    cv.rect((x0 + 24, ny0, x1 - 24, ny0 + 2), fill=HOOD)
+    cv.rect((x0 + 24, ny0, x1 - 24, ny0 + 2), fill=GLOW)
     my = (ny0 + ny1) / 2 + 1
     cv.text((x0 + 46, my), "NET PAY", "display_bold", 15, fill=HOOD_LIGHT, anchor="lm")
-    neon_text(cv, (x0 + 130, my), amount, SIGNAL, 36, kind="display", anchor="lm", glow=5, core=(214, 255, 242))
+    neon_text(cv, (x0 + 130, my), amount, GLOW, 36, kind="display", anchor="lm", glow=5, core=GLOW_HOT)
     aw = cv.text_width(amount, "display", 36)
     icons.paste(cv, "cash", x0 + 142 + aw + 12, my, 20, HOOD_LIGHT)
     cv.text((x0 + 142 + aw + 28, my + 1), "SYKEBUCKS", "display_bold", 13, fill=HOOD_LIGHT, anchor="lm")
@@ -769,7 +761,7 @@ def _memo_art(cv: Canvas, kind: str, cx: float, cy: float, z: float) -> None:
             cv.ellipse((bx - 9 * z, by - 14 * z, bx - 3 * z, by - 4 * z), fill=(255, 255, 255, 160))
     elif kind == "eotm":
         for i in range(3):
-            star(cv, cx - 30 * z + i * 30 * z, cy - (8 if i == 1 else 0) * z, 13 * z, GOLD)
+            star(cv, cx - 30 * z + i * 30 * z, cy - (8 if i == 1 else 0) * z, 13 * z, GLOW)
 
 
 def memo_card(*, title: str, kind: str, text: str, when: datetime, compact: bool = False,
