@@ -6836,6 +6836,59 @@ label.o-chip.on {
   flex: 3 1 16rem;
 }
 
+.eco-items label.kind {
+  width: 13rem;
+}
+
+.eco-upload {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 2 1 16rem;
+  flex-wrap: wrap;
+}
+
+.eco-upload img {
+  height: 2.6rem;
+  width: auto;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+
+.eco-upload img.frame {
+  width: 2.6rem;
+  background: var(--surface-2);
+  border-radius: 50%;
+}
+
+.eco-upload label.btn {
+  width: auto;
+  color: var(--bone);
+  cursor: pointer;
+}
+
+.my-look {
+  display: grid;
+  gap: 1rem;
+}
+
+.my-look img {
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+
+.my-look ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .eco-goal {
   display: grid;
   gap: 0.7rem;

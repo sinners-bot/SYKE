@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus, Sparkles, Trash2 } from "lucide-react";
-import { api, type EcoIdea, type EcoItem, type Economy, type Section } from "../api";
+import { api, type EcoIdea, type EcoItem, type EcoItemType, type Economy, type Section } from "../api";
 import { useServer } from "../layout/ServerLayout";
 import { Card, Empty, Failed, Note, PageHead, Power, Skeleton, Stat, Toggle, type Notice, fmt, until, useLoad }
   from "../ui/kit";
@@ -211,27 +211,55 @@ function Perks({ data, id, onData, say }: Part) {
   );
 }
 
-type ItemRow = { id?: string; name: string; price: string; about: string; role: string; days: string; stock: string;
+type ItemRow = { id?: string; name: string; type: EcoItemType; price: string; about: string; category: string;
+  role: string; channel: string; asset: number | null; thumb: string | null; title: string; days: string; stock: string;
   once: boolean };
+
+const ITEM_TYPES: { key: EcoItemType; label: string }[] = [
+  { key: "role", label: "A role" },
+  { key: "channel", label: "Access to a channel" },
+  { key: "background", label: "A profile background" },
+  { key: "frame", label: "An avatar frame" },
+  { key: "title", label: "A title" },
+  { key: "other", label: "Something staff hand over" },
+];
 
 function Items({ data, id, onData, say }: Part) {
   const { me } = useServer();
   const { settings } = useSettings(id, me);
-  const start = () => data.items.map((i) => ({ id: i.id, name: i.name, price: String(i.price), about: i.about,
-    role: i.role ?? "", days: i.days ? String(i.days) : "", stock: i.stock === null ? "" : String(i.stock),
-    once: i.once })) as ItemRow[];
+  const start = () => data.items.map((i) => ({ id: i.id, name: i.name, type: i.type, price: String(i.price),
+    about: i.about, category: i.category, role: i.role ?? "", channel: i.channel ?? "", asset: i.asset,
+    thumb: i.thumb ?? null, title: i.title, days: i.days ? String(i.days) : "",
+    stock: i.stock === null ? "" : String(i.stock), once: i.once })) as ItemRow[];
   const [rows, setRows] = useState<ItemRow[]>(start);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(-1);
   useEffect(() => setRows(start()), [data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dirty = JSON.stringify(rows) !== JSON.stringify(start());
+  const dirty = JSON.stringify(rows.map(({ thumb, ...r }) => r)) !==
+    JSON.stringify(start().map(({ thumb, ...r }) => r)); // eslint-disable-line @typescript-eslint/no-unused-vars
   const roles = (settings?.roles ?? []).filter((r) => r.assignable);
+  const channels = [...(settings?.channels ?? []), ...(settings?.voices ?? []), ...(settings?.categories ?? [])];
   const edit = (i: number, patch: Partial<ItemRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  async function upload(i: number, kind: "background" | "frame", file: File | undefined) {
+    if (!file) return;
+    setUploading(i);
+    try {
+      const done = await api.economyAsset(id, kind, file);
+      edit(i, { asset: done.asset, thumb: done.thumb });
+    } catch (e) {
+      say(false, (e as Error).message);
+    } finally {
+      setUploading(-1);
+    }
+  }
 
   async function save() {
     setBusy(true);
     try {
-      const items: EcoItem[] = rows.filter((r) => r.name.trim()).map((r) => ({ id: r.id, name: r.name,
-        price: Number(r.price) || 0, about: r.about, role: r.role || null, days: Number(r.days) || 0,
+      const items: EcoItem[] = rows.filter((r) => r.name.trim()).map((r) => ({ id: r.id, name: r.name, type: r.type,
+        price: Number(r.price) || 0, about: r.about, category: r.category, role: r.role || null,
+        channel: r.channel || null, asset: r.asset, title: r.title, days: Number(r.days) || 0,
         stock: r.stock === "" ? null : Number(r.stock), once: r.once }));
       onData(await api.economyItems(id, items));
       say(true, "Items saved.");
@@ -243,12 +271,20 @@ function Items({ data, id, onData, say }: Part) {
   }
 
   return (
-    <Card title="Your own items" sub="Anything else you want to sell. With a role it's handed out straight away (for a
-      few days if you set them); without one, staff get told in the review channel so they can deliver it.">
-      {rows.length === 0 && <Empty title="No items yet">A VIP role, a shoutout, picking the next movie night film…</Empty>}
+    <Card title="Your own items" sub="Sell whatever you like: roles, access to a channel, profile backgrounds and avatar
+      frames you upload, titles, or something staff hand over (they get told in the review channel). Put items in
+      sections to organise the shop.">
+      {rows.length === 0 && <Empty title="No items yet">A VIP role, the members-only lounge, a background of your
+        server's art, a shoutout…</Empty>}
       <ul className="eco-items">
         {rows.map((row, i) => (
           <li key={row.id ?? `new-${i}`}>
+            <label className="kind">
+              <span>Kind</span>
+              <select value={row.type} onChange={(e) => edit(i, { type: e.target.value as EcoItemType })}>
+                {ITEM_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+              </select>
+            </label>
             <label className="grow">
               <span>Name</span>
               <input value={row.name} maxLength={40} onChange={(e) => edit(i, { name: e.target.value })} />
@@ -258,22 +294,59 @@ function Items({ data, id, onData, say }: Part) {
               <input type="number" min={0} inputMode="numeric" value={row.price}
                 onChange={(e) => edit(i, { price: e.target.value })} />
             </label>
-            <label className="grow">
-              <span>Role</span>
-              <select value={row.role} onChange={(e) => edit(i, { role: e.target.value })}>
-                <option value="">No role</option>
-                {roles.map((r) => <option key={r.id} value={r.id}>@{r.name}</option>)}
-              </select>
-            </label>
-            <label>
-              <span>Days</span>
-              <input type="number" min={0} max={365} placeholder="Keep" inputMode="numeric" value={row.days}
-                onChange={(e) => edit(i, { days: e.target.value })} />
-            </label>
+            {row.type === "role" && (
+              <label className="grow">
+                <span>Role it gives</span>
+                <select value={row.role} onChange={(e) => edit(i, { role: e.target.value })}>
+                  <option value="">Pick a role</option>
+                  {roles.map((r) => <option key={r.id} value={r.id}>@{r.name}</option>)}
+                </select>
+              </label>
+            )}
+            {row.type === "channel" && (
+              <label className="grow">
+                <span>Channel it opens</span>
+                <select value={row.channel} onChange={(e) => edit(i, { channel: e.target.value })}>
+                  <option value="">Pick a channel</option>
+                  {channels.map((c) => <option key={c.id} value={c.id}>{"#"}{c.name}</option>)}
+                </select>
+              </label>
+            )}
+            {(row.type === "background" || row.type === "frame") && (
+              <span className="eco-upload">
+                {row.thumb && <img src={row.thumb} alt="" className={row.type === "frame" ? "frame" : ""} />}
+                <label className="btn small ghost">
+                  {uploading === i ? "Uploading…" : row.asset ? "Replace picture" : "Upload picture"}
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
+                    onChange={(e) => upload(i, row.type as "background" | "frame", e.target.files?.[0])} />
+                </label>
+                <span className="muted small">{row.type === "frame" ? "A PNG with a see-through middle"
+                  : "Wide pictures work best"}</span>
+              </span>
+            )}
+            {row.type === "title" && (
+              <label className="grow">
+                <span>Title</span>
+                <input value={row.title} maxLength={24} placeholder={row.name || "Night Owl"}
+                  onChange={(e) => edit(i, { title: e.target.value })} />
+              </label>
+            )}
+            {(row.type === "role" || row.type === "channel") && (
+              <label>
+                <span>Days</span>
+                <input type="number" min={0} max={365} placeholder="Keep" inputMode="numeric" value={row.days}
+                  onChange={(e) => edit(i, { days: e.target.value })} />
+              </label>
+            )}
             <label>
               <span>Stock</span>
               <input type="number" min={0} placeholder="No limit" inputMode="numeric" value={row.stock}
                 onChange={(e) => edit(i, { stock: e.target.value })} />
+            </label>
+            <label className="grow">
+              <span>Section</span>
+              <input value={row.category} maxLength={30} placeholder="Automatic"
+                onChange={(e) => edit(i, { category: e.target.value })} />
             </label>
             <label className="wide">
               <span>Description</span>
@@ -291,13 +364,14 @@ function Items({ data, id, onData, say }: Part) {
         ))}
       </ul>
       <div className="row-actions">
-        <button className="btn small ghost" type="button" disabled={rows.length >= 20} onClick={() => setRows([...rows,
-          { name: "", price: "500", about: "", role: "", days: "", stock: "", once: false }])}>
+        <button className="btn small ghost" type="button" disabled={rows.length >= 30} onClick={() => setRows([...rows,
+          { name: "", type: "role", price: "500", about: "", category: "", role: "", channel: "", asset: null,
+            thumb: null, title: "", days: "", stock: "", once: false }])}>
           <Plus size={15} aria-hidden="true" /> Add an item
         </button>
       </div>
       <div className={`savebar${dirty ? " dirty" : ""}`}>
-        <button className="btn" type="button" disabled={!dirty || busy} onClick={save}>
+        <button className="btn" type="button" disabled={!dirty || busy || uploading >= 0} onClick={save}>
           {busy ? "Saving…" : dirty ? "Save items" : "No changes"}</button>
       </div>
     </Card>

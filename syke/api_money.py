@@ -4,7 +4,9 @@
     POST   /servers/{id}/economy/suggest         SYKE's theme ideas, each with a preview
     POST   /servers/{id}/economy/theme           use one {singular, plural, icon, shop, style}
     PUT    /servers/{id}/economy/perks           {key: {on, price, days}}
-    PUT    /servers/{id}/economy/items           [{id?, name, price, about, role, days, stock, once}]
+    PUT    /servers/{id}/economy/items           [{id?, name, type, price, about, category, role, channel, asset,
+                                                    title, days, stock, once}]
+    POST   /servers/{id}/economy/assets?kind=    the picture as the body (background or frame) → {asset, thumb}
     POST   /servers/{id}/economy/goal            {name, target}        DELETE /servers/{id}/economy/goal
     POST   /servers/{id}/economy/bounties        {task, reward, kind, goal, channel}
     DELETE /servers/{id}/economy/bounties/{bid}
@@ -21,9 +23,10 @@ from . import features
 from .api_manage import Problem, audit
 from .money import CONFIG, STYLE_NAMES, STYLES, clean_name, offline_themes, ai_theme, season_end, season_label, \
     plural_of
-from .money_shop import PERKS, duration, items_of, perk_conf
+from .money_shop import PERKS, duration, item_type, items_of, perk_conf
 
-MAX_ITEMS = 20
+MAX_ITEMS = 30
+TYPES = ("role", "channel", "background", "frame", "title", "other")
 MAX_PRICE = 1_000_000_000
 
 
@@ -90,10 +93,20 @@ def add_routes(api, app, guarded) -> None:
             perks.append({"key": key, "name": perk.name, "about": perk.about, "on": pc["on"], "price": pc["price"],
                           "days": pc["days"], "timed": perk.days > 0, "available": ok, "why": why,
                           "usage": perk.usage})
-        items = [{"id": str(i.get("id")), "name": i["name"], "price": int(i.get("price") or 0),
-                  "about": i.get("about") or "", "role": str(i["role"]) if i.get("role") else None,
-                  "days": float(i.get("days") or 0), "stock": i.get("stock"), "once": bool(i.get("once"))}
-                 for i in items_of(conf)]
+        wardrobe = bot.get_cog("MoneyWardrobe")
+        items = []
+        for i in items_of(conf):
+            thumb = wardrobe.closet.thumb(int(i["asset"])) if wardrobe is not None and str(i.get("asset") or "").isdigit() \
+                else None
+            kind = item_type(i)
+            items.append({"id": str(i.get("id")), "name": i["name"], "type": kind, "price": int(i.get("price") or 0),
+                          "about": i.get("about") or "", "category": i.get("category") or "",
+                          "role": str(i["role"]) if i.get("role") else None,
+                          "channel": str(i["channel"]) if i.get("channel") else None,
+                          "asset": i.get("asset"), "title": i.get("title") or "",
+                          "thumb": ("data:image/" + ("png" if kind == "frame" else "jpeg") + ";base64,"
+                                    + base64.b64encode(thumb).decode()) if thumb else None,
+                          "days": float(i.get("days") or 0), "stock": i.get("stock"), "once": bool(i.get("once"))})
         goal = goals.goal(guild.id) if goals else None
         if goal is not None:
             goal = {**goal, "givers": [{**member_json(guild, u), "amount": a} for u, a in goals.givers(goal["id"], 5)]}
@@ -114,6 +127,7 @@ def add_routes(api, app, guarded) -> None:
                        "ends": int(end.timestamp()) if end else None, "length": conf.get("season") or "month",
                        "reset": bool(conf.get("reset", True))},
             "perks": perks, "items": items, "goal": goal, "bounties": bounties,
+            "tagline": conf.get("shop_tagline") or "",
         }
 
     async def suggest(request, guild, uid, body):
@@ -175,6 +189,7 @@ def add_routes(api, app, guarded) -> None:
         if not isinstance(raw, list) or len(raw) > MAX_ITEMS:
             raise Problem(f"Up to {MAX_ITEMS} items.", "items")
         admin = guild.get_member(uid)
+        wardrobe = bot.get_cog("MoneyWardrobe")
         old = {str(i.get("id")): i for i in items_of(money.conf(guild.id))}
         items = []
         for n, item in enumerate(raw):
@@ -183,17 +198,43 @@ def add_routes(api, app, guarded) -> None:
             name = clean_name(str(item.get("name") or ""), 40)
             if not name:
                 raise Problem("Every item needs a name.", f"items.{n}.name")
-            role = None
-            if item.get("role"):
+            kind = str(item.get("type") or ("role" if item.get("role") else "other"))
+            if kind not in TYPES:
+                raise Problem("Pick what kind of item it is.", f"items.{n}.type")
+            role = channel = asset = None
+            title = ""
+            if kind == "role":
+                if not item.get("role"):
+                    raise Problem("Pick the role it gives.", f"items.{n}.role")
                 try:
                     role = clean(guild, admin, Field("role", "role", "Role", None, None), item["role"])
                 except Invalid as error:
                     raise Problem(str(error), f"items.{n}.role") from None
+            elif kind == "channel":
+                cid = int(item["channel"]) if str(item.get("channel") or "").isdigit() else 0
+                if guild.get_channel(cid) is None:
+                    raise Problem("Pick the channel it opens.", f"items.{n}.channel")
+                channel = cid
+            elif kind in ("background", "frame"):
+                aid = int(item["asset"]) if str(item.get("asset") or "").isdigit() else 0
+                found = wardrobe.closet.asset(aid) if wardrobe is not None and aid else None
+                if found is None or found[0] != guild.id or found[1] != kind:
+                    raise Problem("Upload the picture.", f"items.{n}.asset")
+                asset = aid
+            elif kind == "title":
+                from .money_cosmetics import clean_title
+                title = clean_title(str(item.get("title") or name)) or ""
+                if not title:
+                    raise Problem("Up to 24 characters, without links, pings or slurs.", f"items.{n}.title")
             stock = item.get("stock")
             iid = str(item.get("id") or f"{int(time.time() * 1000) + n:x}")
-            items.append({"id": iid, "name": name, "price": _int(item.get("price"), f"items.{n}.price", 0, MAX_PRICE),
-                          "about": clean_name(str(item.get("about") or ""), 80), "role": role,
-                          "days": _int(item.get("days") or 0, f"items.{n}.days", 0, 365),
+            items.append({"id": iid, "name": name, "type": kind,
+                          "price": _int(item.get("price"), f"items.{n}.price", 0, MAX_PRICE),
+                          "about": clean_name(str(item.get("about") or ""), 80),
+                          "category": clean_name(str(item.get("category") or ""), 30), "role": role,
+                          "channel": channel, "asset": asset, "title": title,
+                          "days": _int(item.get("days") or 0, f"items.{n}.days", 0, 365)
+                          if kind in ("role", "channel") else 0,
                           "stock": None if stock in (None, "") else _int(stock, f"items.{n}.stock", 0, 100_000),
                           "once": bool(item.get("once"))})
         bot.storage.update_config(guild.id, CONFIG, items=items)
@@ -202,6 +243,34 @@ def add_routes(api, app, guarded) -> None:
         lines = [f"Added **{n}**" for n in added] + [f"Removed **{n}**" for n in gone] or ["Items updated"]
         await audit(api, guild, uid, "Economy items", lines)
         return await state(request, guild, uid, body)
+
+    async def asset_post(request, guild, uid, body):
+        """The picture itself is the request body (like the embed studio's uploads); ?kind=background|frame."""
+        from .money_cosmetics import MAX_UPLOAD, BadImage, process_image
+        wardrobe = bot.get_cog("MoneyWardrobe")
+        if wardrobe is None:
+            raise Problem("Cosmetics aren't running right now.", status=503)
+        kind = request.query.get("kind", "")
+        if kind not in ("background", "frame"):
+            raise Problem("Backgrounds and frames only.", "kind")
+        if (request.content_length or 0) > MAX_UPLOAD:
+            raise Problem("Pictures can be 8 MB at most.", status=413)
+        chunks, size = [], 0
+        async for chunk in request.content.iter_chunked(64 * 1024):
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                raise Problem("Pictures can be 8 MB at most.", status=413)
+            chunks.append(chunk)
+        data = b"".join(chunks)
+        if request.content_length is not None and len(data) != request.content_length:
+            raise Problem("The picture didn't arrive in one piece. Try uploading it again.")
+        try:
+            picture, thumb = await asyncio.to_thread(process_image, kind, data)
+        except BadImage as error:
+            raise Problem(str(error), "data") from None
+        aid = wardrobe.closet.save_asset(guild.id, kind, picture, thumb)
+        return {"asset": aid, "thumb": ("data:image/" + ("png" if kind == "frame" else "jpeg") + ";base64,"
+                                        + base64.b64encode(thumb).decode())}
 
     async def goal_post(request, guild, uid, body):
         _, _, goals = cogs()
@@ -269,6 +338,7 @@ def add_routes(api, app, guarded) -> None:
     r.add_post(f"{prefix}/theme", guarded(use_theme, True))
     r.add_put(f"{prefix}/perks", guarded(perks_put, True))
     r.add_put(f"{prefix}/items", guarded(items_put, True))
+    r.add_post(f"{prefix}/assets", guarded(asset_post, True, raw=True))
     r.add_post(f"{prefix}/goal", guarded(goal_post, True))
     r.add_delete(f"{prefix}/goal", guarded(goal_delete, True))
     r.add_post(f"{prefix}/bounties", guarded(bounty_post, True))

@@ -13,6 +13,7 @@ from syke.dashboard import DashboardCog
 from syke.love import Love
 from syke.money import Money
 from syke.money_cards import MoneyCards
+from syke.money_cosmetics import MoneyWardrobe
 from syke.money_goals import MoneyGoals
 from syke.money_shop import ItemAdmin, MoneyShop
 from syke.help import (
@@ -89,7 +90,7 @@ def bot(tmp_path):
     b._connection.user = types.SimpleNamespace(id=999, mention="<@999>", name="SYKE")
     names = []
     for cog in (SykeCommands(b), Moderation(b), AutoMod(b), Security(b), TextFun(b), Community(b),
-                Love(b), Money(b), MoneyShop(b), ItemAdmin(b), MoneyCards(b), MoneyGoals(b), DashboardCog(b),
+                Love(b), Money(b), MoneyShop(b), ItemAdmin(b), MoneyCards(b), MoneyGoals(b), MoneyWardrobe(b), DashboardCog(b),
                 Tickets(b), Quotes(b), Starboard(b), Notices(b), RoleMenus(b), Music(b),
                 Social(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), RoleTools(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b), EmbedTools(b), AutoResponse(b), MessageLogs(b), LastFM(b), VanityRole(b), Learn(b), Tools(b), PermCheck(b), ServerTools(b), SetupWizardCog(b), BotUpdates(b), Colours(b), Confessions(b), ChainGames(b), Levels(b), Giveaways(b)):
         run(b.add_cog(cog))

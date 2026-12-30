@@ -77,11 +77,31 @@ PERKS: dict[str, Perk] = {p.key: p for p in (
          usage="sticky <message>"),
     Perk("request", "Skip the line", "Your song plays next", 150, 0, usage="request <song>"),
     Perk("pack", "Card pack", "Four trading cards from this server", 150, 0, usage="pack"),
+    Perk("backgrounds", "Backgrounds", "SYKE's backgrounds for your profile pictures", 1500, 0,
+         usage="background <name>"),
+    Perk("frames", "Avatar frames", "SYKE's frames for your avatar", 1000, 0, usage="frame <name>"),
+    Perk("title", "Your own title", "Words of your choice under your name", 600, 0, usage="title <words>"),
+    Perk("accent", "Card colour", "Your own colour on your pictures", 500, 0, usage="accent #ff7ab6"),
+    Perk("ownbg", "Your own background", "Your own picture behind your profile, after staff approve it", 4000, 0,
+         review=True, usage="ownbg + attach the picture"),
 )}
+COSMETIC_PERKS = ("backgrounds", "frames", "title", "accent", "ownbg")
+ITEM_TYPES = {"role": "Roles", "channel": "Channels", "background": "Cosmetics", "frame": "Cosmetics",
+              "title": "Cosmetics", "other": "More"}
 ALIASES = {"color": "colour", "namecolour": "colour", "namecolor": "colour", "customrole": "role", "name": "role",
            "emote": "emoji", "vc": "voice", "channel": "voice", "stick": "sticky", "song": "request", "play": "request",
-           "next": "request", "cards": "pack", "packs": "pack", "booster": "pack"}
-DEFAULT_ON = {"colour", "role", "emoji", "voice", "sticky", "request", "pack"}
+           "next": "request", "cards": "pack", "packs": "pack", "booster": "pack", "background": "backgrounds",
+           "bg": "backgrounds", "frame": "frames", "avatarframe": "frames", "cardcolour": "accent",
+           "cardcolor": "accent", "ownbackground": "ownbg", "mybg": "ownbg", "custombg": "ownbg"}
+DEFAULT_ON = {"colour", "role", "emoji", "voice", "sticky", "request", "pack", "backgrounds", "frames", "title",
+              "accent", "ownbg"}
+
+
+def item_type(item: dict) -> str:
+    kind = item.get("type")
+    if kind in ITEM_TYPES:
+        return kind
+    return "role" if item.get("role") else "other"
 
 
 def perk_conf(conf: dict, key: str) -> dict:
@@ -260,12 +280,17 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
                 return False, "Music is off here"
         if key == "pack" and self.bot.get_cog("MoneyCards") is None:
             return False, "Cards are off here"
+        if key in ("backgrounds", "frames", "title", "accent", "ownbg") and self.bot.get_cog("MoneyWardrobe") is None:
+            return False, "Cosmetics are off here"
+        if key == "ownbg" and self.review_channel(guild) is None:
+            return False, "Needs a review channel"
         return True, ""
 
     def lines(self, guild) -> list[tuple]:
-        """The shop's rows: (code, name, price, about, available)."""
+        """The shop's rows: (code, name, price, about, available). A row with code None is a section heading."""
+        from . import money_art as art
         conf = self.conf(guild.id)
-        out = []
+        sections: dict[str, list[tuple]] = {"Perks": [], "Cosmetics": []}
         for key, perk in PERKS.items():
             pc = perk_conf(conf, key)
             if not pc["on"]:
@@ -273,16 +298,31 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
             ok, why = self.available(guild, key)
             how_long = duration(pc["days"])
             about = perk.about + (f" for {how_long}" if how_long else "")
-            out.append((key, perk.name, pc["price"], about if ok else why, ok))
+            if key == "backgrounds":
+                about = f"{len(art.BACKGROUNDS)} to pick from: see {perk.usage.split()[0]}s"
+            elif key == "frames":
+                about = f"{len(art.FRAMES)} to pick from: see frames"
+            sections["Cosmetics" if key in COSMETIC_PERKS else "Perks"].append(
+                (key, perk.name, pc["price"], about if ok else why, ok))
         for i, item in enumerate(items_of(conf), 1):
-            about = clean_name(item.get("about") or "", 80) or ("Comes with a role" if item.get("role") else "From the "
-                                                                                                     "admins")
-            if item.get("days"):
+            kind = item_type(item)
+            about = clean_name(item.get("about") or "", 80) or {
+                "role": "Comes with a role", "channel": "Opens a channel for you", "background": "A background",
+                "frame": "An avatar frame", "title": f"The title “{clean_name(item.get('title') or item['name'], 24)}”",
+            }.get(kind, "From the admins")
+            if item.get("days") and kind in ("role", "channel"):
                 about += f" · {duration(float(item['days']))}"
             if item.get("stock") is not None:
                 about += f" · {max(0, int(item['stock']))} left"
             ok = item.get("stock") is None or int(item["stock"]) > 0
-            out.append((f"item {i}", clean_name(item["name"], 40), int(item.get("price") or 0), about, ok))
+            section = clean_name(item.get("category") or "", 30) or ITEM_TYPES[kind]
+            sections.setdefault(section, []).append((f"item {i}", clean_name(item["name"], 40),
+                                                     int(item.get("price") or 0), about, ok))
+        out = []
+        for title, rows in sections.items():
+            if rows:
+                out.append((None, title, None, "", True))
+                out += rows
         return out
 
     def find(self, guild, word: str) -> tuple[str, dict | None]:
@@ -299,6 +339,9 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
             if item["name"].lower() == w or item["name"].lower().startswith(w) and len(w) >= 3:
                 return "item", item
         return "", None
+
+    def wardrobe(self):
+        return self.bot.get_cog("MoneyWardrobe")
 
     def charge(self, guild, member, price: int, what: str) -> int | None:
         return self.money.spend(guild.id, member.id, price, "shop", what)
@@ -469,17 +512,18 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
                        f"<t:{int(until)}:t>.", "Sticky message", price, balance, pid)
 
     async def buy_item(self, guild, member, item: dict) -> Outcome:
-        conf = self.conf(guild.id)
         price = int(item.get("price") or 0)
         name = clean_name(item["name"], 40)
         if item.get("stock") is not None and int(item["stock"]) <= 0:
             return Outcome(False, "Sold out", f"**{name}** is sold out.")
-        if item.get("once"):
-            had = self.bot.storage._read("SELECT COUNT(*) FROM money_perks WHERE guild_id = ? AND user_id = ? AND "
-                                         "kind = 'item' AND json_extract(data, '$.item') = ? AND status != 'refunded'",
-                                         (guild.id, member.id, str(item.get("id"))))[0][0]
-            if had:
-                return Outcome(False, "One each", f"You already bought **{name}**.")
+        if item.get("once") and self.bought_before(guild, member, item):
+            return Outcome(False, "One each", f"You already bought **{name}**.")
+        kind = item_type(item)
+        if kind in ("background", "frame", "title"):
+            return await self.buy_cosmetic(guild, member, {"key": f"item:{item.get('id')}", "kind": kind, "name": name,
+                                                           "price": price, "item": item})
+        if kind == "channel":
+            return await self.buy_channel(guild, member, item)
         role = guild.get_role(int(item["role"])) if str(item.get("role") or "").isdigit() else None
         if item.get("role") and role is None:
             return Outcome(False, "Not available", "The role this comes with is gone. Tell an admin.")
@@ -497,12 +541,7 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
         status = "active" if until else "done"
         pid = self.record(guild.id, member.id, "item", {"item": str(item.get("id")), "name": name,
                                                          "role": role.id if role else None}, price, status, until)
-        if item.get("stock") is not None:
-            items = [dict(i) for i in items_of(conf)]
-            for i in items:
-                if str(i.get("id")) == str(item.get("id")):
-                    i["stock"] = max(0, int(i["stock"]) - 1)
-            self.bot.storage.update_config(guild.id, CONFIG, items=items)
+        self.sold_one(guild, item)
         if role is None:
             channel = self.review_channel(guild)
             if channel is not None:
@@ -513,6 +552,149 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
         body = (f"You have {role.mention}" + (f" until <t:{int(until)}:f>." if until else ".")) if role else \
             "The staff have been told. They'll sort it out."
         return Outcome(True, f"Bought {name}", body, name, price, balance, pid)
+
+    def sold_one(self, guild, item: dict) -> None:
+        if item.get("stock") is None:
+            return
+        items = [dict(i) for i in items_of(self.conf(guild.id))]
+        for i in items:
+            if str(i.get("id")) == str(item.get("id")):
+                i["stock"] = max(0, int(i["stock"]) - 1)
+        self.bot.storage.update_config(guild.id, CONFIG, items=items)
+
+    def bought_before(self, guild, member, item: dict) -> bool:
+        return bool(self.bot.storage._read(
+            "SELECT COUNT(*) FROM money_perks WHERE guild_id = ? AND user_id = ? AND kind = 'item' AND "
+            "json_extract(data, '$.item') = ? AND status != 'refunded'", (guild.id, member.id, str(item.get("id"))))[0][0])
+
+    async def buy_channel(self, guild, member, item: dict) -> Outcome:
+        """An admin item that opens a channel (or a whole category) to the buyer, for good or for some days."""
+        name = clean_name(item["name"], 40)
+        price = int(item.get("price") or 0)
+        channel = guild.get_channel(int(item["channel"])) if str(item.get("channel") or "").isdigit() else None
+        if channel is None:
+            return Outcome(False, "Not available", "The channel this opens is gone. Tell an admin.")
+        if item.get("stock") is not None and int(item["stock"]) <= 0:
+            return Outcome(False, "Sold out", f"**{name}** is sold out.")
+        if item.get("once") and self.bought_before(guild, member, item):
+            return Outcome(False, "One each", f"You already bought **{name}**.")
+        held = next((p for p in self.perks(guild.id, member.id) if p["kind"] == "item"
+                     and p["data"].get("channel") == channel.id), None)
+        balance = self.charge(guild, member, price, name) if price else self.money.wallet_of(guild.id, member.id)["balance"]
+        if balance is None:
+            return self.short_of(guild, member, price)
+        overwrite = channel.overwrites_for(member)
+        overwrite.update(view_channel=True, read_message_history=True)
+        if getattr(channel, "type", None) in (discord.ChannelType.voice, discord.ChannelType.stage_voice):
+            overwrite.update(connect=True, speak=True)
+        else:
+            overwrite.update(send_messages=True)
+        try:
+            await channel.set_permissions(member, overwrite=overwrite, reason=f"SYKE shop: bought {name}")
+        except discord.HTTPException:
+            self.give_back(guild.id, member.id, price, name)
+            return Outcome(False, "Discord said no", "SYKE couldn't open the channel (he needs Manage Permissions "
+                                                     "there). Nothing was charged.")
+        days = float(item.get("days") or 0)
+        until = time.time() + days * DAY if days else 0
+        if held and held["until"]:
+            until = max(until, held["until"] + days * DAY) if days else 0
+            self.update(held["id"], until=until, status="active" if until else "done")
+            pid = held["id"]
+        else:
+            pid = self.record(guild.id, member.id, "item", {"item": str(item.get("id")), "name": name,
+                                                             "channel": channel.id}, price,
+                              "active" if until else "done", until)
+        self.sold_one(guild, item)
+        return Outcome(True, f"Bought {name}", f"{channel.mention} is open to you"
+                       + (f" until <t:{int(until)}:f>." if until else "."), name, price, balance, pid)
+
+    async def buy_cosmetic(self, guild, member, c: dict) -> Outcome:
+        """A background, frame or title: it's yours to keep, and you wear it straight away."""
+        wardrobe = self.wardrobe()
+        if wardrobe is None:
+            return Outcome(False, "Not available", "Cosmetics are off here.")
+        if wardrobe.closet.owns(guild.id, member.id, c["key"]):
+            wardrobe.equip(guild, member.id, c["key"])
+            return Outcome(True, "You already own it", f"You're wearing **{c['name']}** now.")
+        item = c.get("item")
+        if item is not None and item.get("stock") is not None and int(item["stock"]) <= 0:
+            return Outcome(False, "Sold out", f"**{c['name']}** is sold out.")
+        price = int(c.get("price") or 0)
+        balance = self.charge(guild, member, price, c["name"]) if price else \
+            self.money.wallet_of(guild.id, member.id)["balance"]
+        if balance is None:
+            return self.short_of(guild, member, price)
+        wardrobe.grant(guild, member.id, c["key"], c["kind"], c["name"])
+        pid = self.record(guild.id, member.id, "item" if item else "cosmetic",
+                          {"item": str(item.get("id")) if item else c["key"], "name": c["name"]}, price, "done", 0)
+        if item is not None:
+            self.sold_one(guild, item)
+        from .money_cosmetics import KIND_NAMES
+        return Outcome(True, "It's yours", f"You're wearing **{c['name']}** now. Swap what you wear any time with "
+                       "`equip`.", f"{KIND_NAMES[c['kind']]}: {c['name']}", price, balance, pid)
+
+    async def buy_named_cosmetic(self, guild, member, kind: str, name: str) -> Outcome:
+        wardrobe = self.wardrobe()
+        c = wardrobe.find(guild, name, kind) if wardrobe else None
+        noun = {"background": "backgrounds", "frame": "frames"}[kind]
+        if c is None:
+            return Outcome(False, "Which one?", f"See them with `!{noun}`, then `!buy {kind} <name>`.")
+        return await self.buy_cosmetic(guild, member, c)
+
+    async def buy_title(self, guild, member, text: str) -> Outcome:
+        from .money_cosmetics import clean_title
+        words = clean_title(text)
+        if not words:
+            return Outcome(False, "What should it say?", "Up to 24 characters, without links, pings or slurs.")
+        price = perk_conf(self.conf(guild.id), "title")["price"]
+        return await self.buy_cosmetic(guild, member, {"key": f"title:{words}", "kind": "title", "name": words,
+                                                       "price": price})
+
+    async def buy_accent(self, guild, member, text: str) -> Outcome:
+        from .money_cosmetics import parse_hex
+        value = parse_hex(text)
+        if value is None:
+            style = parse_style(text)
+            value = style.primary if style else None
+        if value is None:
+            return Outcome(False, "Which colour?", "A hex code like `#ff7ab6` or a colour name.")
+        price = perk_conf(self.conf(guild.id), "accent")["price"]
+        return await self.buy_cosmetic(guild, member, {"key": f"accent:#{value:06x}", "kind": "accent",
+                                                       "name": f"#{value:06x}", "price": price})
+
+    async def buy_own_background(self, guild, member, image: bytes) -> Outcome:
+        from .money_cosmetics import BadImage, process_image
+        pc = perk_conf(self.conf(guild.id), "ownbg")
+        channel = self.review_channel(guild)
+        wardrobe = self.wardrobe()
+        if channel is None or wardrobe is None:
+            return Outcome(False, "Not set up", "The admins need to pick a review channel first.")
+        if any(p["kind"] == "ownbg" for p in self.perks(guild.id, member.id, "pending")):
+            return Outcome(False, "Waiting on staff", "Your last picture is still waiting for a yes or no.")
+        try:
+            data, thumb = await asyncio.to_thread(process_image, "background", image)
+        except BadImage as error:
+            return Outcome(False, "Can't use that picture", str(error))
+        price = pc["price"]
+        balance = self.charge(guild, member, price, "Own background")
+        if balance is None:
+            return self.short_of(guild, member, price)
+        asset = wardrobe.closet.save_asset(guild.id, "background", data, thumb)
+        pid = self.record(guild.id, member.id, "ownbg", {"asset": asset}, price, "pending", 0)
+        theme = self.money.theme(guild.id)
+        card = embed("🖼️ Background request", f"{member.mention} wants this behind their profile. They paid "
+                     f"{theme.amount(price)}, which comes back if you turn it down.", WARN)
+        card.set_image(url="attachment://background.jpg")
+        try:
+            await channel.send(embed=card, file=discord.File(io.BytesIO(data), filename="background.jpg"),
+                               view=review_view(pid), allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            self.update(pid, status="refunded")
+            self.give_back(guild.id, member.id, price, "Own background")
+            return Outcome(False, "Couldn't send it", "SYKE couldn't post in the review channel. Nothing was charged.")
+        return Outcome(True, "Sent to staff", "Your background goes up as soon as staff approve it. If they say no, "
+                       "you get your money back.", "Own background (pending)", price, balance, pid)
 
     async def buy_emoji(self, guild, member, name: str, image: bytes, kind: str) -> Outcome:
         pc = perk_conf(self.conf(guild.id), "emoji")
@@ -562,6 +744,9 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
         theme = self.money.theme(guild.id)
         data = perk["data"]
         buyer = f"<@{perk['user_id']}>"
+        if perk["kind"] == "ownbg":
+            await self.review_background(interaction, perk, yes, theme, buyer)
+            return
         if not yes:
             self.update(perk_id, status="denied", data={k: v for k, v in data.items() if k != "image"})
             self.give_back(guild.id, perk["user_id"], perk["price"], "emoji turned down")
@@ -590,6 +775,26 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
                                                              f"{interaction.user.mention}.", OK), view=None)
         await self.tell(guild, perk["user_id"], f"Your emoji {emoji} is live in **{guild.name}** until "
                                                 f"<t:{int(until)}:f>.")
+
+    async def review_background(self, interaction, perk: dict, yes: bool, theme, buyer: str) -> None:
+        guild = interaction.guild
+        asset = int(perk["data"].get("asset") or 0)
+        if not yes:
+            self.update(perk["id"], status="denied")
+            self.give_back(guild.id, perk["user_id"], perk["price"], "background turned down")
+            self.bot.storage._write("DELETE FROM money_assets WHERE id = ? AND guild_id = ?", (asset, guild.id))
+            await interaction.response.edit_message(embed=embed(
+                "Turned down", f"{buyer}'s background was turned down by {interaction.user.mention}. They got their "
+                f"{theme.amount(perk['price'])} back.", DANGER), view=None, attachments=[])
+            await self.tell(guild, perk["user_id"], f"Staff turned down your background in **{guild.name}**. Your "
+                                                    f"{theme.amount(perk['price'])} are back in your wallet.")
+            return
+        wardrobe = self.wardrobe()
+        wardrobe.grant(guild, perk["user_id"], f"own:{asset}", "background", "Your own picture")
+        self.update(perk["id"], status="done")
+        await interaction.response.edit_message(embed=embed(
+            "Approved", f"{buyer}'s background is up. Approved by {interaction.user.mention}.", OK), view=None)
+        await self.tell(guild, perk["user_id"], f"Your background in **{guild.name}** is up. See it with `bal`.")
 
     async def tell(self, guild, user_id: int, text: str) -> None:
         member = guild.get_member(user_id)
@@ -658,6 +863,10 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
             if member is not None and role is not None:
                 with contextlib.suppress(discord.HTTPException):
                     await member.remove_roles(role, reason="SYKE shop: time's up")
+            channel = guild.get_channel(data.get("channel") or 0)
+            if member is not None and channel is not None:
+                with contextlib.suppress(discord.HTTPException):
+                    await channel.set_permissions(member, overwrite=None, reason="SYKE shop: time's up")
 
     # showing results
 
@@ -700,7 +909,7 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
             rows = self.lines(ctx.guild)
             bal = money.wallet_of(ctx.guild.id, ctx.author.id)["balance"]
             png = await asyncio.to_thread(art.shop_card, look, theme, icon, ctx.guild.name, rows, bal,
-                                          ctx.author.display_name)
+                                          ctx.author.display_name, money.conf(ctx.guild.id).get("shop_tagline") or "")
         p = money.p(ctx)
         card = discord.Embed(colour=discord.Colour.from_rgb(*look.accent))
         card.set_author(name=theme.shop)
@@ -719,8 +928,15 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
         p = money.p(ctx)
         key, item = self.find(ctx.guild, what)
         if not key:
+            wardrobe = self.wardrobe()
+            c = wardrobe.find(ctx.guild, f"{what} {details}".strip()) if wardrobe else None
+            if c is not None:
+                async with ctx.typing():
+                    out = await self.buy_cosmetic(ctx.guild, ctx.author, c)
+                await self.show(ctx, ctx.guild, ctx.author, out)
+                return
             await ctx.reply(embed=problem("Buy what?", f"See `{p}shop`, then `{p}buy colour #ff7ab6`, `{p}buy pack`, "
-                                                      f"`{p}buy item 1`…"))
+                                                      f"`{p}buy background sunset`, `{p}buy item 1`…"))
             return
         if key != "item":
             ok, why = self.available(ctx.guild, key)
@@ -750,6 +966,19 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
             return None
         if key == "request":
             return await self.buy_request(ctx, details)
+        if key in ("backgrounds", "frames"):
+            return await self.buy_named_cosmetic(guild, member, key[:-1], details)
+        if key == "title":
+            return await self.buy_title(guild, member, details)
+        if key == "accent":
+            return await self.buy_accent(guild, member, details)
+        if key == "ownbg":
+            attachment = next((a for a in getattr(ctx.message, "attachments", []) if (a.content_type or "").startswith(
+                "image/")), None)
+            if attachment is None:
+                return Outcome(False, "Attach the picture", f"`{p}buy ownbg` with your picture attached (PNG, JPG or "
+                                                            "WebP, at least 400 pixels wide).")
+            return await self.buy_own_background(guild, member, await attachment.read())
         if key == "emoji":
             attachment = next((a for a in getattr(ctx.message, "attachments", []) if (a.content_type or "").startswith(
                 "image/")), None)
@@ -840,7 +1069,7 @@ class ShopView(CardView):
         self.cog, self.ctx, self.rows = cog, ctx, rows
         self.message = None
         options = [discord.SelectOption(label=f"{name}"[:100], value=code, description=f"{price:,}"[:100])
-                   for code, name, price, about, ok in rows if ok][:25]
+                   for code, name, price, about, ok in rows if ok and code][:25]
         if options:
             select = discord.ui.Select(placeholder="Buy something…", options=options)
             select.callback = self.picked
@@ -863,8 +1092,13 @@ class ShopView(CardView):
         if key in ("colour", "role", "voice", "sticky"):
             await interaction.response.send_modal(DetailModal(self.cog, self.ctx, key))
             return
-        if key in ("emoji", "request", "pack"):
-            await interaction.response.send_message(f"Use `{p}buy {PERKS[key].usage}`.", ephemeral=True)
+        if key in ("emoji", "request", "pack", "backgrounds", "frames", "ownbg"):
+            extra = {"backgrounds": f" See them first with `{p}backgrounds`.",
+                     "frames": f" See them first with `{p}frames`."}.get(key, "")
+            await interaction.response.send_message(f"Use `{p}buy {PERKS[key].usage}`.{extra}", ephemeral=True)
+            return
+        if key in ("title", "accent"):
+            await interaction.response.send_modal(DetailModal(self.cog, self.ctx, key))
             return
         if key == "item":
             await interaction.response.defer(ephemeral=True, thinking=True)
@@ -876,7 +1110,8 @@ class ShopView(CardView):
 
 
 class DetailModal(discord.ui.Modal):
-    PROMPTS = {"colour": ("Colour", "#ff7ab6, or two for a gradient"),
+    PROMPTS = {"title": ("Your title", "Night Owl"), "accent": ("Card colour", "#ff7ab6"),
+               "colour": ("Colour", "#ff7ab6, or two for a gradient"),
                "role": ("Role name and colour", "Night Owl #6c5ce7"),
                "voice": ("New channel name", "movie night"),
                "sticky": ("Your message", "say hi to everyone")}
@@ -894,7 +1129,7 @@ class DetailModal(discord.ui.Modal):
         await interaction.response.defer(thinking=True)
         guild, member = self.ctx.guild, self.ctx.author
         fn = {"colour": self.cog.buy_colour, "role": self.cog.buy_role, "voice": self.cog.buy_voice,
-              "sticky": self.cog.buy_sticky}[self.key]
+              "sticky": self.cog.buy_sticky, "title": self.cog.buy_title, "accent": self.cog.buy_accent}[self.key]
         out = await fn(guild, member, str(self.field.value))
         if out.ok:
             await self.cog.receipt(interaction, guild, member, out)
@@ -922,9 +1157,14 @@ class ItemAdmin(commands.Cog, name="MoneyItems"):
         p = money.p(ctx)
         lines = [f"`{i}.` **{clean_name(it['name'], 40)}** · {theme.amount(int(it.get('price') or 0))}"
                  + (f" · <@&{it['role']}>" if it.get("role") else "")
+                 + (f" · <#{it['channel']}>" if it.get("channel") else "")
+                 + (f" · {item_type(it)}" if item_type(it) in ("background", "frame", "title") else "")
                  + (f" · {duration(float(it['days']))}" if it.get("days") else "")
                  for i, it in enumerate(items, 1)] or ["No items yet."]
-        lines += ["", f"`{p}shopitem add <price> <name> [@role] [7d]` · `{p}shopitem remove <number>`",
+        lines += ["", f"`{p}shopitem add <price> <name> [@role or #channel] [7d]` · `{p}shopitem remove <number>`",
+                  f"`{p}shopitem background <price> <name>` or `{p}shopitem frame <price> <name>` with a picture "
+                  f"attached · `{p}shopitem title <price> <title>`",
+                  f"`{p}shopitem category <number> <section>` · `{p}shopitem tagline <words>`",
                   "-# Stock, one-each and descriptions are on the dashboard."]
         await ctx.reply(embed=embed(f"🛍️ {theme.shop}: items", "\n".join(lines)),
                         allowed_mentions=discord.AllowedMentions.none())
@@ -943,6 +1183,14 @@ class ItemAdmin(commands.Cog, name="MoneyItems"):
         if m:
             days = float(m.group(1))
             rest = (rest[:m.start()] + rest[m.end():]).strip()
+        channel = None
+        m = re.search(r"<#(\d+)>", rest)
+        if m:
+            channel = ctx.guild.get_channel(int(m.group(1)))
+            rest = (rest[:m.start()] + rest[m.end():]).strip()
+            if channel is None:
+                await ctx.reply(embed=problem("Which channel?", "Pick a channel from this server."))
+                return
         role = None
         m = re.search(r"<@&(\d+)>", rest)
         if m:
@@ -960,16 +1208,97 @@ class ItemAdmin(commands.Cog, name="MoneyItems"):
             await ctx.reply(embed=problem("Name it", f"`{money.p(ctx)}shopitem add 500 Shoutout`"))
             return
         items = [dict(i) for i in items_of(money.conf(ctx.guild.id))]
-        if len(items) >= 20:
-            await ctx.reply(embed=problem("That's plenty", "A shop can have 20 items. Remove one first."))
+        if len(items) >= 30:
+            await ctx.reply(embed=problem("That's plenty", "A shop can have 30 items. Remove one first."))
             return
-        items.append({"id": f"{int(time.time() * 1000):x}", "name": name, "price": value, "role": role.id if role else None,
+        kind = "channel" if channel else ("role" if role else "other")
+        items.append({"id": f"{int(time.time() * 1000):x}", "name": name, "price": value, "type": kind,
+                      "role": role.id if role else None, "channel": channel.id if channel else None,
                       "days": days or 0, "stock": None, "once": False, "about": ""})
         self.bot.storage.update_config(ctx.guild.id, CONFIG, items=items)
         await ctx.reply(embed=embed("Added", f"**{name}** is in the shop for {money.theme(ctx.guild.id).amount(value)}"
                                     + (f" and comes with {role.mention}" if role else "")
+                                    + (f" and opens {channel.mention}" if channel else "")
                                     + (f" for {duration(days)}" if days else "") + ".", OK),
                         allowed_mentions=discord.AllowedMentions.none())
+
+    async def add_cosmetic(self, ctx, kind: str, price: str, name: str, title: str = "") -> None:
+        from .money import parse_amount
+        from .money_cosmetics import BadImage, clean_title, process_image
+        money = self.bot.get_cog("Money")
+        wardrobe = self.bot.get_cog("MoneyWardrobe")
+        value = parse_amount(price)
+        name = clean_name(name, 40)
+        if value is None or not name or wardrobe is None:
+            await ctx.reply(embed=problem("Price and name", f"`{money.p(ctx)}shopitem {kind} 1500 Night City`"))
+            return
+        items = [dict(i) for i in items_of(money.conf(ctx.guild.id))]
+        if len(items) >= 30:
+            await ctx.reply(embed=problem("That's plenty", "A shop can have 30 items. Remove one first."))
+            return
+        entry = {"id": f"{int(time.time() * 1000):x}", "name": name, "price": value, "type": kind, "stock": None,
+                 "once": False, "about": "", "days": 0}
+        if kind == "title":
+            words = clean_title(title or name)
+            if not words:
+                await ctx.reply(embed=problem("Pick other words", "Up to 24 characters, without links, pings or slurs."))
+                return
+            entry["title"] = words
+        else:
+            attachment = next((a for a in getattr(ctx.message, "attachments", []) or []), None)
+            if attachment is None:
+                await ctx.reply(embed=problem("Attach the picture", "Backgrounds: any picture at least 400 pixels wide. "
+                                                                   "Frames: a PNG with a see-through middle."))
+                return
+            try:
+                data, thumb = await asyncio.to_thread(process_image, kind, await attachment.read())
+            except BadImage as error:
+                await ctx.reply(embed=problem("Can't use that picture", str(error)))
+                return
+            entry["asset"] = wardrobe.closet.save_asset(ctx.guild.id, kind, data, thumb)
+        items.append(entry)
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, items=items)
+        await ctx.reply(embed=embed("Added", f"**{name}** is in the shop for "
+                                    f"{money.theme(ctx.guild.id).amount(value)}. People can see it on themselves with "
+                                    f"`{money.p(ctx)}try {name}`.", OK))
+
+    @shopitem.command(name="background", aliases=["bg"], help="Sell a background: <price> <name> + a picture")
+    @moderator("manage_guild")
+    async def item_background(self, ctx: commands.Context, price: str, *, name: str) -> None:
+        await self.add_cosmetic(ctx, "background", price, name)
+
+    @shopitem.command(name="frame", help="Sell an avatar frame: <price> <name> + a see-through PNG")
+    @moderator("manage_guild")
+    async def item_frame(self, ctx: commands.Context, price: str, *, name: str) -> None:
+        await self.add_cosmetic(ctx, "frame", price, name)
+
+    @shopitem.command(name="title", help="Sell a title: <price> <title>")
+    @moderator("manage_guild")
+    async def item_title(self, ctx: commands.Context, price: str, *, title: str) -> None:
+        await self.add_cosmetic(ctx, "title", price, title, title)
+
+    @shopitem.command(name="category", aliases=["section"], help="Put an item in a shop section: <number> <section>")
+    @moderator("manage_guild")
+    async def item_category(self, ctx: commands.Context, number: int, *, section: str = "") -> None:
+        money = self.bot.get_cog("Money")
+        items = [dict(i) for i in items_of(money.conf(ctx.guild.id))]
+        if not 1 <= number <= len(items):
+            await ctx.reply(embed=problem("Which one?", f"See the numbers with `{money.p(ctx)}shopitem`."))
+            return
+        items[number - 1]["category"] = clean_name(section, 30)
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, items=items)
+        where = items[number - 1]["category"] or "its usual section"
+        await ctx.reply(embed=embed("Moved", f"**{items[number - 1]['name']}** is in **{where}** now.", OK))
+
+    @shopitem.command(name="tagline", help="A line under the shop's name")
+    @moderator("manage_guild")
+    async def item_tagline(self, ctx: commands.Context, *, words: str = "") -> None:
+        money = self.bot.get_cog("Money")
+        line = clean_name(words, 80)
+        self.bot.storage.update_config(ctx.guild.id, CONFIG, shop_tagline=line or None)
+        await ctx.reply(embed=embed("Tagline set" if line else "Tagline removed", line or "The shop shows just its name.",
+                                    OK))
+        money._looks.pop(ctx.guild.id, None)
 
     @shopitem.command(name="remove", aliases=["delete"], help="Remove an item by its number")
     @moderator("manage_guild")

@@ -200,7 +200,16 @@ class Levels(commands.Cog):
         if member.bot:
             await ctx.reply(embed=problem("Bots don't level up", "Only people earn XP."))
             return
-        await ctx.reply(embed=self.rank_card(member), allowed_mentions=discord.AllowedMentions.none())
+        card = self.rank_card(member)
+        from .money_cosmetics import add_banner
+        xp, _, _ = self.bot.storage.level_row(member.guild.id, member.id)
+        level, into, need = level_of(xp)
+        place, out_of = self.bot.storage.level_place(member.guild.id, member.id)
+        line = f"Level {level}" + (f" {DOT} #{place} of {out_of}" if xp else "")
+        banner = await add_banner(self.bot, member.guild, member, [card], line,
+                                  (into / need if need else 0, f"{into:,} / {need:,} XP"))
+        extra = {"file": banner} if banner is not None else {}
+        await ctx.reply(embed=card, allowed_mentions=discord.AllowedMentions.none(), **extra)
 
     def board(self, guild, page: int = 1) -> discord.Embed:
         per = 10

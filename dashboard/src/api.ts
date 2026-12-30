@@ -165,8 +165,12 @@ export type Giveaway = {
 export type Giveaways = { on: boolean; giveaways: Giveaway[] };
 export type EcoPerk = { key: string; name: string; about: string; on: boolean; price: number; days: number;
   timed: boolean; available: boolean; why: string; usage: string };
-export type EcoItem = { id?: string; name: string; price: number; about: string; role: string | null; days: number;
-  stock: number | null; once: boolean };
+export type EcoItemType = "role" | "channel" | "background" | "frame" | "title" | "other";
+export type EcoItem = { id?: string; name: string; type: EcoItemType; price: number; about: string; category: string;
+  role: string | null; channel: string | null; asset: number | null; title: string; thumb?: string | null;
+  days: number; stock: number | null; once: boolean };
+export type MyLook = { on: boolean; preview: string | null; shop?: string;
+  owned: { item: string; kind: string; kindName: string; name: string; wearing: boolean }[] };
 export type EcoBounty = { id: number; task: string; reward: number; kind: string; goal: number; paidBy: string;
   until: number; poster: Person };
 export type EcoIdea = { singular: string; plural: string; icon: string; shop: string; style: string; styleName: string;
@@ -183,6 +187,7 @@ export type Economy = {
   items: EcoItem[];
   goal: { id: number; name: string; target: number; raised: number; givers: (Person & { amount: number })[] } | null;
   bounties: EcoBounty[];
+  tagline: string;
 };
 export type StaffRow = Person & { handled: number; claimed: number; closed: number; first_response: number | null;
   rating: number | null; ratings: number };
@@ -476,6 +481,19 @@ export const api = {
     call<Economy>(`/servers/${id}/economy/bounties`, { method: "POST", body: JSON.stringify(body) }),
   removeEconomyBounty: (id: string, bid: number) =>
     call<Economy>(`/servers/${id}/economy/bounties/${bid}`, { method: "DELETE" }),
+  economyAsset: async (id: string, kind: "background" | "frame", file: Blob) => {
+    const res = await fetch(`/api/servers/${encodeURIComponent(id)}/economy/assets?kind=${kind}`, {
+      method: "POST", credentials: "same-origin", body: file,
+      headers: { Accept: "application/json", "Content-Type": file.type || "application/octet-stream",
+        "X-Syke-Request": "1" },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, data.error || "That picture didn't upload. Try another.", data.field);
+    return data as { asset: number; thumb: string };
+  },
+  myLook: (id: string) => get<MyLook>(`/servers/${encodeURIComponent(id)}/me/look`),
+  wear: (id: string, body: { item?: string; slot?: string }) =>
+    call<MyLook>(`/servers/${encodeURIComponent(id)}/me/look`, { method: "PUT", body: JSON.stringify(body) }),
   resetEconomy: (id: string) => call<Economy>(`/servers/${id}/economy/reset`, { method: "POST", body: "{}" }),
   ticketStats: (id: string, days: number) => get<TicketStats>(`/servers/${id}/tickets/stats?days=${days}`),
   autoReplies: (id: string) => get<AutoReplies>(`/servers/${id}/autoreplies`),

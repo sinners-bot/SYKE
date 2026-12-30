@@ -175,6 +175,8 @@ class PublicAPI:
         g(f"{PREFIX}/servers/{{gid}}/me", self.my_page)
         p(f"{PREFIX}/servers/{{gid}}/me/colour", self.my_colour)
         app.router.add_put(f"{PREFIX}/servers/{{gid}}/me/birthday", self.my_birthday)
+        app.router.add_get(f"{PREFIX}/servers/{{gid}}/me/look", self.my_look)
+        app.router.add_put(f"{PREFIX}/servers/{{gid}}/me/look", self.my_wear)
         g(f"{PREFIX}/public/{{gid}}", self.public_boards)
         g(f"{PREFIX}/transcripts/{{tid}}", self.transcript_page)
         from .api_manage import add_routes as manage_routes
@@ -586,6 +588,34 @@ class PublicAPI:
                 return self.json({"error": "That date doesn't exist."}, 422)
         member_api.set_birthday(self.bot.storage, guild.id, uid, value)
         return self.json(member_api.profile(self.bot, guild, member, uid))
+
+    async def my_look(self, request: web.Request) -> web.Response:
+        checked = await self.member_guild(request)
+        if isinstance(checked, web.Response):
+            return checked
+        guild, member, uid = checked
+        return self.json(await member_api.look(self.bot, guild, member))
+
+    async def my_wear(self, request: web.Request) -> web.Response:
+        checked = await self.member_guild(request, changing=True)
+        if isinstance(checked, web.Response):
+            return checked
+        guild, member, uid = checked
+        try:
+            data = await request.json()
+        except ValueError:
+            return self.json({"error": "Bad request."}, 400)
+        wardrobe = self.bot.get_cog("MoneyWardrobe")
+        if wardrobe is None:
+            return self.json({"error": "Cosmetics aren't running right now."}, 503)
+        if data.get("item"):
+            if wardrobe.equip(guild, uid, str(data["item"])) is None:
+                return self.json({"error": "You don't own that."}, 422)
+        elif data.get("slot") in ("background", "frame", "title", "accent"):
+            wardrobe.closet.wear(guild.id, uid, data["slot"], None)
+        else:
+            return self.json({"error": "Bad request."}, 400)
+        return self.json(await member_api.look(self.bot, guild, member))
 
     # public leaderboards
 

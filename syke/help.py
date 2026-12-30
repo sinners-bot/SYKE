@@ -287,8 +287,8 @@ CATALOG: list[Category] = [
         "economy", "🪙", "Economy", EVERYONE,
         "Money in this server's own name and look. People earn it by chatting, hanging out in voice, helping "
         "newcomers, getting reactions and keeping promises, then spend it on perks, trading cards and the shared pot.",
-        ["bal", "give", "richest", "season", "shop", "buy", "perks", "pack", "cards", "pot", "bounty", "economy",
-         "shopitem"],
+        ["bal", "give", "richest", "season", "shop", "buy", "perks", "backgrounds", "frames", "titles", "wardrobe",
+         "equip", "unequip", "try", "pack", "cards", "pot", "bounty", "economy", "shopitem"],
         {
             "bal": "Your wallet as a picture: balance, rank, this season and all time, badges and cards. `bal @someone` "
                    "for theirs.",
@@ -302,6 +302,16 @@ CATALOG: list[Category] = [
                    "`buy voice movie night`, `buy sticky <message>`, `buy request <song>`, `buy pack`, `buy item 1`. "
                    "Every purchase comes with a receipt; failed or turned-down ones are refunded.",
             "perks": "Your active perks and when each one ends.",
+            "backgrounds": "The profile backgrounds for sale, as a gallery: SYKE's own and the ones the admins upload. "
+                           "`buy background <name>`; `buy ownbg` with a picture attached uses your own (staff approve "
+                           "it).",
+            "frames": "The avatar frames for sale. A frame goes around your avatar on your wallet, profile banner, "
+                      "leaderboards and podiums.",
+            "titles": "Titles for sale, plus `buy title <words>` for your own.",
+            "wardrobe": "What you own and wear, on a picture of your wallet. `wardrobe @someone` for theirs.",
+            "equip": "`equip <name>` wears a background, frame, title or card colour you own (`equip #ff7ab6`).",
+            "unequip": "`unequip background`, `frame`, `title`, `colour` or `all`. You keep what you bought.",
+            "try": "`try <name>` shows a cosmetic on your wallet before you buy it.",
             "pack": "Open four trading cards of this server's members, emojis and inside jokes.",
             "cards": "Your collection. `cards list`, `cards view <name>`, `cards trade @someone <yours> for <theirs>`, "
                      "`cards gift @someone <card>`, `cards scrap dupes`, `cards optout` keeps your own card out of "
@@ -314,9 +324,13 @@ CATALOG: list[Category] = [
             "economy": "The money's name and look: `economy suggest` (SYKE picks a theme from the server), `economy "
                        "name Petal | Petals`, `economy icon`, `economy shop`, `economy style`, `economy colour`, "
                        "`economy add/remove @someone <amount>`, `economy reset`.",
-            "shopitem": "The shop's own items: `shopitem add 500 Shoutout [@role] [7d]`, `shopitem remove <number>`.",
+            "shopitem": "The shop's own items: `shopitem add 500 VIP @role 7d`, `shopitem add 800 Lounge #channel 30d`, "
+                        "`shopitem background 1500 <name>` or `shopitem frame 1000 <name>` with a picture attached, "
+                        "`shopitem title 400 <title>`, `shopitem category <number> <section>`, `shopitem tagline "
+                        "<words>`, `shopitem remove <number>`.",
         },
         sections=[("Your money", ["bal", "give", "richest", "season"]), ("Spend it", ["shop", "buy", "perks"]),
+                  ("Your look", ["backgrounds", "frames", "titles", "wardrobe", "equip", "unequip", "try"]),
                   ("Cards", ["pack", "cards"]), ("Together", ["pot", "bounty"]), ("Admins", ["economy", "shopitem"])],
         access_of={"economy": ADMIN, "shopitem": ADMIN},
     ),
@@ -706,6 +720,8 @@ BRIEF = {
     "shop": "Spend your money", "buy": "Buy a perk or item", "perks": "What you've bought", "pack": "Open card pack",
     "cards": "Your trading cards", "pot": "The shared goal", "bounty": "Tasks with rewards",
     "economy": "Name and style the money", "shopitem": "The shop's own items",
+    "backgrounds": "Profile backgrounds", "frames": "Avatar frames", "titles": "Titles for sale",
+    "wardrobe": "Your cosmetics", "equip": "Wear a cosmetic", "unequip": "Take one off", "try": "Try one on",
     "ask": "Ask SYKE anything", "yap": "Let SYKE chime into chats", "talkative": "How often SYKE yaps",
     "guess": "Who said it?", "afflict": "Stick an effect on someone", "puppet": "Script a puppet", "cure": "Remove an effect",
     "afflicted": "Who's afflicted",

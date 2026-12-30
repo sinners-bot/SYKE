@@ -108,8 +108,10 @@ give the top three earners a badge and can reset the money. Everything is also o
 | `!pack` / `!cards` | everyone | Trading cards of the server's members (rarer the more they chat), emojis and lore, plus a Mythic SYKE. `cards list`, `view`, `trade @member <yours> for <theirs>`, `gift`, `scrap dupes`, `optout` |
 | `!pot` | everyone | A goal everyone chips into (`pot give 250`). Admins `pot goal 5000 Movie night`, `pot end` refunds everyone |
 | `!bounty` | everyone | Tasks with a reward: `bounty post 300 <task>` (held from your wallet), `claim <id> <proof>`, `cancel`. Admins `bounty server …` and `bounty auto messages 50 300 #general` (voice, reactions, welcome), which SYKE checks himself |
+| `!backgrounds` / `!frames` / `!titles` | everyone | Cosmetics for sale, as galleries: SYKE's eight backgrounds and eight avatar frames, the admins' uploads and titles. `buy background <name>`, `buy frame <name>`, `buy title <words>`, `buy accent #hex` (card colour), `buy ownbg` with a picture (your own background, staff approve it) |
+| `!wardrobe` / `!equip` / `!unequip` / `!try` | everyone | What you own and wear, wear or take things off, and try a cosmetic on before buying. Your background, frame and title show on your wallet, and on `!profile` and `!rank` as a banner; frames also show on leaderboards and podiums. Members pick what to wear on Your page too |
 | `!economy` | Manage Server | The money's name, icon, shop, style and colour; `suggest`, `add/remove @member <amount>`, `reset` |
-| `!shopitem` | Manage Server | `shopitem add 500 Shoutout [@role] [7d]`, `shopitem remove <n>` |
+| `!shopitem` | Manage Server | Sell anything: `shopitem add 500 VIP @role 7d`, `shopitem add 800 Lounge #channel 30d` (opens the channel to the buyer), `shopitem background 1500 <name>` / `shopitem frame 1000 <name>` with a picture, `shopitem title 400 <title>`, `shopitem category <n> <section>`, `shopitem tagline <words>`, `shopitem remove <n>`. All of it, with stock and one-each limits, is on the dashboard's Economy page |
 
 ### Community tools
 

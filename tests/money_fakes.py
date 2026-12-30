@@ -86,6 +86,7 @@ class Channel:
         self.sent: list = []
         self.members: list = []
         self.parent_id = None
+        self.overwrites: dict = {}
 
     def permissions_for(self, who):
         return discord.Permissions.all()
@@ -100,6 +101,15 @@ class Channel:
 
     def get_partial_message(self, mid):
         return NS(delete=_noop)
+
+    def overwrites_for(self, who):
+        return self.overwrites.get(who.id, discord.PermissionOverwrite())
+
+    async def set_permissions(self, who, overwrite=None, reason=None):
+        if overwrite is None:
+            self.overwrites.pop(who.id, None)
+        else:
+            self.overwrites[who.id] = overwrite
 
 
 class VoiceChannel(Channel):
@@ -198,6 +208,7 @@ async def make_bot(tmp_path):
     from syke.config import load_settings
     from syke.money import Money
     from syke.money_cards import MoneyCards
+    from syke.money_cosmetics import MoneyWardrobe
     from syke.money_goals import MoneyGoals
     from syke.money_shop import MoneyShop
     settings = replace(load_settings(), db_path=str(tmp_path / "m.db"), ai_provider="none", web_enabled=False)
@@ -212,5 +223,6 @@ async def make_bot(tmp_path):
     async def no_image(url):
         return None
     money.image = no_image
-    cogs.update(Money=money, MoneyShop=MoneyShop(bot), MoneyCards=MoneyCards(bot), MoneyGoals=MoneyGoals(bot))
+    cogs.update(Money=money, MoneyShop=MoneyShop(bot), MoneyCards=MoneyCards(bot), MoneyGoals=MoneyGoals(bot),
+                MoneyWardrobe=MoneyWardrobe(bot))
     return bot, cogs

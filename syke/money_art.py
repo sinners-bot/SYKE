@@ -394,6 +394,18 @@ class Kit:
             draw(layer)
             cv.blur_over(layer, radius)
 
+    def border(self) -> None:
+        """Just the style's edge (for pictures drawn over a member's background)."""
+        cv, L = self.cv, self.L
+        if L.style == "gothic":
+            self.frame_gothic((10, 10, cv.w - 10, cv.h - 10))
+        elif L.style == "luxury":
+            cv.rect((14, 14, cv.w - 14, cv.h - 14), outline=rgba(GOLD, 150), width=1.2)
+        elif L.style == "minimal":
+            cv.rect((0, 0, 8, cv.h), fill=rgba(L.accent))
+        elif L.style == "cozy":
+            cv.rrect((12, 12, cv.w - 12, cv.h - 12), 22, outline=rgba(L.text, 60), width=1.2)
+
     def frame_gothic(self, box) -> None:
         cv, L = self.cv, self.L
         x0, y0, x1, y1 = box
@@ -642,10 +654,14 @@ class Kit:
         self.cv.text((cx, cy - 1), str(place), "bold", r * 1.05, fill=(40, 30, 20), anchor="mm")
 
 
-def canvas(look: Look, w: int, h: int, seed: int = 7) -> tuple[Canvas, Kit]:
+def canvas(look: Look, w: int, h: int, seed: int = 7, backdrop: Image.Image | None = None) -> tuple[Canvas, Kit]:
     cv = BlendCanvas(w, h, 2, bg=rgba(look.bg))
     kit = Kit(look, cv)
-    kit.background(seed)
+    if backdrop is not None:
+        apply_backdrop(kit, backdrop)
+        kit.border()
+    else:
+        kit.background(seed)
     return cv, kit
 
 
@@ -660,13 +676,17 @@ def brand(kit: Kit, server: str, right_text: str = "") -> None:
 # ── pictures ────────────────────────────────────────────────────────────────
 
 def wallet_card(look, theme, icon, server, name, avatar, balance, place, total, season_earned, season_name,
-                earned_all, badges, collected) -> bytes:
-    cv, k = canvas(look, 1000, 420, seed=len(name))
+                earned_all, badges, collected, wear=None) -> bytes:
+    wear = wear or {}
+    cv, k = canvas(look, 1000, 420, seed=len(name), backdrop=wear.get("background"))
     brand(k, server, theme.shop)
-    k.avatar(avatar, 118, 182, 62)
+    framed_avatar(k, avatar, 118, 182, 62, wear.get("frame"))
     k.heading((210, 150), name, 40, width=430)
     rank = f"#{place} of {total:,} by balance" if place else "No money yet"
-    k.label((212, 192), rank, 18)
+    rx = 212
+    if wear.get("title"):
+        rx += k.chip(rx, 192, wear["title"], size=14, filled=True) + 10
+    k.label((rx, 192), rank, 18, width=440 - (rx - 212))
     k.amount(210, 248, balance, icon, theme, 66)
     k.label((212, 296), theme.plural, 19, colour=look.text if not look.dark else None)
     # badges: top right
@@ -699,7 +719,9 @@ def leaderboard(look, theme, icon, server, title, rows) -> bytes:
     brand(k, server)
     k.heading((48, 96), title, 46, width=760)
     y = 150
-    for i, (name, value, avatar) in enumerate(rows, 1):
+    for i, row in enumerate(rows, 1):
+        name, value, avatar = row[:3]
+        frame = row[3] if len(row) > 3 else None
         box = (48, y, 952, y + 58)
         k.panel(box, strong=i <= 3)
         if i <= 3:
@@ -707,31 +729,43 @@ def leaderboard(look, theme, icon, server, title, rows) -> bytes:
         else:
             k.label((84, y + 29), str(i), 20, anchor="mm", colour=look.muted, kind="bold")
         x = 120
-        if avatar is not None:
+        if avatar is not None or frame is not None:
             k.avatar(avatar, 140, y + 29, 19, ring=False)
-            x = 172
+            if frame is not None:
+                draw_frame(cv, frame, 140, y + 29, 19, look.accent)
+            x = 176
         k.body_text((x, y + 29), name, 22, width=480)
         k.amount(928, y + 29, value, icon, theme, 26, anchor="rm")
         y += 70
     return cv.png()
 
 
-def shop_card(look, theme, icon, server, items, balance, buyer) -> bytes:
-    """items: [(code, name, price, about, available)]."""
-    n = max(1, len(items))
-    h = 178 + n * 92 + 26
-    cv, k = canvas(look, 1000, h, seed=n + 3)
+def shop_card(look, theme, icon, server, items, balance, buyer, tagline: str = "") -> bytes:
+    """items: [(code, name, price, about, available)]; a row with code None is a section heading."""
+    heads = sum(1 for row in items if row[0] is None)
+    rows = len(items) - heads
+    top = 156 + (30 if tagline else 0)
+    h = top + max(1, rows) * 92 + heads * 50 + 26
+    cv, k = canvas(look, 1000, h, seed=rows + 3)
     brand(k, server, f"{buyer}: {balance:,} {theme.plural}")
     k.heading((48, 100), theme.shop, 52, width=760)
-    y = 156
+    if tagline:
+        k.label((50, 146), tagline, 18, colour=look.text if not look.dark else None, width=900)
+    y = top
     for code, name, price, about, ok in items:
+        if code is None:
+            k.label((52, y + 26), name, 17, colour=look.text if not look.dark else mix(look.accent, (255, 255, 255), 0.5),
+                    kind="bold")
+            k.rule(52 + cv.text_width(clean(name), "bold", 17) + 16, 952, y + 27)
+            y += 50
+            continue
         box = (48, y, 952, y + 78)
         k.panel(box, strong=False)
         k.chip(72, y + 39, code, size=14, filled=ok)
         cw = cv.text_width(clean(code), "bold" if look.style not in ("gothic", "luxury") else "inter", 14) + 14 * 1.4
         x = 72 + cw + 18
         k.body_text((x, y + 27), name, 22, width=560 - cw)
-        k.label((x, y + 55), about if ok else "Not set up here yet", 15, width=600 - cw)
+        k.label((x, y + 55), about if ok else (about or "Not set up here yet"), 15, width=600 - cw)
         if price is None:
             k.label((928, y + 39), "Free", 20, anchor="rm", colour=look.text)
         else:
@@ -739,7 +773,7 @@ def shop_card(look, theme, icon, server, items, balance, buyer) -> bytes:
         if not ok:
             cv.rrect(box, look.radius, fill=rgba(look.bg, 120))
         y += 92
-    if not items:
+    if not rows:
         k.label((500, y + 30), "Nothing for sale yet.", 20, anchor="mm")
     return cv.png()
 
@@ -835,10 +869,11 @@ def season_card(look, theme, icon, server, season_name, rows, note) -> bytes:
     for place, cx, top in order:
         if place > len(rows):
             continue
-        name, earned, avatar = rows[place - 1]
+        name, earned, avatar = rows[place - 1][:3]
+        frame = rows[place - 1][3] if len(rows[place - 1]) > 3 else None
         block = (cx - 110, top + 90, cx + 110, 486)
         k.panel(block, strong=place == 1)
-        k.avatar(avatar, cx, top + 30, 46 if place == 1 else 40)
+        framed_avatar(k, avatar, cx, top + 30, 46 if place == 1 else 40, frame)
         k.medal(cx + 36, top + 62, place, 15)
         k.body_text((cx, top + 122), name, 22, anchor="mm", width=200)
         k.amount(cx, top + 162, earned, icon, theme, 28, anchor="mm")
@@ -1027,3 +1062,279 @@ def preview_all(look_args=((255, 122, 182),)) -> dict[str, bytes]:
                                  9000, [{"place": 1, "label": "November 2026"}], (12, 40))
     return out
 
+
+
+# ── cosmetics: SYKE's own backgrounds and avatar frames ─────────────────────
+
+BACKGROUNDS = {"sunset": "Sunset", "midnight": "Midnight", "aurora": "Aurora", "sakura": "Sakura",
+               "grid": "Synthwave", "marble": "Marble", "ocean": "Ocean", "static": "Static"}
+FRAMES = {"gold": "Gold ring", "neon": "Neon", "petals": "Petals", "stars": "Starlight", "holo": "Holo",
+          "thorns": "Thorns", "pixel": "Pixel", "halo": "Halo"}
+BG_SIZE = (1000, 420)
+
+
+def _vgrad(w: int, h: int, stops: list[tuple[float, tuple]]) -> Image.Image:
+    col = Image.new("RGBA", (1, h))
+    for y in range(h):
+        t = y / max(1, h - 1)
+        for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+            if t0 <= t <= t1:
+                col.putpixel((0, y), rgba(mix(c0, c1, (t - t0) / max(1e-6, t1 - t0))))
+                break
+    return col.resize((w, h))
+
+
+@lru_cache(maxsize=16)
+def builtin_background(key: str) -> Image.Image:
+    """One of SYKE's own backgrounds, drawn in code (1000×420)."""
+    W, H = BG_SIZE
+    rnd = random.Random(key)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    d = ImageDraw.Draw(img, "RGBA")
+    if key == "sunset":
+        img.alpha_composite(_vgrad(W, H, [(0, (52, 20, 84)), (0.45, (214, 72, 110)), (0.75, (255, 150, 90)),
+                                          (1, (255, 206, 120))]))
+        d = ImageDraw.Draw(img, "RGBA")
+        d.ellipse((W * 0.62, H * 0.38, W * 0.62 + 230, H * 0.38 + 230), fill=(255, 226, 150, 235))
+        for i in range(7):
+            y = H * 0.66 + i * 16
+            d.rectangle((0, y, W, y + 5 + i), fill=(52, 20, 84, 150))
+    elif key == "midnight":
+        img.alpha_composite(_vgrad(W, H, [(0, (6, 10, 30)), (1, (28, 30, 74))]))
+        d = ImageDraw.Draw(img, "RGBA")
+        for _ in range(260):
+            x, y, r = rnd.uniform(0, W), rnd.uniform(0, H), rnd.choice((0.6, 0.8, 1.2, 1.8))
+            d.ellipse((x - r, y - r, x + r, y + r), fill=(255, 255, 255, rnd.randrange(90, 255)))
+        d.ellipse((W * 0.78, H * 0.12, W * 0.78 + 90, H * 0.12 + 90), fill=(240, 236, 220, 255))
+        d.ellipse((W * 0.78 + 22, H * 0.12 - 8, W * 0.78 + 112, H * 0.12 + 82), fill=(10, 14, 40, 255))
+    elif key == "aurora":
+        img.alpha_composite(_vgrad(W, H, [(0, (4, 12, 24)), (1, (10, 26, 40))]))
+        glow = Image.new("RGBA", (W // 4, H // 4), (0, 0, 0, 0))
+        g = ImageDraw.Draw(glow, "RGBA")
+        for colour, off in (((60, 255, 170), 0), ((80, 200, 255), 18), ((190, 110, 255), 34)):
+            pts = [(x, glow.height * 0.45 + math.sin(x / 22 + off) * 18 - off * 0.6) for x in range(0, glow.width + 4, 4)]
+            for w in range(10, 0, -2):
+                g.line(pts, fill=(*colour, 18), width=w * 3)
+        img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(5)).resize((W, H), Image.BICUBIC))
+        d = ImageDraw.Draw(img, "RGBA")
+        for _ in range(90):
+            x, y = rnd.uniform(0, W), rnd.uniform(0, H * 0.5)
+            d.point((x, y), fill=(255, 255, 255, rnd.randrange(80, 220)))
+    elif key == "sakura":
+        img.alpha_composite(_vgrad(W, H, [(0, (255, 228, 238)), (1, (255, 196, 214))]))
+        d = ImageDraw.Draw(img, "RGBA")
+        for _ in range(70):
+            x, y, s = rnd.uniform(0, W), rnd.uniform(0, H), rnd.uniform(6, 16)
+            a = rnd.uniform(0, math.pi)
+            pts = [(x + math.cos(a + t) * s * (0.5 if i % 2 else 1), y + math.sin(a + t) * s * (0.5 if i % 2 else 1))
+                   for i, t in enumerate([k * math.pi / 3 for k in range(6)])]
+            d.polygon(pts, fill=(255, 150, 184, rnd.randrange(110, 220)))
+    elif key == "grid":
+        img.alpha_composite(_vgrad(W, H, [(0, (24, 6, 48)), (0.55, (90, 20, 110)), (0.56, (12, 4, 30)), (1, (30, 6, 60))]))
+        d = ImageDraw.Draw(img, "RGBA")
+        d.ellipse((W / 2 - 130, H * 0.55 - 220, W / 2 + 130, H * 0.55 + 40), fill=(255, 120, 180, 230))
+        d.rectangle((0, H * 0.56, W, H), fill=(14, 4, 34, 255))
+        horizon = H * 0.56
+        for i in range(-14, 15):
+            d.line([(W / 2 + i * 18, horizon), (W / 2 + i * 140, H)], fill=(255, 80, 200, 170), width=2)
+        y, step = horizon, 6
+        while y < H:
+            d.line([(0, y), (W, y)], fill=(255, 80, 200, 170), width=2)
+            step *= 1.35
+            y += step
+    elif key == "marble":
+        img.alpha_composite(_vgrad(W, H, [(0, (244, 242, 238)), (1, (226, 222, 216))]))
+        veins = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        v = ImageDraw.Draw(veins, "RGBA")
+        for _ in range(9):
+            x, y = rnd.uniform(-100, W), rnd.uniform(-50, H)
+            pts = []
+            for _ in range(40):
+                x += rnd.uniform(10, 40)
+                y += rnd.uniform(-18, 22)
+                pts.append((x, y))
+            v.line(pts, fill=(150, 140, 132, rnd.randrange(60, 140)), width=rnd.choice((1, 2, 3)))
+        img.alpha_composite(veins.filter(ImageFilter.GaussianBlur(1.2)))
+    elif key == "ocean":
+        img.alpha_composite(_vgrad(W, H, [(0, (120, 210, 240)), (0.5, (30, 120, 200)), (1, (6, 40, 90))]))
+        d = ImageDraw.Draw(img, "RGBA")
+        for i in range(9):
+            y0 = H * 0.3 + i * 34
+            pts = [(x, y0 + math.sin(x / 60 + i) * 8) for x in range(0, W + 10, 10)]
+            d.line(pts, fill=(255, 255, 255, 50 + i * 6), width=3)
+    else:  # static
+        img.alpha_composite(_vgrad(W, H, [(0, (30, 30, 34)), (1, (60, 60, 66))]))
+        d = ImageDraw.Draw(img, "RGBA")
+        for y in range(0, H, 14):
+            for x in range(0, W, 14):
+                r = 1 + 4.5 * ((math.sin(x / 90) + math.cos(y / 70)) * 0.25 + 0.5)
+                d.ellipse((x - r / 2, y - r / 2, x + r / 2, y + r / 2), fill=(230, 230, 236, 120))
+    return img
+
+
+def cover(img: Image.Image, w: int, h: int) -> Image.Image:
+    """Crop and scale an image to fill w×h."""
+    src = img.convert("RGBA")
+    scale = max(w / src.width, h / src.height)
+    nw, nh = max(1, int(src.width * scale + 0.5)), max(1, int(src.height * scale + 0.5))
+    src = src.resize((nw, nh), Image.LANCZOS)
+    x, y = (nw - w) // 2, (nh - h) // 2
+    return src.crop((x, y, x + w, y + h))
+
+
+def draw_frame(cv: Canvas, frame, cx: float, cy: float, r: float, accent=SYKE_GOLD) -> None:
+    """An avatar frame around a circle of radius r: one of SYKE's (by key) or an uploaded see-through picture."""
+    if isinstance(frame, Image.Image):
+        size = r * 2 * 1.42
+        cv.paste(_scaled(frame, size, size, cv.S), cx - size / 2, cy - size / 2)
+        return
+    if frame == "gold":
+        cv.circle(cx, cy, r + 9, outline=(120, 84, 24, 255), width=10)
+        cv.circle(cx, cy, r + 8, outline=(250, 214, 120, 255), width=6)
+        cv.circle(cx, cy, r + 11, outline=(255, 240, 190, 255), width=1.5)
+        for i in range(12):
+            a = i * math.pi / 6
+            x, y = cx + math.cos(a) * (r + 8), cy + math.sin(a) * (r + 8)
+            cv.circle(x, y, 2.4, fill=(255, 246, 210, 255))
+    elif frame == "neon":
+        glow_shape(cv, (cx - r - 12, cy - r - 12, cx + r + 12, cy + r + 12), 9,
+                   lambda c: c.circle(cx, cy, r + 6, outline=rgba(accent, 255), width=5))
+        cv.circle(cx, cy, r + 6, outline=(255, 255, 255, 255), width=2)
+        cv.circle(cx, cy, r + 12, outline=rgba(accent, 200), width=1.5)
+    elif frame == "petals":
+        for i in range(14):
+            a = i * 2 * math.pi / 14
+            x, y = cx + math.cos(a) * (r + 7), cy + math.sin(a) * (r + 7)
+            pr = r * 0.2
+            cv.ellipse((x - pr, y - pr * 0.7, x + pr, y + pr * 0.7), fill=(255, 170, 200, 255))
+            cv.circle(x, y, pr * 0.28, fill=(255, 228, 120, 255))
+        cv.circle(cx, cy, r + 2, outline=(255, 214, 228, 255), width=3)
+    elif frame == "stars":
+        cv.circle(cx, cy, r + 5, outline=(150, 170, 255, 255), width=3)
+        rnd = random.Random(int(r))
+        for i in range(9):
+            a = i * 2 * math.pi / 9 + rnd.uniform(-0.15, 0.15)
+            dist = r + rnd.uniform(9, 17)
+            x, y, s = cx + math.cos(a) * dist, cy + math.sin(a) * dist, rnd.uniform(4, 8)
+            cv.polygon([(x, y - s), (x + s * 0.25, y - s * 0.25), (x + s, y), (x + s * 0.25, y + s * 0.25), (x, y + s),
+                        (x - s * 0.25, y + s * 0.25), (x - s, y), (x - s * 0.25, y - s * 0.25)], fill=(255, 205, 70, 255))
+    elif frame == "holo":
+        size = int((r + 12) * 2 * cv.S)
+        ring = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        steps = 72
+        dd = ImageDraw.Draw(ring)
+        for i in range(steps):
+            colour = hls(i / steps, 0.66, 0.95)
+            dd.pieslice((0, 0, size - 1, size - 1), i * 360 / steps, (i + 1) * 360 / steps + 1, fill=rgba(colour))
+        mask = Image.new("L", (size, size), 0)
+        md = ImageDraw.Draw(mask)
+        md.ellipse((0, 0, size - 1, size - 1), fill=255)
+        inner = int(8 * cv.S)
+        md.ellipse((inner, inner, size - 1 - inner, size - 1 - inner), fill=0)
+        ring.putalpha(mask)
+        cv.paste(ring, cx - r - 12, cy - r - 12)
+        cv.circle(cx, cy, r + 12, outline=(255, 255, 255, 230), width=1.2)
+    elif frame == "thorns":
+        cv.circle(cx, cy, r + 5, outline=(40, 30, 34, 255), width=6)
+        for i in range(16):
+            a = i * 2 * math.pi / 16
+            b1, b2 = a - 0.12, a + 0.12
+            tip = r + 18 if i % 2 else r + 13
+            cv.polygon([(cx + math.cos(b1) * (r + 6), cy + math.sin(b1) * (r + 6)),
+                        (cx + math.cos(a) * tip, cy + math.sin(a) * tip),
+                        (cx + math.cos(b2) * (r + 6), cy + math.sin(b2) * (r + 6))], fill=(40, 30, 34, 255))
+        cv.circle(cx, cy, r + 3, outline=(150, 30, 50, 255), width=2)
+    elif frame == "pixel":
+        step = max(3.0, r / 9)
+        for i in range(-12, 13):
+            for j in range(-12, 13):
+                x, y = i * step, j * step
+                dist = math.hypot(x, y)
+                if r + 2 <= dist <= r + 2 + step * 1.6:
+                    shade = (255, 210, 80) if (i + j) % 2 else (240, 140, 40)
+                    cv.rect((cx + x - step / 2, cy + y - step / 2, cx + x + step / 2, cy + y + step / 2),
+                            fill=rgba(shade))
+    elif frame == "halo":
+        cv.circle(cx, cy, r + 4, outline=(255, 250, 230, 255), width=2.5)
+        glow_shape(cv, (cx - r, cy - r * 1.55, cx + r, cy - r * 1.05), 8,
+                   lambda c: c.ellipse((cx - r * 0.7, cy - r * 1.42, cx + r * 0.7, cy - r * 1.1),
+                                       outline=(255, 226, 120, 255), width=5))
+        cv.ellipse((cx - r * 0.7, cy - r * 1.42, cx + r * 0.7, cy - r * 1.1), outline=(255, 244, 200, 255), width=2.5)
+
+
+def framed_avatar(kit: "Kit", img, cx, cy, r, frame=None) -> None:
+    kit.avatar(img, cx, cy, r, ring=frame is None)
+    if frame is not None:
+        draw_frame(kit.cv, frame, cx, cy, r, kit.L.accent)
+
+
+def apply_backdrop(kit: "Kit", backdrop: Image.Image) -> None:
+    """A member's background, with a scrim so the writing on top stays readable."""
+    cv, L = kit.cv, kit.L
+    W, H = int(cv.w * cv.S), int(cv.h * cv.S)
+    cv.img.alpha_composite(cover(backdrop, W, H))
+    tint = (0, 0, 0) if L.dark else (255, 255, 255)
+    strong, light = (165, 70) if L.dark else (150, 55)
+    cv.img.alpha_composite(hgrad(W, H, rgba(tint, strong), rgba(tint, light)))
+
+
+def gallery(look, theme, icon, server, title, entries) -> bytes:
+    """A grid of cosmetics for sale. entries: [(name, price, kind, art, state)], art = image or frame key."""
+    cols = 3
+    rows = max(1, (len(entries) + cols - 1) // cols)
+    cw, ch, gap = 284, 196, 24
+    W = 48 * 2 + cols * cw + (cols - 1) * gap
+    H = 150 + rows * (ch + gap) + 10
+    cv, k = canvas(look, W, H, seed=len(entries) + 21)
+    brand(k, server, theme.shop)
+    k.heading((48, 96), title, 46, width=W - 96)
+    for i, (name, price, kind, art, state) in enumerate(entries):
+        x, y = 48 + (i % cols) * (cw + gap), 140 + (i // cols) * (ch + gap)
+        k.panel((x, y, x + cw, y + ch), strong=state == "wear")
+        tw, th = cw - 24, 112
+        if kind == "background" and art is not None:
+            thumb = cover(art, int(tw * cv.S), int(th * cv.S))
+            mask = Image.new("L", thumb.size, 0)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, thumb.width - 1, thumb.height - 1), int(10 * cv.S), fill=255)
+            thumb.putalpha(mask)
+            cv.paste(thumb, x + 12, y + 12)
+        elif kind == "frame":
+            k.avatar(None, x + cw / 2, y + 12 + th / 2, 36, ring=False)
+            draw_frame(cv, art, x + cw / 2, y + 12 + th / 2, 36, look.accent)
+        else:
+            k.label((x + cw / 2, y + 12 + th / 2), f"“{clean(name)}”", 22, anchor="mm", colour=look.text,
+                    kind="serif-italic", width=tw)
+        k.body_text((x + 14, y + 148), name, 19, width=cw - 120)
+        if state:
+            k.chip(x + cw - 14, y + 148, "Wearing" if state == "wear" else "Owned", size=12, right=True,
+                   filled=state == "wear")
+        elif price is not None:
+            k.amount(x + cw - 14, y + 148, price, icon, theme, 20, anchor="rm")
+        k.label((x + 14, y + 176), {"background": "Background", "frame": "Avatar frame", "title": "Title"}.get(kind, ""),
+                13)
+    if not entries:
+        k.label((W / 2, 200), "Nothing here yet.", 20, anchor="mm")
+    return cv.png()
+
+
+def profile_banner(look, theme, icon, server, name, avatar, wear, line: str, bar=None, badges=()) -> bytes:
+    """The strip a member's cosmetics put on their profile and rank: their background, framed avatar and title."""
+    W, H = 1000, 300
+    cv, k = canvas(look, W, H, seed=len(name), backdrop=wear.get("background") if wear else None)
+    brand(k, server, theme.shop)
+    framed_avatar(k, avatar, 130, 160, 70, (wear or {}).get("frame"))
+    k.heading((240, 128), name, 42, width=560)
+    x = 242
+    if wear and wear.get("title"):
+        x += k.chip(x, 172, wear["title"], size=15, filled=True) + 12
+    k.label((x, 172), line, 17, width=W - x - 60)
+    if bar is not None:
+        frac, label = bar
+        k.bar((242, 214, 900, 230), frac)
+        k.label((900, 252), label, 15, anchor="rm")
+    y = 108
+    for b in list(badges)[:2]:
+        k.chip(952, y, f"{['', '1st', '2nd', '3rd'][b['place']]} · {b['label']}", right=True, filled=b["place"] == 1,
+               size=13)
+        y += 32
+    return cv.png()

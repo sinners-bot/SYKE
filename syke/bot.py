@@ -95,6 +95,7 @@ from .dashboard import DashboardCog
 from .love import Love
 from .money import Money
 from .money_cards import MoneyCards
+from .money_cosmetics import MoneyWardrobe
 from .money_goals import MoneyGoals
 from .money_shop import ItemAdmin, MoneyShop
 from .tickets import Tickets
@@ -556,6 +557,7 @@ class Syke(commands.Bot):
         await self.add_cog(ItemAdmin(self))
         await self.add_cog(MoneyCards(self))
         await self.add_cog(MoneyGoals(self))
+        await self.add_cog(MoneyWardrobe(self))
         await self.add_cog(DashboardCog(self))
         await self.add_cog(Tickets(self))
         await self.add_cog(Quotes(self))
@@ -2170,7 +2172,12 @@ class Syke(commands.Bot):
         profile.name += name_suffix
         pages = build_pages(profile, avatar_url, demo=self.storage.demo_mode(ctx.guild.id))
         view = ProfileView(self.load_card, timeout=MESSAGE_VIEW_TIMEOUT)
-        message = await ctx.reply(embed=pages["overview"], view=view)
+        from .money_cosmetics import add_banner
+        get_member = getattr(ctx.guild, "get_member", None)
+        member = get_member(profile.user_id) if get_member else None
+        banner = await add_banner(self, ctx.guild, member, list(pages.values()), "Personality report")
+        extra = {"file": banner} if banner is not None else {}
+        message = await ctx.reply(embed=pages["overview"], view=view, **extra)
         if message is not None:
             self.storage.save_card(message.id, ctx.author.id, {k: e.to_dict() for k, e in pages.items()})
 

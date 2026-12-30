@@ -817,9 +817,11 @@ class Money(commands.Cog, name="Money"):
         from . import money_art as art
         look, theme, icon = await self.kit(guild)
         rows = []
+        wardrobe = self.bot.get_cog("MoneyWardrobe")
         for uid, earned in podium:
             member = guild.get_member(uid)
-            rows.append((getattr(member, "display_name", None) or "Someone who left", earned, await self.avatar(member)))
+            rows.append((getattr(member, "display_name", None) or "Someone who left", earned, await self.avatar(member),
+                         wardrobe.frame_of(guild, uid) if wardrobe is not None else None))
         conf = self.conf(guild.id)
         note = f"Money went back to {theme.amount(int(conf.get('start') or 0))} for everyone." if conf.get("reset", True) \
             else "Balances carry over."
@@ -841,17 +843,21 @@ class Money(commands.Cog, name="Money"):
         if who.bot:
             await ctx.reply(embed=problem("Bots don't get paid", "Only people have wallets."))
             return
+        wardrobe = self.bot.get_cog("MoneyWardrobe")
         async with ctx.typing():
             w = self.wallet_of(ctx.guild.id, who.id)
             place, total = self.book.rank(ctx.guild.id, who.id)
             look, theme, icon = await self.kit(ctx.guild)
+            wear = await wardrobe.wear_of(ctx.guild, who.id) if wardrobe is not None else {}
+            if wear.get("accent"):
+                look = await wardrobe.look_for(ctx.guild, wear)
             cards = self.bot.get_cog("MoneyCards")
             collected = await cards.progress(ctx.guild, who.id) if cards is not None else None
             png = await asyncio.to_thread(
                 art.wallet_card, look, theme, icon, ctx.guild.name, who.display_name, await self.avatar(who),
                 w["balance"], place if w["balance"] > 0 else None, total, w["season_earned"],
                 season_label(self.season(ctx.guild.id)), w["earned"],
-                self.book.badges(ctx.guild.id, who.id)[:4], collected)
+                self.book.badges(ctx.guild.id, who.id)[:4], collected, wear)
         card = discord.Embed(colour=discord.Colour.from_rgb(*look.accent))
         card.set_author(name=f"{who.display_name}'s wallet")
         today = self.book.today(ctx.guild.id, who.id, self.day(ctx.guild.id))
@@ -900,10 +906,12 @@ class Money(commands.Cog, name="Money"):
         async with ctx.typing():
             look, theme, icon = await self.kit(ctx.guild)
             shown = []
+            wardrobe = self.bot.get_cog("MoneyWardrobe")
             for i, (uid, value) in enumerate(rows):
                 member = ctx.guild.get_member(uid)
                 name = getattr(member, "display_name", None) or "Someone who left"
-                shown.append((name, value, await self.avatar(member) if i < 3 else None))
+                frame = wardrobe.frame_of(ctx.guild, uid) if wardrobe is not None and i < 3 else None
+                shown.append((name, value, await self.avatar(member) if i < 3 else None, frame))
             title = f"Top earners · {season_label(sid)}" if by_season else "Richest"
             png = await asyncio.to_thread(art.leaderboard, look, theme, icon, ctx.guild.name, title, shown)
         card = discord.Embed(colour=discord.Colour.from_rgb(*look.accent))

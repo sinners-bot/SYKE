@@ -82,3 +82,25 @@ def set_birthday(storage, guild_id: int, user_id: int, value: tuple[int, int] | 
         people[str(user_id)] = list(value)
     data["people"] = people
     storage.set_config(guild_id, "birthdays", data)
+
+
+async def look(bot, guild, member) -> dict:
+    """The member's cosmetics for their page: a picture of their wallet as they look now, and what they own."""
+    import base64
+    wardrobe = bot.get_cog("MoneyWardrobe") if hasattr(bot, "get_cog") else None
+    money = bot.get_cog("Money") if hasattr(bot, "get_cog") else None
+    if wardrobe is None or money is None or not money.on(guild.id):
+        return {"on": False, "preview": None, "owned": []}
+    from .money_cosmetics import KIND_NAMES
+    wear = await wardrobe.wear_of(guild, member.id)
+    png = await wardrobe.wallet_png(guild, member, wear)
+    worn = set(wardrobe.closet.wearing(guild.id, member.id).values())
+    owned = []
+    for o in wardrobe.closet.owned(guild.id, member.id):
+        info = wardrobe.describe(guild, o["item"])
+        if info is None:
+            continue
+        owned.append({"item": o["item"], "kind": info["kind"], "kindName": KIND_NAMES[info["kind"]],
+                      "name": info["name"], "wearing": o["item"] in worn})
+    return {"on": True, "preview": "data:image/png;base64," + base64.b64encode(png).decode(), "owned": owned,
+            "shop": money.theme(guild.id).shop}

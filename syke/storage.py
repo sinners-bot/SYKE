@@ -414,6 +414,30 @@ CREATE TABLE IF NOT EXISTS money_progress (
     value     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (bounty_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS money_assets (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL,
+    kind     TEXT NOT NULL,
+    data     BLOB NOT NULL,
+    thumb    BLOB,
+    at       REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS money_cosmetics (
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    item     TEXT NOT NULL,
+    kind     TEXT NOT NULL,
+    name     TEXT NOT NULL DEFAULT '',
+    at       REAL NOT NULL,
+    PRIMARY KEY (guild_id, user_id, item)
+);
+CREATE TABLE IF NOT EXISTS money_wear (
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    slot     TEXT NOT NULL,
+    item     TEXT NOT NULL,
+    PRIMARY KEY (guild_id, user_id, slot)
+);
 CREATE TABLE IF NOT EXISTS money_badges (
     guild_id INTEGER NOT NULL,
     user_id  INTEGER NOT NULL,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { api, ApiError, type Colour, type Me, type MyPage as Page } from "../api";
+import { api, ApiError, type Colour, type Me, type MyLook, type MyPage as Page } from "../api";
 import { Loading } from "./Servers";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -136,6 +136,8 @@ export default function MyPage({ me }: { me: Me | null }) {
           <span className="help">words chained</span>
         </div>
       </section>
+
+      <Look id={id} />
 
       <section className="block" aria-labelledby="badges-h">
         <h2 className="sub" id="badges-h">
@@ -273,6 +275,69 @@ function Birthday({
           {note}
         </p>
       )}
+    </section>
+  );
+}
+
+
+function Look({ id }: { id: string }) {
+  const [look, setLook] = useState<MyLook | null>(null);
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    let live = true;
+    api.myLook(id).then((l) => live && setLook(l)).catch(() => live && setLook(null));
+    return () => { live = false; };
+  }, [id]);
+  if (!look || !look.on) return null;
+
+  async function wear(body: { item?: string; slot?: string }, what: string) {
+    setBusy(body.item ?? body.slot ?? "");
+    try {
+      setLook(await api.wear(id, body));
+      setNote(what);
+    } catch (e) {
+      setNote((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const kinds = ["background", "frame", "title", "accent"];
+  return (
+    <section className="block my-look" aria-labelledby="look-h">
+      <h2 className="sub" id="look-h">Your look</h2>
+      {look.preview && <img src={look.preview} alt="Your wallet with what you're wearing" width={1000} height={420} />}
+      {look.owned.length === 0 ? (
+        <p className="help">Backgrounds, avatar frames, titles and card colours from {look.shop ?? "the shop"} show
+          here once you buy them (try <code>!backgrounds</code> and <code>!frames</code> in the server).</p>
+      ) : kinds.map((kind) => {
+        const mine = look.owned.filter((o) => o.kind === kind);
+        if (!mine.length) return null;
+        const worn = mine.find((o) => o.wearing);
+        return (
+          <div key={kind}>
+            <p className="help">{mine[0].kindName}</p>
+            <ul>
+              {mine.map((o) => (
+                <li key={o.item}>
+                  <button className={`btn small${o.wearing ? "" : " ghost"}`} type="button" aria-pressed={o.wearing}
+                    disabled={busy !== ""} onClick={() => wear({ item: o.item }, `Wearing ${o.name}.`)}>
+                    {o.name}
+                  </button>
+                </li>
+              ))}
+              {worn && (
+                <li>
+                  <button className="btn small ghost" type="button" disabled={busy !== ""}
+                    onClick={() => wear({ slot: kind }, `Took off ${worn.name}.`)}>None</button>
+                </li>
+              )}
+            </ul>
+          </div>
+        );
+      })}
+      {note && <p className="note ok" role="status">{note}</p>}
     </section>
   );
 }
