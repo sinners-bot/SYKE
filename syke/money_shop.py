@@ -40,7 +40,8 @@ from discord.ext import commands, tasks
 
 from .boosts import Style, apply_style, gradients_allowed, name_problem, parse_style
 from .money import CONFIG, clean_name
-from .moderation import DANGER, OK, WARN, embed, moderator, problem
+from .moderation import DANGER, OK, WARN, moderator
+from .money_style import embed, problem
 from .slurs import count_slurs
 from .style import CardView, result_card
 
@@ -158,6 +159,8 @@ class ReviewButton(discord.ui.DynamicItem[discord.ui.Button], template=r"syke:mo
         return cls(int(match["pid"]), match["yes"] == "y")
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        from .style import HERE
+        HERE.set(interaction.guild)
         cog = interaction.client.get_cog("MoneyShop")
         if cog is None:
             await interaction.response.send_message("The shop isn't running right now.", ephemeral=True)
@@ -855,6 +858,8 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
                                       "money_perks WHERE status = 'active' AND until > 0 AND until < ?", (time.time(),))
         for row in rows:
             perk = self._row(row)
+            from .style import HERE
+            HERE.set(self.bot.get_guild(perk["guild_id"]))
             try:
                 await self.end(perk)
             except Exception:

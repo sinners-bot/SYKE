@@ -33,8 +33,9 @@ import discord
 from discord.ext import commands, tasks
 
 from . import ai
-from .moderation import OK, WARN, embed, moderator, problem
-from .style import CardView, button, result_card
+from .moderation import OK, WARN, moderator
+from .money_style import embed, problem
+from .style import HERE, CardView, button, result_card
 
 log = logging.getLogger("syke.money")
 
@@ -571,6 +572,8 @@ class Money(commands.Cog, name="Money"):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.book = Book(bot.storage)
+        from . import money_style
+        money_style.BOT = bot
         self._last_chat: dict[tuple[int, int], tuple[float, int]] = {}
         self._last_count: dict[tuple[int, int], float] = {}
         self._helped: set[tuple[int, int, int, str]] = set()
@@ -879,6 +882,7 @@ class Money(commands.Cog, name="Money"):
         for guild in list(getattr(self.bot, "guilds", [])):
             if not self.on(guild.id):
                 continue
+            HERE.set(guild)
             try:
                 await self.voice_minute(guild)
             except Exception:
@@ -916,6 +920,7 @@ class Money(commands.Cog, name="Money"):
         for guild in list(getattr(self.bot, "guilds", [])):
             if not self.on(guild.id):
                 continue
+            HERE.set(guild)
             try:
                 await self.roll_season(guild)
             except Exception:

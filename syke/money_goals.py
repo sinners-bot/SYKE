@@ -29,7 +29,8 @@ import discord
 from discord.ext import commands, tasks
 
 from .money import clean_name, parse_amount
-from .moderation import OK, WARN, embed, moderator, problem
+from .moderation import OK, WARN, moderator
+from .money_style import embed, problem
 
 log = logging.getLogger("syke.money.goals")
 
@@ -65,6 +66,8 @@ class ClaimButton(discord.ui.DynamicItem[discord.ui.Button],
         return cls(int(match["bid"]), int(match["uid"]), match["yes"] == "y")
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        from .style import HERE
+        HERE.set(interaction.guild)
         cog = interaction.client.get_cog("MoneyGoals")
         if cog is None:
             await interaction.response.send_message("Bounties aren't running right now.", ephemeral=True)
@@ -507,6 +510,8 @@ class MoneyGoals(commands.Cog, name="MoneyGoals"):
                                       "status, winner, at, until FROM money_bounties WHERE status = 'open' AND until < ?",
                                       (time.time(),))
         for r in rows:
+            from .style import HERE
+            HERE.set(self.bot.get_guild(r[1]))
             with contextlib.suppress(Exception):
                 self.close(self._b(r), "expired")
 

@@ -7,6 +7,8 @@ an emoji, so every reply reads the same way at a glance. Menus are built with Di
 
 from __future__ import annotations
 
+import contextvars
+
 import emoji as emoji_lib
 import discord
 
@@ -20,6 +22,10 @@ GOLD = discord.Colour.from_str("#F5B301")
 PINK = discord.Colour.from_str("#EC4899")
 TEAL = discord.Colour.from_str("#14B8A6")
 SKY = discord.Colour.from_str("#0EA5E9")
+
+# The server the card being built is for (set before each command and each button press), so cards can take on
+# that server's look. See money_style.
+HERE: contextvars.ContextVar = contextvars.ContextVar("syke_here_guild", default=None)
 
 ICONS = {OK.value: "✅", WARN.value: "⚠️", DANGER.value: "❌"}
 
@@ -167,6 +173,10 @@ class CardView(discord.ui.LayoutView):
     `.card` keeps the embed, so code and tests can still read what the card says."""
 
     card: discord.Embed | None = None
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        HERE.set(interaction.guild)
+        return True
 
     def show(self, e: discord.Embed, *buttons, image_first: bool = False, ping: str = "") -> "CardView":
         self.card = e

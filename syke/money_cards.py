@@ -28,7 +28,8 @@ import discord
 from discord.ext import commands
 
 from .money import CONFIG
-from .moderation import OK, WARN, embed, problem
+from .moderation import OK, WARN
+from .money_style import embed, problem
 from .style import CardView, button, result_card
 
 log = logging.getLogger("syke.money.cards")

@@ -28,8 +28,9 @@ import discord
 from discord.ext import commands, tasks
 
 from .money import parse_amount
-from .moderation import OK, WARN, embed, moderator, problem
-from .style import CardView, button, result_card
+from .moderation import OK, WARN, moderator
+from .money_style import embed, problem
+from .style import HERE, CardView, button, result_card
 
 log = logging.getLogger("syke.money.income")
 
@@ -55,36 +56,50 @@ class DropView(CardView):
         self.taken = False
         self.message: discord.Message | None = None
         self.lock = asyncio.Lock()
-        self.card = embed(f"💰 A bag of {theme.plural} dropped!", f"**{theme.amount(amount)}** for whoever grabs it "
-                          "first.")
-        self.show(self.card, button("Grab it", discord.ButtonStyle.success, self.grab))
+        self.opened = time.time()
+        self.card = embed(f"A bag of {theme.plural} dropped",
+                          f"**{theme.amount(amount)}** for whoever grabs it first.\n"
+                          f"-# Gone <t:{int(self.opened + DROP_SECONDS)}:R> if nobody does")
+        self.show(self.card, button("Grab", discord.ButtonStyle.success, self.grab, emoji=_emoji(theme.icon)))
 
     async def grab(self, interaction: discord.Interaction) -> None:
         user = interaction.user
         async with self.lock:
             if self.taken:
-                await interaction.response.send_message("Too slow, someone got it.", ephemeral=True)
+                await interaction.response.send_message("Someone got there first.", ephemeral=True)
                 return
             if getattr(user, "bot", False):
                 return
             money = self.cog.money
             day = money.day(self.guild.id)
             if not money.book.daily(self.guild.id, user.id, day, "dropcount", 1, DROP_GRABS_A_DAY):
-                await interaction.response.send_message(f"You've grabbed {DROP_GRABS_A_DAY} bags today. Leave some "
-                                                        "for the others!", ephemeral=True)
+                await interaction.response.send_message(f"That's your {DROP_GRABS_A_DAY} bags for today. The rest are "
+                                                        "for everyone else.", ephemeral=True)
                 return
             self.taken = True
-        got = money.earn(self.guild.id, user.id, "drop", self.amount, "grabbed a drop")
+        got = money.earn(self.guild.id, user.id, "drop", self.amount, "grabbed a drop") or self.amount
         self.stop()
+        seconds = max(0.0, time.time() - self.opened)
+        bonus = f"\n-# Includes a streak bonus of {got - self.amount:,}" if got > self.amount else ""
         await interaction.response.edit_message(view=result_card(embed(
-            "💰 Grabbed!", f"{user.mention} grabbed **{self.theme.amount(got or self.amount)}**.", OK)))
+            "Grabbed", f"{user.mention} took **{self.theme.amount(got)}** in {seconds:.1f}s.{bonus}")))
 
     async def on_timeout(self) -> None:
         if self.taken or self.message is None:
             return
+        HERE.set(self.guild)
         with contextlib.suppress(discord.HTTPException):
-            await self.message.edit(view=result_card(embed("💨 Gone", f"Nobody grabbed the {self.theme.plural} in time.",
-                                                           WARN)))
+            await self.message.edit(view=result_card(embed(
+                "Gone", f"Nobody grabbed the **{self.theme.amount(self.amount)}** in time.", WARN)))
+
+
+def _emoji(icon: str):
+    """The currency's icon as a button emoji (custom ones included), or nothing if Discord can't show it."""
+    with contextlib.suppress(Exception):
+        e = discord.PartialEmoji.from_str((icon or "").strip())
+        if e.id or (e.name and not e.name.isascii()):
+            return e
+    return None
 
 
 class MoneyIncome(commands.Cog, name="MoneyIncome"):
@@ -149,8 +164,9 @@ class MoneyIncome(commands.Cog, name="MoneyIncome"):
         try:
             rate = max(0.25, min(5.0, float(money.conf(guild.id).get("rate") or 1.0)))
             amount = max(1, round(random.randint(*DROP_AMOUNT) * rate))
-            view = DropView(self, guild, amount, money.theme(guild.id))
             await asyncio.sleep(random.uniform(1.5, 4.0))
+            HERE.set(guild)
+            view = DropView(self, guild, amount, money.theme(guild.id))
             view.message = await channel.send(view=view)
             return view
         except discord.HTTPException:
@@ -165,6 +181,7 @@ class MoneyIncome(commands.Cog, name="MoneyIncome"):
         for guild in list(getattr(self.bot, "guilds", [])):
             if self.money is None or not self.money.on(guild.id):
                 continue
+            HERE.set(guild)
             for step in (self.pay_salaries, self.pay_interest, self.check_invites):
                 try:
                     await step(guild)

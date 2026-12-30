@@ -21,7 +21,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .style import BRAND, WARN, card
+from .style import BRAND, HERE, WARN, card
 from . import vision
 from .human import Human
 from .regular import Regular
@@ -537,7 +537,12 @@ class Syke(commands.Bot):
         except Exception:
             log.exception("Couldn't delete the economy emojis")
 
+    async def _mark_guild(self, ctx: commands.Context) -> None:
+        """Before each command: which server its replies are for (economy cards take on that server's look)."""
+        HERE.set(ctx.guild)
+
     async def setup_hook(self) -> None:
+        self.before_invoke(self._mark_guild)
         ai.set_daily_budget(self.settings.ai_daily_usd)     # hard cap on estimated AI spend per day
         if self.storage.run_once("economy_removed_2026_12"):
             log.info("The old economy is deleted for good: %s", self.storage.remove_economy())

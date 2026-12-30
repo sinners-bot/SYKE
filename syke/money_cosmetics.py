@@ -28,7 +28,8 @@ from collections import OrderedDict
 import discord
 from discord.ext import commands
 
-from .moderation import OK, embed, problem
+from .moderation import OK
+from .money_style import embed, problem
 
 log = logging.getLogger("syke.money.cosmetics")
 

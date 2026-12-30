@@ -104,7 +104,8 @@ async def test_drops_only_in_busy_chats_and_one_winner(tmp_path):
     first, second = Press(guild.get_member(7)), Press(guild.get_member(8))
     await view.grab(first)
     await view.grab(second)
-    assert first.said[0][0] == "edit" and "Too slow" in second.said[0][1]
+    assert first.said[0][0] == "edit" and "got there first" in second.said[0][1]
+    assert "took **120 Coins**" in first.said[0][1]["view"].card.description
     assert m.wallet_of(GID, 7)["balance"] == 220 and m.wallet_of(GID, 8)["balance"] == 100
 
 
@@ -217,3 +218,24 @@ async def test_invite_rewards_need_a_week_a_real_account_and_chat(tmp_path):
     assert status == {20: "paid", 21: "new account"}
     await income.on_member_join(types.SimpleNamespace(bot=False, guild=guild, id=20))   # rejoining pays nobody
     assert await income.check_invites(guild) == 0
+
+
+async def test_economy_cards_take_on_the_server_look(tmp_path):
+    from syke import money_style
+    from syke.style import HERE, WARN
+    bot, cogs, guild = await setup(tmp_path)
+    bot.storage.update_config(GID, CONFIG, singular="Petal", plural="Petals", icon="🌸", style="pastel",
+                              accent=0xFF7AB6)
+    plain = money_style.embed("🏦 Deposited", "**500 Petals** went in.")
+    assert plain.title.startswith("✅") or plain.title == "🏦 Deposited"          # outside a server: as before
+    token = HERE.set(guild)
+    try:
+        card = money_style.embed("🏦 Deposited!", "**500 Petals** went into the bank.")
+        assert card.title == "♡ Deposited" and card.colour.value == 0xFF7AB6
+        assert card.description == "🌸 **500 Petals** went into the bank."
+        oops = money_style.problem("Not enough", "You have **1 Petal**.")
+        assert oops.colour.value not in (0xFF7AB6, WARN.value) and oops.description.startswith("You have 🌸 **1 Petal**")
+        bot.storage.update_config(GID, CONFIG, style="gothic")
+        assert money_style.embed("Bought").title == "✠ Bought"
+    finally:
+        HERE.reset(token)
