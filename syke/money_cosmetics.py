@@ -197,7 +197,8 @@ class MoneyWardrobe(commands.Cog, name="MoneyWardrobe"):
             if kind in ("background", "frame", "title"):
                 out.append({"key": f"item:{item.get('id')}", "kind": kind, "name": item["name"],
                             "price": int(item.get("price") or 0), "source": "item", "asset": item.get("asset"),
-                            "title": item.get("title") or item["name"], "item": item})
+                            "title": item.get("title") or item["name"], "item": item,
+                            "creator": int(item["creator"]) if str(item.get("creator") or "").isdigit() else None})
         return out
 
     def describe(self, guild, key: str) -> dict | None:
@@ -322,7 +323,8 @@ class MoneyWardrobe(commands.Cog, name="MoneyWardrobe"):
             getattr(member, "display_name", None) or getattr(member, "name", "You"), await money.avatar(member),
             w["balance"], place if w["balance"] > 0 else None, total, w["season_earned"],
             season_label(money.season(guild.id)), w["earned"], money.book.badges(guild.id, member.id)[:4], collected,
-            wear)
+            wear, w.get("bank", 0), money.streak_of(guild.id, member.id),
+            _mult(money, guild.id, member.id))
 
     # commands
 
@@ -342,8 +344,10 @@ class MoneyWardrobe(commands.Cog, name="MoneyWardrobe"):
             entries = []
             for c in items[:24]:
                 state = "wear" if c["key"] in worn else ("own" if c["key"] in mine else None)
+                maker = ctx.guild.get_member(c["creator"]) if c.get("creator") else None
                 entries.append((c["name"], c.get("price"), kind, await asyncio.to_thread(self.art_of, ctx.guild, c["key"])
-                                if kind != "title" else None, state))
+                                if kind != "title" else None, state,
+                                f"by {maker.display_name}" if maker is not None else ""))
             look, theme, icon = await money.kit(ctx.guild)
             png = await asyncio.to_thread(art.gallery, look, theme, icon, ctx.guild.name, title, entries)
         p = money.p(ctx)
@@ -436,6 +440,96 @@ class MoneyWardrobe(commands.Cog, name="MoneyWardrobe"):
         await ctx.reply(embed=embed("Taken off", "Back to the plain look." if key == "all"
                                     else f"No {KIND_NAMES[key].lower()} now. You still own it.", OK))
 
+    # members' own designs
+
+    @commands.hybrid_command(name="submit", with_app_command=False, aliases=["sell"],
+                             description="Submit a background or frame you made; you earn a cut of every sale")
+    async def submit(self, ctx: commands.Context, kind: str = "", price: str = "", *, name: str = "") -> None:
+        money = self.money
+        if money is None or not await money.guard(ctx):
+            return
+        from .money import clean_name, parse_amount
+        from .money_shop import review_view
+        shop = self.bot.get_cog("MoneyShop")
+        conf = money.conf(ctx.guild.id)
+        p = money.p(ctx)
+        kind = {"bg": "background", "background": "background", "frame": "frame"}.get(kind.lower())
+        value = parse_amount(price)
+        name = clean_name(name, 40)
+        if not conf.get("submissions", True):
+            await ctx.reply(embed=problem("Submissions are off", "The admins aren't taking designs right now."))
+            return
+        if kind is None or value is None or not name:
+            await ctx.reply(embed=problem("What are you submitting?", f"`{p}submit background 1500 Night City` or "
+                                          f"`{p}submit frame 900 Thorny`, with your picture attached. You earn "
+                                          f"{int(conf.get('royalty') or 0)}% of every sale."))
+            return
+        if not 50 <= value <= 1_000_000:
+            await ctx.reply(embed=problem("Pick another price", "Somewhere from 50 to 1,000,000."))
+            return
+        channel = shop.review_channel(ctx.guild) if shop else None
+        if channel is None:
+            await ctx.reply(embed=problem("Not set up", "The admins need to pick a staff review channel first."))
+            return
+        if len([x for x in shop.perks(ctx.guild.id, ctx.author.id, "pending") if x["kind"] == "submission"]) >= 2:
+            await ctx.reply(embed=problem("Waiting on staff", "You have two designs waiting already."))
+            return
+        attachment = next(iter(getattr(ctx.message, "attachments", []) or []), None)
+        if attachment is None:
+            await ctx.reply(embed=problem("Attach the picture", "Backgrounds: any picture at least 400 pixels wide. "
+                                                               "Frames: a PNG with a see-through middle."))
+            return
+        try:
+            data, thumb = await asyncio.to_thread(process_image, kind, await attachment.read())
+        except BadImage as error:
+            await ctx.reply(embed=problem("Can't use that picture", str(error)))
+            return
+        asset = self.closet.save_asset(ctx.guild.id, kind, data, thumb)
+        pid = shop.record(ctx.guild.id, ctx.author.id, "submission", {"kind": kind, "name": name, "price": value,
+                                                                       "asset": asset}, 0, "pending", 0)
+        theme = money.theme(ctx.guild.id)
+        card = embed(f"🎨 New {KIND_NAMES[kind].lower()} for the shop", f"{ctx.author.mention} made **{name}** and "
+                     f"wants to sell it for {theme.amount(value)}. They'd get {int(conf.get('royalty') or 0)}% of "
+                     "every sale.", OK)
+        filename = "design.png" if kind == "frame" else "design.jpg"
+        card.set_image(url=f"attachment://{filename}")
+        try:
+            await channel.send(embed=card, file=discord.File(io.BytesIO(data), filename=filename),
+                               view=review_view(pid), allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            shop.update(pid, status="refunded")
+            await ctx.reply(embed=problem("Couldn't send it", "SYKE couldn't post in the review channel."))
+            return
+        await ctx.reply(embed=embed("🎨 Sent to staff", f"**{name}** goes in the shop as soon as staff approve it. "
+                                    f"You'll earn {int(conf.get('royalty') or 0)}% of every sale, and you get it "
+                                    "free.", OK))
+
+    @commands.hybrid_command(name="creations", with_app_command=False, aliases=["mycreations", "designs"],
+                             description="Your designs in the shop and what they've earned")
+    async def creations(self, ctx: commands.Context, member: discord.Member | None = None) -> None:
+        money = self.money
+        if money is None or not await money.guard(ctx):
+            return
+        from .money_shop import items_of
+        who = member or ctx.author
+        theme = money.theme(ctx.guild.id)
+        mine = [i for i in items_of(money.conf(ctx.guild.id)) if str(i.get("creator") or "") == str(who.id)]
+        lines = []
+        for item in mine:
+            sold = self.bot.storage._read("SELECT COUNT(*) FROM money_perks WHERE guild_id = ? AND kind = 'item' AND "
+                                          "json_extract(data, '$.item') = ? AND user_id != ?",
+                                          (ctx.guild.id, str(item.get("id")), who.id))[0][0]
+            earned = self.bot.storage._read("SELECT COALESCE(SUM(amount), 0) FROM money_ledger WHERE guild_id = ? AND "
+                                            "user_id = ? AND kind = 'royalty' AND note = ?",
+                                            (ctx.guild.id, who.id, f"royalty item:{item.get('id')}"))[0][0]
+            lines.append(f"**{item['name']}** · {theme.amount(int(item.get('price') or 0))} · sold {sold} · earned "
+                         f"{theme.amount(earned)}")
+        pending = [x for x in self.bot.get_cog("MoneyShop").perks(ctx.guild.id, who.id, "pending")
+                   if x["kind"] == "submission"]
+        lines += [f"**{x['data'].get('name')}** · waiting for staff" for x in pending]
+        await ctx.reply(embed=embed(f"🎨 {who.display_name}'s designs", "\n".join(lines) or
+                                    f"None yet. Make a background or frame and send it with `{money.p(ctx)}submit`."))
+
     @commands.hybrid_command(name="try", with_app_command=False, aliases=["preview", "tryon"],
                              description="See a cosmetic on you before buying it")
     async def try_on(self, ctx: commands.Context, *, name: str) -> None:
@@ -488,3 +582,10 @@ async def add_banner(bot, guild, member, embeds: list, line: str, bar=None) -> d
         with contextlib.suppress(Exception):
             e.set_image(url="attachment://banner.png")
     return discord.File(io.BytesIO(png), filename="banner.png")
+
+
+def _mult(money, guild_id: int, user_id: int) -> float:
+    from .money import streak_multiplier
+    if not money.conf(guild_id).get("streaks", True):
+        return 1.0
+    return streak_multiplier(money.streak_of(guild_id, user_id))

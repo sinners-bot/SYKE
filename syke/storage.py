@@ -322,6 +322,7 @@ CREATE TABLE IF NOT EXISTS money_wallets (
     guild_id      INTEGER NOT NULL,
     user_id       INTEGER NOT NULL,
     balance       INTEGER NOT NULL DEFAULT 0,
+    bank          INTEGER NOT NULL DEFAULT 0,
     earned        INTEGER NOT NULL DEFAULT 0,
     season        TEXT NOT NULL DEFAULT '',
     season_earned INTEGER NOT NULL DEFAULT 0,
@@ -437,6 +438,29 @@ CREATE TABLE IF NOT EXISTS money_wear (
     slot     TEXT NOT NULL,
     item     TEXT NOT NULL,
     PRIMARY KEY (guild_id, user_id, slot)
+);
+CREATE TABLE IF NOT EXISTS money_streaks (
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    last_day TEXT NOT NULL,
+    count    INTEGER NOT NULL DEFAULT 0,
+    best     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS money_once (
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    key      TEXT NOT NULL,
+    at       REAL NOT NULL,
+    PRIMARY KEY (guild_id, user_id, key)
+);
+CREATE TABLE IF NOT EXISTS money_invites (
+    guild_id   INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    first_join REAL NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'pending',
+    inviter    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
 );
 CREATE TABLE IF NOT EXISTS money_badges (
     guild_id INTEGER NOT NULL,

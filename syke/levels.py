@@ -133,12 +133,16 @@ class Levels(commands.Cog):
     async def level_up(self, message: discord.Message, level: int, config: dict) -> None:
         member = message.author
         await self.give_rewards(member, level, config)
+        money = self.bot.get_cog("Money") if hasattr(self.bot, "get_cog") else None
+        paid = money.level_reward(message.guild.id, member.id, level) if money is not None else 0
         where = str(config.get("announce") or "here")
         if where == "channel":
             where = str(config.get("announce_channel") or "here")
         if where == "off":
             return
         text = render(config.get("message") or DEFAULT_MESSAGE, member, level)
+        if paid:
+            text += f"\n-# +{money.theme(message.guild.id).amount(paid)}"
         mentions = discord.AllowedMentions(users=[member], roles=False, everyone=False)
         with contextlib.suppress(discord.HTTPException):
             if where == "dm":

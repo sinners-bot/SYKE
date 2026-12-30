@@ -138,6 +138,21 @@ class MoneyCards(commands.Cog, name="MoneyCards"):
         self._pools[guild.id] = (time.time(), pool)
         return pool
 
+    async def finished_sets(self, guild, user_id: int) -> list[tuple[str, int]]:
+        """Pay for every set they've just completed (once per set). Returns [(set name, paid)]."""
+        money = self.money
+        pool = await self.pool(guild)
+        have = {c["key"] for c in self.owned(guild.id, user_id)}
+        reward = int(money.conf(guild.id).get("set_reward") or 0)
+        out = []
+        for kind, label in SETS:
+            keys = {k for k, c in pool.items() if c["kind"] == kind}
+            if len(keys) >= 3 and keys <= have:
+                paid = money.reward_once(guild.id, user_id, f"set:{kind}", reward, "set", f"finished the {label} set")
+                if paid:
+                    out.append((label, paid))
+        return out
+
     def owned(self, guild_id: int, user_id: int) -> list[dict]:
         rows = self.bot.storage._read("SELECT id, card, rarity, name, serial, at FROM money_cards WHERE guild_id = ? AND "
                                       "user_id = ? ORDER BY id", (guild_id, user_id))
@@ -232,6 +247,8 @@ class MoneyCards(commands.Cog, name="MoneyCards"):
             png = await asyncio.to_thread(art.pack_card, look, theme, ctx.guild.name, drawn)
         lines = [f"**{c['name']}** · {art.RARITY_NAMES[c['rarity']]} #{c['serial']:03d}" + (" · new" if c["new"] else "")
                  for c in pulled]
+        for label, paid in await self.finished_sets(ctx.guild, ctx.author.id):
+            lines.append(f"🎉 **{label} set complete!** +{theme.amount(paid)}")
         card = discord.Embed(title="📦 Pack opened", description="\n".join(lines),
                              colour=discord.Colour.from_rgb(*look.accent))
         card.set_footer(text=f"{theme.amount(price)} · {theme.amount(balance)} left  ·  {money.p(ctx)}cards")
@@ -334,8 +351,10 @@ class MoneyCards(commands.Cog, name="MoneyCards"):
             return
         self.bot.storage._write("UPDATE money_cards SET user_id = ? WHERE id = ? AND user_id = ?",
                                 (member.id, card["id"], ctx.author.id))
-        await ctx.reply(embed=embed("🎁 Card sent", f"{member.mention} got **{card['name']}** #{card['serial']:03d}.",
-                                    OK), allowed_mentions=discord.AllowedMentions(users=[member]))
+        extra = "".join(f"\n🎉 They finished the **{label}** set: +{money.theme(ctx.guild.id).amount(paid)}"
+                        for label, paid in await self.finished_sets(ctx.guild, member.id))
+        await ctx.reply(embed=embed("🎁 Card sent", f"{member.mention} got **{card['name']}** #{card['serial']:03d}."
+                                    + extra, OK), allowed_mentions=discord.AllowedMentions(users=[member]))
 
     @cards.command(name="trade", aliases=["swap"], help="Trade: cards trade @member <your card> for <their card>")
     async def cards_trade(self, ctx: commands.Context, member: discord.Member, *, deal: str) -> None:
@@ -374,9 +393,14 @@ class MoneyCards(commands.Cog, name="MoneyCards"):
                 await interaction.response.edit_message(view=result_card(embed("Trade's off", "One of the cards moved "
                                                                                "since.", WARN)))
                 return
+            done = []
+            theme = money.theme(ctx.guild.id)
+            for who in (ctx.author, member):
+                for label, paid in await self.finished_sets(ctx.guild, who.id):
+                    done.append(f"\n🎉 {who.mention} finished the **{label}** set: +{theme.amount(paid)}")
             await interaction.response.edit_message(view=result_card(embed(
                 "🤝 Traded", f"{ctx.author.mention} got **{theirs['name']}** and {member.mention} got "
-                f"**{mine['name']}**.", OK)))
+                f"**{mine['name']}**." + "".join(done), OK)))
 
         async def decline(interaction: discord.Interaction) -> None:
             if interaction.user.id not in (member.id, ctx.author.id):

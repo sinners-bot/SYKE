@@ -285,16 +285,26 @@ CATALOG: list[Category] = [
     ),
     Category(
         "economy", "🪙", "Economy", EVERYONE,
-        "Money in this server's own name and look. People earn it by chatting, hanging out in voice, helping "
-        "newcomers, getting reactions and keeping promises, then spend it on perks, trading cards and the shared pot.",
-        ["bal", "give", "richest", "season", "shop", "buy", "perks", "backgrounds", "frames", "titles", "wardrobe",
-         "equip", "unequip", "try", "pack", "cards", "pot", "bounty", "economy", "shopitem"],
+        "Money in this server's own name and look. People earn it by chatting (streaks pay more), voice, helping "
+        "newcomers, reactions, levelling up, badges, drops, salaries, invites and bank interest, then spend it on perks, "
+        "cosmetics, trading cards and the shared pot.",
+        ["bal", "give", "richest", "season", "bank", "deposit", "withdraw", "shop", "buy", "perks", "backgrounds",
+         "frames", "titles", "wardrobe", "equip", "unequip", "try", "submit", "creations", "pack", "cards", "pot",
+         "bounty", "economy", "shopitem", "salary"],
         {
             "bal": "Your wallet as a picture: balance, rank, this season and all time, badges and cards. `bal @someone` "
                    "for theirs.",
             "give": "`give @someone 250` sends money (`all`, `half` and `1.5k` work too).",
             "richest": "The richest people right now. `richest season` ranks this season's top earners instead.",
             "season": "When the season ends, who's leading and last season's podium. The top three keep a badge.",
+            "bank": "Your bank and wallet. Banked money earns a little interest every week (up to a cap).",
+            "deposit": "`deposit 500` (or `all`, `half`) moves money from your wallet into the bank.",
+            "withdraw": "`withdraw 500` (or `all`) moves it back into your wallet.",
+            "submit": "`submit background 1500 <name>` or `submit frame 900 <name>` with your picture attached. Once "
+                      "staff approve it, it's in the shop, you get it free, and you earn a cut of every sale.",
+            "creations": "Your designs in the shop: how many sold and what they've earned you.",
+            "salary": "Daily or weekly pay for roles: `salary @Mods 100 daily`, `salary @VIP 500 weekly`, "
+                      "`salary @role off`. With no role it lists them.",
             "shop": "The shop picture with a menu to buy from. It sells the server itself: name colours, your own "
                     "role, a personal emoji, renaming a voice channel, a sticky message, skipping the music queue, card "
                     "packs, plus whatever the admins add.",
@@ -329,10 +339,13 @@ CATALOG: list[Category] = [
                         "`shopitem title 400 <title>`, `shopitem category <number> <section>`, `shopitem tagline "
                         "<words>`, `shopitem remove <number>`.",
         },
-        sections=[("Your money", ["bal", "give", "richest", "season"]), ("Spend it", ["shop", "buy", "perks"]),
-                  ("Your look", ["backgrounds", "frames", "titles", "wardrobe", "equip", "unequip", "try"]),
-                  ("Cards", ["pack", "cards"]), ("Together", ["pot", "bounty"]), ("Admins", ["economy", "shopitem"])],
-        access_of={"economy": ADMIN, "shopitem": ADMIN},
+        sections=[("Your money", ["bal", "give", "richest", "season", "bank", "deposit", "withdraw"]),
+                  ("Spend it", ["shop", "buy", "perks"]),
+                  ("Your look", ["backgrounds", "frames", "titles", "wardrobe", "equip", "unequip", "try", "submit",
+                                 "creations"]),
+                  ("Cards", ["pack", "cards"]), ("Together", ["pot", "bounty"]),
+                  ("Admins", ["economy", "shopitem", "salary"])],
+        access_of={"economy": ADMIN, "shopitem": ADMIN, "salary": ADMIN},
     ),
     Category(
         "community", "🏘️", "Community", EVERYONE,
@@ -722,6 +735,8 @@ BRIEF = {
     "economy": "Name and style the money", "shopitem": "The shop's own items",
     "backgrounds": "Profile backgrounds", "frames": "Avatar frames", "titles": "Titles for sale",
     "wardrobe": "Your cosmetics", "equip": "Wear a cosmetic", "unequip": "Take one off", "try": "Try one on",
+    "bank": "Your savings", "deposit": "Money into the bank", "withdraw": "Money out of the bank",
+    "submit": "Sell your own design", "creations": "Your designs' sales", "salary": "Pay for roles",
     "ask": "Ask SYKE anything", "yap": "Let SYKE chime into chats", "talkative": "How often SYKE yaps",
     "guess": "Who said it?", "afflict": "Stick an effect on someone", "puppet": "Script a puppet", "cure": "Remove an effect",
     "afflicted": "Who's afflicted",

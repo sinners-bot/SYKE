@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Sparkles, Trash2 } from "lucide-react";
-import { api, type EcoIdea, type EcoItem, type EcoItemType, type Economy, type Section } from "../api";
+import { api, type EcoIdea, type EcoItem, type EcoItemType, type EcoSalary, type Economy, type Section }
+  from "../api";
 import { useServer } from "../layout/ServerLayout";
 import { Card, Empty, Failed, Note, PageHead, Power, Skeleton, Stat, Toggle, type Notice, fmt, until, useLoad }
   from "../ui/kit";
@@ -32,6 +33,14 @@ export default function EconomyPage() {
   }
 
   const section = settings?.sections.find((s) => s.key === "economy");
+  const earning = settings?.sections.find((s) => s.key === "earning");
+  async function saved(next: Section) {
+    if (!settings) return;
+    const fresh = { ...settings, sections: settings.sections.map((s) => (s.key === next.key ? next : s)) };
+    cache.set(id, fresh);
+    setSettings(fresh);
+    setData(await api.economy(id));
+  }
 
   return (
     <>
@@ -57,18 +66,20 @@ export default function EconomyPage() {
             <Stat label="Season" value={data.season.length === "off" ? "None" : data.season.label}
               hint={data.season.ends ? `ends ${until(data.season.ends)}` : "money never resets"} />
           </div>
+          {earning && settings && (
+            <Card title="Ways to earn" sub="On top of chatting, voice, helping newcomers, reactions, kept promises, quiz
+              wins and birthdays.">
+              <SectionForm bare serverId={id} section={earning} settings={settings} onSaved={saved} />
+            </Card>
+          )}
+          <Salaries data={data} id={id} onData={setData} say={say} />
           <Perks data={data} id={id} onData={setData} say={say} />
           <Items data={data} id={id} onData={setData} say={say} />
           <Pot data={data} id={id} onData={setData} say={say} />
           <Bounties data={data} id={id} onData={setData} say={say} />
           {section && settings && (
-            <Card title="Settings" sub="The money's name, how fast people earn, seasons and where SYKE posts.">
-              <SectionForm bare serverId={id} section={section} settings={settings} onSaved={async (next: Section) => {
-                const fresh = { ...settings, sections: settings.sections.map((s) => (s.key === next.key ? next : s)) };
-                cache.set(id, fresh);
-                setSettings(fresh);
-                setData(await api.economy(id));
-              }} />
+            <Card title="The basics" sub="The money's name, how fast people earn, seasons and where SYKE posts.">
+              <SectionForm bare serverId={id} section={section} settings={settings} onSaved={saved} />
             </Card>
           )}
           <Card title="Start over" sub="Delete every wallet in the server. Cards, badges and perks stay.">
@@ -144,6 +155,78 @@ function Look({ data, id, onData, say }: Part) {
           ))}
         </ul>
       )}
+    </Card>
+  );
+}
+
+type SalaryRow = { role: string; amount: string; period: "daily" | "weekly" };
+
+function Salaries({ data, id, onData, say }: Part) {
+  const { me } = useServer();
+  const { settings } = useSettings(id, me);
+  const start = () => data.salaries.map((x) => ({ role: x.role, amount: String(x.amount), period: x.period }));
+  const [rows, setRows] = useState<SalaryRow[]>(start);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setRows(start()), [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = JSON.stringify(rows) !== JSON.stringify(start());
+  const roles = (settings?.roles ?? []).filter((r) => r.name !== "@everyone");
+  const edit = (i: number, patch: Partial<SalaryRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  async function save() {
+    setBusy(true);
+    try {
+      const salaries: EcoSalary[] = rows.filter((r) => r.role).map((r) => ({ role: r.role,
+        amount: Number(r.amount) || 0, period: r.period }));
+      onData(await api.economySalaries(id, salaries));
+      say(true, "Salaries saved.");
+    } catch (e) {
+      say(false, (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Role salaries" sub={`Pay roles like Mods, VIPs or Boosters every day or week, in
+      ${data.theme.plural}.`}>
+      {rows.length === 0 && <Empty title="No salaries yet" />}
+      <ul className="eco-items">
+        {rows.map((row, i) => (
+          <li key={i}>
+            <label className="grow">
+              <span>Role</span>
+              <select value={row.role} onChange={(e) => edit(i, { role: e.target.value })}>
+                <option value="">Pick a role</option>
+                {roles.map((r) => <option key={r.id} value={r.id}>@{r.name}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>Pay</span>
+              <input type="number" min={1} inputMode="numeric" value={row.amount}
+                onChange={(e) => edit(i, { amount: e.target.value })} />
+            </label>
+            <label>
+              <span>Every</span>
+              <select value={row.period} onChange={(e) => edit(i, { period: e.target.value as SalaryRow["period"] })}>
+                <option value="daily">Day</option>
+                <option value="weekly">Week</option>
+              </select>
+            </label>
+            <button className="icon-btn" type="button" aria-label="Remove this salary"
+              onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 size={16} aria-hidden="true" /></button>
+          </li>
+        ))}
+      </ul>
+      <div className="row-actions">
+        <button className="btn small ghost" type="button" disabled={rows.length >= 15}
+          onClick={() => setRows([...rows, { role: "", amount: "100", period: "daily" }])}>
+          <Plus size={15} aria-hidden="true" /> Add a salary
+        </button>
+      </div>
+      <div className={`savebar${dirty ? " dirty" : ""}`}>
+        <button className="btn" type="button" disabled={!dirty || busy} onClick={save}>
+          {busy ? "Saving…" : dirty ? "Save salaries" : "No changes"}</button>
+      </div>
     </Card>
   );
 }
@@ -314,6 +397,9 @@ function Items({ data, id, onData, say }: Part) {
             )}
             {(row.type === "background" || row.type === "frame") && (
               <span className="eco-upload">
+                {data.items.find((x) => x.id === row.id)?.creator && (
+                  <span className="muted small">by {data.items.find((x) => x.id === row.id)?.creator}</span>
+                )}
                 {row.thumb && <img src={row.thumb} alt="" className={row.type === "frame" ? "frame" : ""} />}
                 <label className="btn small ghost">
                   {uploading === i ? "Uploading…" : row.asset ? "Replace picture" : "Upload picture"}

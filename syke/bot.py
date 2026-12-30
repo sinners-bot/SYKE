@@ -96,6 +96,7 @@ from .love import Love
 from .money import Money
 from .money_cards import MoneyCards
 from .money_cosmetics import MoneyWardrobe
+from .money_income import MoneyIncome
 from .money_goals import MoneyGoals
 from .money_shop import ItemAdmin, MoneyShop
 from .tickets import Tickets
@@ -558,6 +559,7 @@ class Syke(commands.Bot):
         await self.add_cog(MoneyCards(self))
         await self.add_cog(MoneyGoals(self))
         await self.add_cog(MoneyWardrobe(self))
+        await self.add_cog(MoneyIncome(self))
         await self.add_cog(DashboardCog(self))
         await self.add_cog(Tickets(self))
         await self.add_cog(Quotes(self))

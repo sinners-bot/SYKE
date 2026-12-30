@@ -8,7 +8,6 @@ person) or right after a counted event. Badges unlock quietly and are shown in W
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import time
 from dataclasses import dataclass
@@ -151,9 +150,13 @@ class Achievements(commands.Cog, name="Achievements"):
         except Exception:
             log.exception("achievement check failed")
             return []
+        money = self.bot.get_cog("Money") if hasattr(self.bot, "get_cog") else None
         for badge in new:                  # never announced, but SYKE knows
             awareness.note(self.bot, guild.id, f"{getattr(member, 'display_name', 'someone')} unlocked the "
                                                f"{badge.emoji} {badge.name} badge")
+            if money is not None:          # and each badge pays once
+                money.reward_once(guild.id, member.id, f"badge:{badge.key}",
+                                  int(money.conf(guild.id).get("badge_reward") or 0), "badge", f"badge {badge.name}")
         return new
 
     def badge_line(self, guild_id: int, user_id: int, since: float = 0.0) -> str:

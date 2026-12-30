@@ -209,6 +209,7 @@ async def make_bot(tmp_path):
     from syke.money import Money
     from syke.money_cards import MoneyCards
     from syke.money_cosmetics import MoneyWardrobe
+    from syke.money_income import MoneyIncome
     from syke.money_goals import MoneyGoals
     from syke.money_shop import MoneyShop
     settings = replace(load_settings(), db_path=str(tmp_path / "m.db"), ai_provider="none", web_enabled=False)
@@ -224,5 +225,5 @@ async def make_bot(tmp_path):
         return None
     money.image = no_image
     cogs.update(Money=money, MoneyShop=MoneyShop(bot), MoneyCards=MoneyCards(bot), MoneyGoals=MoneyGoals(bot),
-                MoneyWardrobe=MoneyWardrobe(bot))
+                MoneyWardrobe=MoneyWardrobe(bot), MoneyIncome=MoneyIncome(bot))
     return bot, cogs

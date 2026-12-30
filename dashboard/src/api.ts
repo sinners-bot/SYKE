@@ -168,6 +168,7 @@ export type EcoPerk = { key: string; name: string; about: string; on: boolean; p
 export type EcoItemType = "role" | "channel" | "background" | "frame" | "title" | "other";
 export type EcoItem = { id?: string; name: string; type: EcoItemType; price: number; about: string; category: string;
   role: string | null; channel: string | null; asset: number | null; title: string; thumb?: string | null;
+  creator?: string | null;
   days: number; stock: number | null; once: boolean };
 export type MyLook = { on: boolean; preview: string | null; shop?: string;
   owned: { item: string; kind: string; kindName: string; name: string; wearing: boolean }[] };
@@ -188,7 +189,9 @@ export type Economy = {
   goal: { id: number; name: string; target: number; raised: number; givers: (Person & { amount: number })[] } | null;
   bounties: EcoBounty[];
   tagline: string;
+  salaries: EcoSalary[];
 };
+export type EcoSalary = { role: string; amount: number; period: "daily" | "weekly" };
 export type StaffRow = Person & { handled: number; claimed: number; closed: number; first_response: number | null;
   rating: number | null; ratings: number };
 export type TicketStats = {
@@ -494,6 +497,8 @@ export const api = {
   myLook: (id: string) => get<MyLook>(`/servers/${encodeURIComponent(id)}/me/look`),
   wear: (id: string, body: { item?: string; slot?: string }) =>
     call<MyLook>(`/servers/${encodeURIComponent(id)}/me/look`, { method: "PUT", body: JSON.stringify(body) }),
+  economySalaries: (id: string, salaries: EcoSalary[]) =>
+    call<Economy>(`/servers/${id}/economy/salaries`, { method: "PUT", body: JSON.stringify({ salaries }) }),
   resetEconomy: (id: string) => call<Economy>(`/servers/${id}/economy/reset`, { method: "POST", body: "{}" }),
   ticketStats: (id: string, days: number) => get<TicketStats>(`/servers/${id}/tickets/stats?days=${days}`),
   autoReplies: (id: string) => get<AutoReplies>(`/servers/${id}/autoreplies`),

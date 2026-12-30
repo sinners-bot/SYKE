@@ -76,30 +76,30 @@ async def test_buying_wearing_and_trying_on(tmp_path):
     shop, wardrobe, money = cogs["MoneyShop"], cogs["MoneyWardrobe"], cogs["Money"]
     ada = guild.get_member(7)
     keys = {c["key"] for c in wardrobe.catalogue(guild)}
-    assert {"bg:sunset", "frame:gold"} <= keys
+    assert {"bg:beach", "frame:laurel", "bg:cavern", "frame:retro"} <= keys
     out = await shop.buy_named_cosmetic(guild, ada, "background", "sun")
     assert out.ok and money.wallet_of(GID, 7)["balance"] == 10_100 - 1500
     out = await shop.buy_named_cosmetic(guild, ada, "background", "Sunset")
     assert out.ok and out.title == "You already own it" and money.wallet_of(GID, 7)["balance"] == 10_100 - 1500
-    await shop.buy_named_cosmetic(guild, ada, "frame", "holo")
+    await shop.buy_named_cosmetic(guild, ada, "frame", "crystal")
     out = await shop.buy_title(guild, ada, "Night Owl @everyone")
     assert out.ok and wardrobe.closet.owns(GID, 7, "title:Night Owl")
     out = await shop.buy_accent(guild, ada, "#ff7ab6")
     assert out.ok
     wear = await wardrobe.wear_of(guild, 7)
-    assert wear["frame"] == "holo" and wear["title"] == "Night Owl" and wear["accent"] == (255, 122, 182)
+    assert wear["frame"] == "crystal" and wear["title"] == "Night Owl" and wear["accent"] == (255, 122, 182)
     assert wear["background"].size == (1000, 420)
     ctx = Ctx(guild, ada)
     await wardrobe.unequip.callback(wardrobe, ctx, "frame")
     assert "frame" not in await wardrobe.wear_of(guild, 7)
-    await wardrobe.equip_cmd.callback(wardrobe, ctx, name="holo")
-    assert (await wardrobe.wear_of(guild, 7))["frame"] == "holo"
-    await wardrobe.equip_cmd.callback(wardrobe, ctx, name="marble")
+    await wardrobe.equip_cmd.callback(wardrobe, ctx, name="crystal")
+    assert (await wardrobe.wear_of(guild, 7))["frame"] == "crystal"
+    await wardrobe.equip_cmd.callback(wardrobe, ctx, name="desert")
     assert "don't own" in ctx.replies[-1].title
-    await wardrobe.try_on.callback(wardrobe, ctx, name="marble")
+    await wardrobe.try_on.callback(wardrobe, ctx, name="desert")
     assert ctx.sent[-1]["file"].filename == "try.png"
     await wardrobe.wardrobe.callback(wardrobe, ctx)
-    assert ctx.sent[-1]["file"].filename == "wardrobe.png" and "Holo ✓" in ctx.replies[-1].description
+    assert ctx.sent[-1]["file"].filename == "wardrobe.png" and "Crystal ✓" in ctx.replies[-1].description
     await wardrobe.backgrounds.callback(wardrobe, ctx)
     assert ctx.sent[-1]["file"].filename == "backgrounds.png"
     await money.bal.callback(money, ctx)
@@ -162,13 +162,13 @@ async def test_banners_only_for_people_wearing_something(tmp_path):
     ada = guild.get_member(7)
     page = types.SimpleNamespace(image=None, set_image=lambda url: setattr(page, "image", url))
     assert await add_banner(bot, guild, ada, [page], "Level 3") is None and page.image is None
-    await cogs["MoneyShop"].buy_named_cosmetic(guild, ada, "frame", "gold")
+    await cogs["MoneyShop"].buy_named_cosmetic(guild, ada, "frame", "laurel")
     file = await add_banner(bot, guild, ada, [page], "Level 3", (0.5, "50 / 100 XP"))
     assert file.filename == "banner.png" and page.image == "attachment://banner.png"
     shown = []
     for uid in (7, 8):
         shown.append(cogs["MoneyWardrobe"].frame_of(guild, uid))
-    assert shown == ["gold", None]
+    assert shown == ["laurel", None]
 
 
 async def test_shop_item_commands(tmp_path):

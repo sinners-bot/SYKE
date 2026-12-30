@@ -4,6 +4,7 @@
     POST   /servers/{id}/economy/suggest         SYKE's theme ideas, each with a preview
     POST   /servers/{id}/economy/theme           use one {singular, plural, icon, shop, style}
     PUT    /servers/{id}/economy/perks           {key: {on, price, days}}
+    PUT    /servers/{id}/economy/salaries        [{role, amount, period: daily|weekly}]
     PUT    /servers/{id}/economy/items           [{id?, name, type, price, about, category, role, channel, asset,
                                                     title, days, stock, once}]
     POST   /servers/{id}/economy/assets?kind=    the picture as the body (background or frame) → {asset, thumb}
@@ -25,7 +26,7 @@ from .money import CONFIG, STYLE_NAMES, STYLES, clean_name, offline_themes, ai_t
     plural_of
 from .money_shop import PERKS, duration, item_type, items_of, perk_conf
 
-MAX_ITEMS = 30
+MAX_ITEMS = 60
 TYPES = ("role", "channel", "background", "frame", "title", "other")
 MAX_PRICE = 1_000_000_000
 
@@ -99,7 +100,9 @@ def add_routes(api, app, guarded) -> None:
             thumb = wardrobe.closet.thumb(int(i["asset"])) if wardrobe is not None and str(i.get("asset") or "").isdigit() \
                 else None
             kind = item_type(i)
+            maker = guild.get_member(int(i["creator"])) if str(i.get("creator") or "").isdigit() else None
             items.append({"id": str(i.get("id")), "name": i["name"], "type": kind, "price": int(i.get("price") or 0),
+                          "creator": getattr(maker, "display_name", None) if i.get("creator") else None,
                           "about": i.get("about") or "", "category": i.get("category") or "",
                           "role": str(i["role"]) if i.get("role") else None,
                           "channel": str(i["channel"]) if i.get("channel") else None,
@@ -128,6 +131,8 @@ def add_routes(api, app, guarded) -> None:
                        "reset": bool(conf.get("reset", True))},
             "perks": perks, "items": items, "goal": goal, "bounties": bounties,
             "tagline": conf.get("shop_tagline") or "",
+            "salaries": [{"role": str(x["role"]), "amount": x["amount"], "period": x["period"]}
+                         for x in (bot.get_cog("MoneyIncome").salaries(guild.id) if bot.get_cog("MoneyIncome") else [])],
         }
 
     async def suggest(request, guild, uid, body):
@@ -228,7 +233,8 @@ def add_routes(api, app, guarded) -> None:
                     raise Problem("Up to 24 characters, without links, pings or slurs.", f"items.{n}.title")
             stock = item.get("stock")
             iid = str(item.get("id") or f"{int(time.time() * 1000) + n:x}")
-            items.append({"id": iid, "name": name, "type": kind,
+            creator = old.get(iid, {}).get("creator")          # who made it can't be changed from here
+            items.append({"id": iid, "name": name, "type": kind, "creator": creator,
                           "price": _int(item.get("price"), f"items.{n}.price", 0, MAX_PRICE),
                           "about": clean_name(str(item.get("about") or ""), 80),
                           "category": clean_name(str(item.get("category") or ""), 30), "role": role,
@@ -271,6 +277,26 @@ def add_routes(api, app, guarded) -> None:
         aid = wardrobe.closet.save_asset(guild.id, kind, picture, thumb)
         return {"asset": aid, "thumb": ("data:image/" + ("png" if kind == "frame" else "jpeg") + ";base64,"
                                         + base64.b64encode(thumb).decode())}
+
+    async def salaries_put(request, guild, uid, body):
+        raw = body.get("salaries")
+        if not isinstance(raw, list) or len(raw) > 15:
+            raise Problem("Up to 15 roles can have a salary.", "salaries")
+        out, seen = [], set()
+        for n, row in enumerate(raw):
+            rid = int(row["role"]) if isinstance(row, dict) and str(row.get("role") or "").isdigit() else 0
+            if guild.get_role(rid) is None:
+                raise Problem("Pick a role from this server.", f"salaries.{n}.role")
+            if rid in seen:
+                raise Problem("That role is in the list twice.", f"salaries.{n}.role")
+            seen.add(rid)
+            period = "weekly" if row.get("period") == "weekly" else "daily"
+            out.append({"role": rid, "amount": _int(row.get("amount"), f"salaries.{n}.amount", 1, 1_000_000),
+                        "period": period})
+        bot.storage.update_config(guild.id, CONFIG, salaries=out)
+        await audit(api, guild, uid, "Economy salaries",
+                    [f"<@&{x['role']}>: {x['amount']:,} {x['period']}" for x in out] or ["No salaries"])
+        return await state(request, guild, uid, body)
 
     async def goal_post(request, guild, uid, body):
         _, _, goals = cogs()
@@ -339,6 +365,7 @@ def add_routes(api, app, guarded) -> None:
     r.add_put(f"{prefix}/perks", guarded(perks_put, True))
     r.add_put(f"{prefix}/items", guarded(items_put, True))
     r.add_post(f"{prefix}/assets", guarded(asset_post, True, raw=True))
+    r.add_put(f"{prefix}/salaries", guarded(salaries_put, True))
     r.add_post(f"{prefix}/goal", guarded(goal_post, True))
     r.add_delete(f"{prefix}/goal", guarded(goal_delete, True))
     r.add_post(f"{prefix}/bounties", guarded(bounty_post, True))

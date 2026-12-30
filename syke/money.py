@@ -52,13 +52,31 @@ DEFAULTS: dict = {
     "singular": "Coin", "plural": "Coins", "icon": "🪙", "shop": "The Shop", "style": "auto", "accent": None,
     "rate": 1.0, "start": 100, "season": "month", "reset": True, "announce_channel": None,
     "noearn_channels": [], "noearn_roles": [],
+    "streaks": True, "levelup_reward": 25, "badge_reward": 250, "set_reward": 1000,
+    "drops": True, "drop_rate": "normal", "drop_channels": [],
+    "salaries": [], "salary_active": True,
+    "submissions": True, "royalty": 30,
+    "invite_reward": 500, "invite_min_age": 14, "invite_messages": 5,
+    "interest": 2, "interest_cap": 500,
 }
+# Chatting on days in a row raises what these sources pay (and their caps).
+STREAK_TIERS = ((30, 2.0), (14, 1.75), (7, 1.5), (3, 1.2))
+STREAK_SOURCES = ("chat", "voice", "reaction", "welcome", "promise", "quiz")
+
+
+def streak_multiplier(days: int) -> float:
+    for need, mult in STREAK_TIERS:
+        if days >= need:
+            return mult
+    return 1.0
 
 # What each source pays (before the server's rate) and the most it pays a person in a day.
 EARN = {
     "chat": ((2, 5), 300), "voice": ((2, 2), 240), "welcome": ((15, 15), 75), "reaction": ((1, 1), 50),
     "promise": ((25, 25), 75), "quiz": ((20, 20), 100), "birthday": ((250, 250), 250), "bounty": ((0, 0), 0),
+    "drop": ((0, 0), 0),
 }
+UNCAPPED = ("bounty", "drop")
 CHAT_COOLDOWN = 60.0
 NEWCOMER_DAYS = 7
 MAX_AMOUNT = 1_000_000_000
@@ -214,12 +232,12 @@ class Book:
         return self.storage._lock
 
     def wallet(self, guild_id: int, user_id: int) -> dict:
-        rows = self.storage._read("SELECT balance, earned, season, season_earned FROM money_wallets "
+        rows = self.storage._read("SELECT balance, earned, season, season_earned, bank FROM money_wallets "
                                   "WHERE guild_id = ? AND user_id = ?", (guild_id, user_id))
         if not rows:
-            return {"balance": 0, "earned": 0, "season": "", "season_earned": 0, "new": True}
-        b, e, s, se = rows[0]
-        return {"balance": b, "earned": e, "season": s, "season_earned": se, "new": False}
+            return {"balance": 0, "earned": 0, "season": "", "season_earned": 0, "bank": 0, "new": True}
+        b, e, s, se, bank = rows[0]
+        return {"balance": b, "earned": e, "season": s, "season_earned": se, "bank": bank, "new": False}
 
     def balance(self, guild_id: int, user_id: int) -> int:
         return self.wallet(guild_id, user_id)["balance"]
@@ -322,20 +340,21 @@ class Book:
                 "SELECT user_id, season_earned FROM money_wallets WHERE guild_id = ? AND season = ? AND "
                 "season_earned > 0 ORDER BY season_earned DESC, user_id LIMIT ?", (guild_id, season, limit))]
         return [(u, v) for u, v in self.storage._read(
-            "SELECT user_id, balance FROM money_wallets WHERE guild_id = ? AND balance > 0 "
-            "ORDER BY balance DESC, user_id LIMIT ?", (guild_id, limit))]
+            "SELECT user_id, balance + bank FROM money_wallets WHERE guild_id = ? AND balance + bank > 0 "
+            "ORDER BY balance + bank DESC, user_id LIMIT ?", (guild_id, limit))]
 
     def rank(self, guild_id: int, user_id: int) -> tuple[int, int]:
-        """(their place by balance, how many wallets have money)."""
-        bal = self.balance(guild_id, user_id)
+        """(their place by money, wallet and bank together; how many people have money)."""
+        w = self.wallet(guild_id, user_id)
+        mine = w["balance"] + w["bank"]
         above, total = self.storage._read(
-            "SELECT SUM(CASE WHEN balance > ? THEN 1 ELSE 0 END), COUNT(*) FROM money_wallets WHERE guild_id = ? "
-            "AND balance > 0", (bal, guild_id))[0]
+            "SELECT SUM(CASE WHEN balance + bank > ? THEN 1 ELSE 0 END), COUNT(*) FROM money_wallets WHERE "
+            "guild_id = ? AND balance + bank > 0", (mine, guild_id))[0]
         return int(above or 0) + 1, int(total or 0)
 
     def totals(self, guild_id: int) -> dict:
         wallets, money, earned = self.storage._read(
-            "SELECT COUNT(*), COALESCE(SUM(balance), 0), COALESCE(SUM(earned), 0) FROM money_wallets "
+            "SELECT COUNT(*), COALESCE(SUM(balance + bank), 0), COALESCE(SUM(earned), 0) FROM money_wallets "
             "WHERE guild_id = ?", (guild_id,))[0]
         return {"wallets": wallets, "money": money, "earned": earned}
 
@@ -358,11 +377,103 @@ class Book:
                              "VALUES (?, ?, ?, ?, ?)",
                              [(guild_id, uid, sid, place, earned) for place, (uid, earned) in enumerate(podium, 1)])
             if reset:
-                conn.execute("UPDATE money_wallets SET balance = ? WHERE guild_id = ?", (max(0, int(start)), guild_id))
+                conn.execute("UPDATE money_wallets SET balance = ?, bank = 0 WHERE guild_id = ?",
+                             (max(0, int(start)), guild_id))
                 conn.execute("INSERT INTO money_ledger (guild_id, user_id, amount, kind, note, at) VALUES "
                              "(?, 0, 0, 'season', ?, ?)", (guild_id, f"{sid} closed, money reset", time.time()))
             conn.commit()
         return podium
+
+    # streaks, one-time rewards, the bank
+
+    def streak(self, guild_id: int, user_id: int, today: str, yesterday: str) -> int:
+        """Their current run of days (0 if it's broken)."""
+        rows = self.storage._read("SELECT last_day, count FROM money_streaks WHERE guild_id = ? AND user_id = ?",
+                                  (guild_id, user_id))
+        if not rows or rows[0][0] not in (today, yesterday):
+            return 0
+        return int(rows[0][1])
+
+    def touch_streak(self, guild_id: int, user_id: int, today: str, yesterday: str) -> tuple[int, bool]:
+        """Count today. Returns (the run, whether today extended it)."""
+        with self.storage._lock:
+            conn = self.storage._conn
+            row = conn.execute("SELECT last_day, count, best FROM money_streaks WHERE guild_id = ? AND user_id = ?",
+                               (guild_id, user_id)).fetchone()
+            if row and row[0] == today:
+                return int(row[1]), False
+            count = int(row[1]) + 1 if row and row[0] == yesterday else 1
+            best = max(count, int(row[2]) if row else 0)
+            conn.execute("INSERT OR REPLACE INTO money_streaks (guild_id, user_id, last_day, count, best) VALUES "
+                         "(?, ?, ?, ?, ?)", (guild_id, user_id, today, count, best))
+            conn.commit()
+            return count, True
+
+    def once(self, guild_id: int, user_id: int, key: str) -> bool:
+        """True the first time this key is seen for them (and records it), False ever after."""
+        with self.storage._lock:
+            conn = self.storage._conn
+            cur = conn.execute("INSERT OR IGNORE INTO money_once (guild_id, user_id, key, at) VALUES (?, ?, ?, ?)",
+                               (guild_id, user_id, key, time.time()))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def deposit(self, guild_id: int, user_id: int, amount: int, start: int = 0) -> tuple[int, int] | None:
+        """Wallet into the bank. (wallet, bank) after, or None if the wallet is short."""
+        with self.storage._lock:
+            conn = self.storage._conn
+            self._ensure(conn, guild_id, user_id, start)
+            cur = conn.execute("UPDATE money_wallets SET balance = balance - ?, bank = bank + ? WHERE guild_id = ? AND "
+                               "user_id = ? AND balance >= ?", (amount, amount, guild_id, user_id, amount))
+            conn.commit()
+            if cur.rowcount == 0:
+                return None
+            conn.execute("INSERT INTO money_ledger (guild_id, user_id, amount, kind, note, at) VALUES (?, ?, 0, "
+                         "'deposit', ?, ?)", (guild_id, user_id, f"{amount} into the bank", time.time()))
+            conn.commit()
+            return tuple(conn.execute("SELECT balance, bank FROM money_wallets WHERE guild_id = ? AND user_id = ?",
+                                      (guild_id, user_id)).fetchone())
+
+    def withdraw(self, guild_id: int, user_id: int, amount: int) -> tuple[int, int] | None:
+        with self.storage._lock:
+            conn = self.storage._conn
+            cur = conn.execute("UPDATE money_wallets SET balance = MIN(?, balance + ?), bank = bank - ? WHERE "
+                               "guild_id = ? AND user_id = ? AND bank >= ?",
+                               (MAX_AMOUNT, amount, amount, guild_id, user_id, amount))
+            conn.commit()
+            if cur.rowcount == 0:
+                return None
+            conn.execute("INSERT INTO money_ledger (guild_id, user_id, amount, kind, note, at) VALUES (?, ?, 0, "
+                         "'withdraw', ?, ?)", (guild_id, user_id, f"{amount} out of the bank", time.time()))
+            conn.commit()
+            return tuple(conn.execute("SELECT balance, bank FROM money_wallets WHERE guild_id = ? AND user_id = ?",
+                                      (guild_id, user_id)).fetchone())
+
+    def pay_interest(self, guild_id: int, percent: float, cap: int) -> tuple[int, int]:
+        """A week's interest on every bank balance. (people paid, total paid)."""
+        if percent <= 0 or cap <= 0:
+            return 0, 0
+        with self.storage._lock:
+            conn = self.storage._conn
+            rows = conn.execute("SELECT user_id, bank FROM money_wallets WHERE guild_id = ? AND bank > 0",
+                                (guild_id,)).fetchall()
+            now, paid, total = time.time(), 0, 0
+            for uid, bank in rows:
+                add = min(int(cap), int(bank * percent / 100))
+                if add <= 0:
+                    continue
+                conn.execute("UPDATE money_wallets SET bank = MIN(?, bank + ?) WHERE guild_id = ? AND user_id = ?",
+                             (MAX_AMOUNT, add, guild_id, uid))
+                conn.execute("INSERT INTO money_ledger (guild_id, user_id, amount, kind, note, at) VALUES "
+                             "(?, ?, ?, 'interest', 'weekly interest', ?)", (guild_id, uid, add, now))
+                paid += 1
+                total += add
+            conn.commit()
+        return paid, total
+
+    def active_since(self, guild_id: int, user_id: int, day: str) -> bool:
+        return bool(self.storage._read("SELECT 1 FROM money_daily WHERE guild_id = ? AND user_id = ? AND day >= ? "
+                                       "LIMIT 1", (guild_id, user_id, day)))
 
     def wipe(self, guild_id: int) -> int:
         """Admins starting over: every wallet in the server goes."""
@@ -510,15 +621,36 @@ class Money(commands.Cog, name="Money"):
         conf = self.conf(guild_id)
         (low, high), cap = EARN[source]
         rate = max(0.0, min(5.0, float(conf.get("rate") or 1.0)))
+        if source in STREAK_SOURCES and conf.get("streaks", True):
+            rate *= streak_multiplier(self.streak_of(guild_id, user_id))
         want = amount if amount is not None else random.randint(low, high)
         want = max(0, round(want * rate))
-        if source != "bounty":
+        if source not in UNCAPPED:
             want = self.book.daily(guild_id, user_id, self.day(guild_id), source, want, max(1, round(cap * rate)))
         if want <= 0:
             return 0
         self.book.credit(guild_id, user_id, want, source, note, season=self.season(guild_id),
                          start=int(conf.get("start") or 0))
         return want
+
+    def yesterday(self, guild_id: int) -> str:
+        return (self.local_now(guild_id).date() - timedelta(days=1)).isoformat()
+
+    def streak_of(self, guild_id: int, user_id: int) -> int:
+        return self.book.streak(guild_id, user_id, self.day(guild_id), self.yesterday(guild_id))
+
+    def reward_once(self, guild_id: int, user_id: int, key: str, amount: int, kind: str, note: str = "") -> int:
+        """A one-time payout (a level, a badge, a finished card set). Returns what was paid, 0 if already paid."""
+        if amount <= 0 or not self.on(guild_id) or not self.book.once(guild_id, user_id, key):
+            return 0
+        self.pay(guild_id, user_id, amount, kind, note or key, earned=True)
+        return amount
+
+    def level_reward(self, guild_id: int, user_id: int, level: int) -> int:
+        """Reaching a chat level pays (more for higher levels), once per level."""
+        base = int(self.conf(guild_id).get("levelup_reward") or 0)
+        return self.reward_once(guild_id, user_id, f"level:{level}", min(base * level, 50_000), "level",
+                                f"reached level {level}")
 
     def spend(self, guild_id: int, user_id: int, amount: int, kind: str, note: str = "") -> int | None:
         return self.book.debit(guild_id, user_id, amount, kind, note, start=int(self.conf(guild_id).get("start") or 0))
@@ -673,6 +805,11 @@ class Money(commands.Cog, name="Money"):
         if len(self._last_chat) > 20_000:
             self._last_chat.clear()
             self._last_count.clear()
+        if conf.get("streaks", True):
+            days, grew = self.book.touch_streak(guild.id, message.author.id, self.day(guild.id), self.yesterday(guild.id))
+            if grew and days in {need for need, _ in STREAK_TIERS}:
+                with contextlib.suppress(discord.HTTPException, AttributeError):
+                    await message.add_reaction("🔥")
         self.earn(guild.id, message.author.id, "chat")
         await self.helped_newcomer(message)
 
@@ -857,7 +994,10 @@ class Money(commands.Cog, name="Money"):
                 art.wallet_card, look, theme, icon, ctx.guild.name, who.display_name, await self.avatar(who),
                 w["balance"], place if w["balance"] > 0 else None, total, w["season_earned"],
                 season_label(self.season(ctx.guild.id)), w["earned"],
-                self.book.badges(ctx.guild.id, who.id)[:4], collected, wear)
+                self.book.badges(ctx.guild.id, who.id)[:4], collected, wear, w.get("bank", 0),
+                self.streak_of(ctx.guild.id, who.id),
+                streak_multiplier(self.streak_of(ctx.guild.id, who.id)) if self.conf(ctx.guild.id).get("streaks", True)
+                else 1.0)
         card = discord.Embed(colour=discord.Colour.from_rgb(*look.accent))
         card.set_author(name=f"{who.display_name}'s wallet")
         today = self.book.today(ctx.guild.id, who.id, self.day(ctx.guild.id))

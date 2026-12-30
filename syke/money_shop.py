@@ -630,6 +630,10 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
                           {"item": str(item.get("id")) if item else c["key"], "name": c["name"]}, price, "done", 0)
         if item is not None:
             self.sold_one(guild, item)
+            creator = int(item["creator"]) if str(item.get("creator") or "").isdigit() else 0
+            cut = price * max(0, min(90, int(self.conf(guild.id).get("royalty") or 0))) // 100
+            if creator and creator != member.id and cut > 0:
+                self.money.pay(guild.id, creator, cut, "royalty", f"royalty item:{item.get('id')}", earned=True)
         from .money_cosmetics import KIND_NAMES
         return Outcome(True, "It's yours", f"You're wearing **{c['name']}** now. Swap what you wear any time with "
                        "`equip`.", f"{KIND_NAMES[c['kind']]}: {c['name']}", price, balance, pid)
@@ -747,6 +751,9 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
         if perk["kind"] == "ownbg":
             await self.review_background(interaction, perk, yes, theme, buyer)
             return
+        if perk["kind"] == "submission":
+            await self.review_submission(interaction, perk, yes, theme, buyer)
+            return
         if not yes:
             self.update(perk_id, status="denied", data={k: v for k, v in data.items() if k != "image"})
             self.give_back(guild.id, perk["user_id"], perk["price"], "emoji turned down")
@@ -795,6 +802,38 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
         await interaction.response.edit_message(embed=embed(
             "Approved", f"{buyer}'s background is up. Approved by {interaction.user.mention}.", OK), view=None)
         await self.tell(guild, perk["user_id"], f"Your background in **{guild.name}** is up. See it with `bal`.")
+
+    async def review_submission(self, interaction, perk: dict, yes: bool, theme, maker: str) -> None:
+        guild = interaction.guild
+        data = perk["data"]
+        name = data.get("name", "a design")
+        if not yes:
+            self.update(perk["id"], status="denied")
+            self.bot.storage._write("DELETE FROM money_assets WHERE id = ? AND guild_id = ?",
+                                    (int(data.get("asset") or 0), guild.id))
+            await interaction.response.edit_message(embed=embed(
+                "Turned down", f"{maker}'s **{name}** won't go in the shop. Decided by {interaction.user.mention}.",
+                DANGER), view=None, attachments=[])
+            await self.tell(guild, perk["user_id"], f"Staff in **{guild.name}** turned down your design **{name}**.")
+            return
+        items = [dict(i) for i in items_of(self.conf(guild.id))]
+        if len(items) >= 60:
+            await interaction.response.send_message("The shop is full (60 items). Remove one first.", ephemeral=True)
+            return
+        iid = f"{int(time.time() * 1000):x}"
+        items.append({"id": iid, "name": name, "type": data.get("kind"), "price": int(data.get("price") or 0),
+                      "asset": int(data.get("asset") or 0), "creator": perk["user_id"], "category": "Made by members",
+                      "about": "", "stock": None, "once": False, "days": 0})
+        self.bot.storage.update_config(guild.id, CONFIG, items=items)
+        self.update(perk["id"], status="done", data={**data, "item": iid})
+        wardrobe = self.wardrobe()
+        if wardrobe is not None:
+            wardrobe.grant(guild, perk["user_id"], f"item:{iid}", data.get("kind"), name, wear=False)
+        await interaction.response.edit_message(embed=embed(
+            "In the shop", f"{maker}'s **{name}** is for sale at {theme.amount(int(data.get('price') or 0))}. Approved "
+            f"by {interaction.user.mention}.", OK), view=None)
+        await self.tell(guild, perk["user_id"], f"Your design **{name}** is in the shop in **{guild.name}**. You get a "
+                                                "cut of every sale, and it's yours to wear for free.")
 
     async def tell(self, guild, user_id: int, text: str) -> None:
         member = guild.get_member(user_id)
@@ -1208,8 +1247,8 @@ class ItemAdmin(commands.Cog, name="MoneyItems"):
             await ctx.reply(embed=problem("Name it", f"`{money.p(ctx)}shopitem add 500 Shoutout`"))
             return
         items = [dict(i) for i in items_of(money.conf(ctx.guild.id))]
-        if len(items) >= 30:
-            await ctx.reply(embed=problem("That's plenty", "A shop can have 30 items. Remove one first."))
+        if len(items) >= 60:
+            await ctx.reply(embed=problem("That's plenty", "A shop can have 60 items. Remove one first."))
             return
         kind = "channel" if channel else ("role" if role else "other")
         items.append({"id": f"{int(time.time() * 1000):x}", "name": name, "price": value, "type": kind,
@@ -1233,8 +1272,8 @@ class ItemAdmin(commands.Cog, name="MoneyItems"):
             await ctx.reply(embed=problem("Price and name", f"`{money.p(ctx)}shopitem {kind} 1500 Night City`"))
             return
         items = [dict(i) for i in items_of(money.conf(ctx.guild.id))]
-        if len(items) >= 30:
-            await ctx.reply(embed=problem("That's plenty", "A shop can have 30 items. Remove one first."))
+        if len(items) >= 60:
+            await ctx.reply(embed=problem("That's plenty", "A shop can have 60 items. Remove one first."))
             return
         entry = {"id": f"{int(time.time() * 1000):x}", "name": name, "price": value, "type": kind, "stock": None,
                  "once": False, "about": "", "days": 0}
