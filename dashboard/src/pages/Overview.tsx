@@ -197,7 +197,7 @@ function MemberView() {
         <span className="lamp on" aria-hidden="true" />
         <span>
           <strong>Your page</strong>
-          <span className="muted small">Your colour, birthday, badges, wallet and voicemail</span>
+          <span className="muted small">Your colour, birthday, badges and voicemail</span>
         </span>
       </Link>
       {server.public && (

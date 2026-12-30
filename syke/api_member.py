@@ -1,6 +1,6 @@
 """Member pages for the dashboard: each person sees and changes only their own things in a server.
 
-What's shown: their name colour (and the palette to pick from), wallet and rich-list rank, badges, birthday, voicemail
+What's shown: their name colour (and the palette to pick from), badges, birthday, voicemail
 inbox and their counting / word-chain scores. What they can change: their colour (same rules as the colour menu) and
 their birthday. Nothing here reveals another member's data, except the names on voicemails left for them.
 """
@@ -22,7 +22,6 @@ def profile(bot, guild, member, user_id: int) -> dict:
     palette = colors.palette(storage, guild)
     held = {r.id for r in getattr(member, "roles", []) or []}
     wearing = next((r for r in palette if r.id in held), None)
-    wallet = storage.econ_wallet(guild.id, user_id)
     badges = []
     achievements = bot.get_cog("Achievements") if hasattr(bot, "get_cog") else None
     if achievements is not None:
@@ -42,8 +41,6 @@ def profile(bot, guild, member, user_id: int) -> dict:
         "colour": {"current": colour_json(wearing) if wearing else None,
                    "palette": [colour_json(r) for r in palette],
                    "gradients": colors.gradients_allowed(guild)},
-        "wallet": {"cash": int(wallet.get("cash") or 0), "bank": int(wallet.get("bank") or 0),
-                   "chips": int(wallet.get("chips") or 0), "rank": storage.econ_rank(guild.id, user_id)},
         "badges": {"unlocked": badges, "total": total_badges},
         "birthday": {"month": stored[0], "day": stored[1]} if stored else None,
         "voicemail": [{"name": m.get("name") or "someone", "text": m.get("text") or "", "at": int(m.get("at") or 0),

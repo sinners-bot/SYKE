@@ -43,7 +43,6 @@ export type RoleChoice = { id: string; name: string; colour: string | null; assi
 export type Colour = { id: string; name: string; colours: string[]; gradient: boolean; label: string };
 export type MyPage = {
   colour: { current: Colour | null; palette: Colour[]; gradients: boolean };
-  wallet: { cash: number; bank: number; chips: number; rank: number | null };
   badges: { unlocked: { key: string; emoji: string; name: string; how: string; at: number }[]; total: number };
   birthday: { month: number; day: number } | null;
   voicemail: { name: string; text: string; at: number; heard: boolean }[];
@@ -176,29 +175,6 @@ export type AutoReplies = {
   modes: string[]; emojis: ServerEmoji[];
 };
 
-export type CompanyPerson = { id: string; name: string; avatar: string | null };
-export type Company = {
-  open: boolean; compact: boolean; seasonal: boolean; startCash: number; defaultStartCash: number;
-  memos: { enabled: boolean; channel: string | null; every: number; kinds: string[]; ping: string | null;
-    next: number | null };
-  eotm: { enabled: boolean; role: string | null; holder: CompanyPerson | null; month: string; thisMonth: string;
-    bonus: number; standings: (CompanyPerson & { points: number })[]; winners: (CompanyPerson & { wins: number })[] };
-  status: { bonus: { until: number; mult: number } | null; audit: number | null;
-    restructure: { boost: string; cut: string; until: number } | null; nextMemo: number | null };
-  kinds: { key: string; name: string; description: string }[];
-  everyChoices: number[];
-  titles: { name: string; need: number; pay: number; count: number }[];
-  departments: { key: string; name: string; task: string; unlock: string; pay: [number, number] }[];
-  rich: (CompanyPerson & { cash: number; chips: number; bank: number; net: number; title: string })[];
-  totals: { players: number; cash: number; chips: number; bank: number };
-  history: { kind: string; title: string; text: string; at: number }[];
-  channels: ChannelChoice[]; roles: RoleChoice[];
-};
-export type CompanyChanges = {
-  open?: boolean; compact?: boolean; seasonal?: boolean; startCash?: number;
-  memos?: Partial<{ enabled: boolean; channel: string | null; every: number; kinds: string[]; ping: string | null }>;
-  eotm?: Partial<{ enabled: boolean; role: string | null }>;
-};
 
 // The owner panel
 export type OPerson = { id: string; name: string; avatar: string | null; colour: string | null; bot: boolean };
@@ -275,8 +251,6 @@ export type OMemory = { name: string; message?: string;
     exports: { name: string; size: string; at: number }[] };
   gifs: { url: string; image: string | null; label: string }[];
   stickers: { id: string; name: string; url: string | null }[] };
-export type OEconomy = { name: string; open: boolean; totals: { players: number; cash: number; chips: number; bank: number };
-  rich: (OPerson & { cash: number; chips: number; bank: number; net: number; clearance: string; title: string })[] };
 export type OAnnounce = { name: string; title: string; body: string; channels: { id: string; name: string }[] };
 export type OFeedItem = {
   seq: number; kind: "msg" | "edit" | "del" | "rx" | "join" | "leave" | "voice"; at: number;
@@ -334,13 +308,6 @@ async function upload(path: string, file: Blob, name: string): Promise<Library &
 
 export const api = {
   me: () => get<Me>("/me"),
-  company: (id: string) => get<Company>(`/servers/${id}/company`),
-  saveCompany: (id: string, changes: CompanyChanges) =>
-    call<Company>(`/servers/${id}/company`, { method: "PUT", body: JSON.stringify(changes) }),
-  sendMemo: (id: string, kind: string) =>
-    call<Company>(`/servers/${id}/company/memo`, { method: "POST", body: JSON.stringify({ kind }) }),
-  endEffect: (id: string, effect: "bonus" | "audit" | "restructure") =>
-    call<Company>(`/servers/${id}/company/end`, { method: "POST", body: JSON.stringify({ effect }) }),
   owner: {
     servers: () => get<OServers>("/owner"),
     server: (g: string) => get<OServer>(`/owner/servers/${g}`),
@@ -359,7 +326,6 @@ export const api = {
       call<OMemory>(`/owner/servers/${g}/memory/remove`, { method: "POST", body: JSON.stringify({ kind, value }) }),
     exportMemory: (g: string) => call<OMemory>(`/owner/servers/${g}/memory/export`, { method: "POST", body: "{}" }),
     exportUrl: (g: string, name: string) => `/api/owner/servers/${g}/memory/exports/${encodeURIComponent(name)}`,
-    economy: (g: string) => get<OEconomy>(`/owner/servers/${g}/economy`),
     announce: (g: string) => get<OAnnounce>(`/owner/servers/${g}/announce`),
     postAnnouncement: (g: string, body: { channel: string; title: string; body: string }) =>
       call<Done>(`/owner/servers/${g}/announce`, { method: "POST", body: JSON.stringify(body) }),

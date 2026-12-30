@@ -1,14 +1,10 @@
-"""Love, from Discord chat: `!marry`, `!divorce`, `!partner`, `!gift` and the chapel's shelf in `!shop`.
+"""Love, from Discord chat: `!marry`, `!divorce`, `!partner` and `!gift`.
 
 SYKE keeps everyone's marriages itself, one per person in each server:
 
 * **Marry:** `!marry @someone [ring]` posts a proposal. Nothing happens until *they* press Yes.
 * **Divorce:** one-sided. `!divorce` ends it after an are-you-sure.
-* **Rings and gifts** are paid from this server's wallet (`$bal`). The bottle-cap ring and a daily wildflower are
-  free, so love never needs money.
-
-Money is taken only at the moment it's needed (when they say yes, when the gift is sent) and handed back if the
-marriage can't happen after all, so a failed try never costs anything.
+* **Rings and gifts** are free. Pick any ring; each kind of gift can be sent once a day.
 """
 
 from __future__ import annotations
@@ -35,22 +31,21 @@ CONFIRM_SECONDS = 30
 
 # The chapel's shelf.
 RINGS: dict[str, dict] = {
-    "paper": {"name": "Bottle-cap ring (handmade)", "price": 0},
-    "promise": {"name": "Silver promise ring", "price": 250},
-    "gold": {"name": "Gold band", "price": 2500},
-    "diamond": {"name": "Diamond solitaire", "price": 15000},
+    "paper": {"name": "Bottle-cap ring (handmade)"},
+    "promise": {"name": "Silver promise ring"},
+    "gold": {"name": "Gold band"},
+    "diamond": {"name": "Diamond solitaire"},
 }
-GIFTS: dict[str, dict] = {
-    "flower": {"name": "A wildflower", "icon": "🌼", "price": 0, "daily": True},
-    "candy": {"name": "Box of chocolates", "icon": "🍫", "price": 25},
-    "roses": {"name": "Dozen roses", "icon": "🌹", "price": 60},
-    "teddy": {"name": "Teddy bear", "icon": "🧸", "price": 45},
-    "perfume": {"name": "No. 5 perfume", "icon": "💐", "price": 150},
-    "watch": {"name": "Gold watch", "icon": "⌚", "price": 900},
+GIFTS: dict[str, dict] = {             # free, each one once a day
+    "flower": {"name": "A wildflower", "icon": "🌼", "said": "a wildflower"},
+    "candy": {"name": "Box of chocolates", "icon": "🍫", "said": "a box of chocolates"},
+    "roses": {"name": "Dozen roses", "icon": "🌹", "said": "a dozen roses"},
+    "teddy": {"name": "Teddy bear", "icon": "🧸", "said": "a teddy bear"},
+    "perfume": {"name": "No. 5 perfume", "icon": "💐", "said": "No. 5 perfume"},
+    "watch": {"name": "Gold watch", "icon": "⌚", "said": "a gold watch"},
 }
 RING_WORDS = {"paper": ["bottle", "bottlecap", "cap", "free", "handmade"], "promise": ["silver"],
               "gold": ["band"], "diamond": ["solitaire", "rock"]}
-CHAPEL_WORDS = {"chapel", "love", "rings", "ring", "gifts", "gift", "wedding", "little chapel"}
 ENDED = {"divorce": ("💔 Divorced", "are divorced"), "calloff": ("💔 Engagement off", "called off the engagement"),
          "breakup": ("💔 Broken up", "broke up")}
 DAY = 86400
@@ -128,9 +123,10 @@ class LoveBook:
             return {"ok": True, "kind": "divorce", "with": {"id": str(ex)}}
         if op == "gift":
             key = body.get("gift")
-            if GIFTS.get(key, {}).get("daily") and self.db.gifts_given(guild_id, a, key, self.now() - DAY):
-                return {"ok": False, "error": "daily", "message": "One free wildflower a day. Pick a gift from the "
-                        "chapel, or try again tomorrow."}
+            if self.db.gifts_given(guild_id, a, key, self.now() - DAY):
+                name = GIFTS.get(key, {}).get("said", "that gift")
+                return {"ok": False, "error": "daily", "message": f"You've already given {name} today. Pick another "
+                        "gift, or try again tomorrow."}
             self.db.add_gift(guild_id, a, t, key, self.now())
             return {"ok": True, "gift": key}
         return {"ok": False, "error": "unknown", "message": "Something went wrong."}
@@ -148,7 +144,8 @@ class LoveBook:
 
 
 class Chapel:
-    """The money side of love, kept away from Discord so it can be tested: charge, record, refund on a no."""
+    """The rings and gifts, and the moment a marriage or a gift happens, kept away from Discord so it can be
+    tested."""
 
     def __init__(self, storage, game) -> None:
         self.db, self.game = storage, game
@@ -166,41 +163,27 @@ class Chapel:
         """Can these two marry, and what would the ring cost? Asked before the proposal is shown."""
         return await self.game.call("check", guild_id=gid, user_id=str(a.id), to=str(b.id), names=names_of(a, b))
 
-    def ring_price(self, ring: str, owned: dict) -> int:
-        return 0 if (owned or {}).get(ring) else int(self.rings.get(ring, {}).get("price", 0))
-
     async def wed(self, gid: int, a, b, ring: str) -> dict:
-        """They said yes. Re-check, take the ring money (if any), marry them, refund if that fails."""
+        """They said yes. Re-check, then marry them."""
         chk = await self.quote(gid, a, b)
         if not chk.get("ok"):
             return chk
         owned = bool((chk.get("rings") or {}).get(ring))
-        price = self.ring_price(ring, chk.get("rings") or {})
-        if price and not self.db.econ_spend(gid, a.id, price):
-            return {"ok": False, "error": "broke", "message": f"{a.display_name} can't cover the ring any more ({price:,})."}
         out = await self.game.call("marry", guild_id=gid, user_id=str(a.id), to=str(b.id), ring=ring, use_owned=owned,
                                    names=names_of(a, b))
-        if not out.get("ok") and price:
-            self.db.econ_adjust(gid, a.id, cash=price)
-        return {**out, "paid": price if out.get("ok") else 0, "owned": owned}
+        return {**out, "owned": owned}
 
     async def send_gift(self, gid: int, a, b, key: str) -> dict:
-        price = int(self.gifts.get(key, {}).get("price", 0))
-        if price and not self.db.econ_spend(gid, a.id, price):
-            return {"ok": False, "error": "broke", "message": f"That costs {price:,} and you don't have it on you.", "price": price}
-        out = await self.game.call("gift", guild_id=gid, user_id=str(a.id), to=str(b.id), gift=key, names=names_of(a, b))
-        if not out.get("ok") and price:
-            self.db.econ_adjust(gid, a.id, cash=price)
-        return {**out, "paid": price if out.get("ok") else 0}
+        return await self.game.call("gift", guild_id=gid, user_id=str(a.id), to=str(b.id), gift=key, names=names_of(a, b))
 
 
 # ── buttons ─────────────────────────────────────────────────────────────────
 class ProposalView(CardView):
     """The proposal card: Yes for the one being asked, No for either of them."""
 
-    def __init__(self, cog: "Love", ctx, member, ring: str, price: int, card: discord.Embed | None = None) -> None:
+    def __init__(self, cog: "Love", ctx, member, ring: str, card: discord.Embed | None = None) -> None:
         super().__init__(timeout=PROPOSAL_SECONDS)
-        self.cog, self.ctx, self.member, self.ring, self.price = cog, ctx, member, ring, price
+        self.cog, self.ctx, self.member, self.ring = cog, ctx, member, ring
         self.message: discord.Message | None = None
         self.done = False
         self.lock = asyncio.Lock()
@@ -237,7 +220,7 @@ class ProposalView(CardView):
             if self.done:
                 return
             await interaction.response.defer()
-            text = (f"{self.member.mention} said no. Nobody paid a thing." if who == self.member.id
+            text = (f"{self.member.mention} said no." if who == self.member.id
                     else f"{self.ctx.author.mention} took the proposal back.")
             await self._finish(interaction, embed("💔 Not this time", text, WARN))
 
@@ -300,15 +283,8 @@ class Love(commands.Cog, name="Love"):
         self.game = game or LoveBook(bot.storage)
         self.chapel = Chapel(bot.storage, self.game)
 
-    @property
-    def eco(self):
-        return self.bot.get_cog("Economy")
-
     def p(self, ctx) -> str:
         return self.bot.display_prefix(ctx.guild.id)
-
-    def cash(self, n: int) -> str:
-        return self.eco.money(n) if self.eco else f"**{n:,}**"
 
     async def no(self, ctx, title: str, body: str) -> None:
         await ctx.reply(embed=embed(title, body, WARN), ephemeral=True)
@@ -325,36 +301,22 @@ class Love(commands.Cog, name="Love"):
 
     def ring_label(self, key: str) -> str:
         r = self.chapel.rings.get(key, {})
-        return f"💍 **{r.get('name', key)}** · " + ("free" if not r.get("price") else self.cash(r["price"]))
-
-    # ── shown inside !shop ──
-    def is_chapel(self, text: str | None) -> bool:
-        return self.chapel is not None and (text or "").strip().lower() in CHAPEL_WORDS
+        return f"💍 **{r.get('name', key)}**"
 
     def chapel_embed(self, p: str) -> discord.Embed:
         rings = "\n".join(f"{self.ring_label(k)} · `{k}`" for k in self.chapel.rings)
-        gifts = "\n".join(f"{g.get('icon', '🎁')} **{g['name']}** · "
-                          f"{'free, once a day' if g.get('daily') else self.cash(g['price'])} · `{k}`"
-                          for k, g in self.chapel.gifts.items())
-        e = embed("💒 The Little Chapel", "Rings and gifts, paid from your cash here. The bottle-cap ring and one "
-                  "wildflower a day are free.", LOVE)
+        gifts = "\n".join(f"{g.get('icon', '🎁')} **{g['name']}** · `{k}`" for k, g in self.chapel.gifts.items())
+        e = embed("💒 The Little Chapel", "Every ring and gift is free. Each gift can be sent once a day.", LOVE)
         e.add_field(name="Rings", value=rings, inline=False)
         e.add_field(name="Gifts", value=gifts, inline=False)
         e.set_footer(text=f"{p}marry @someone <ring>  •  {p}gift @someone <gift>  •  {p}partner  •  {p}divorce")
         return e
 
-    def shop_field(self, e: discord.Embed, p: str) -> None:
-        if self.chapel is None:
-            return
-        rings = [f"💍 `{k}` " + (f"{r['price']:,}" if r.get("price") else "free") for k, r in self.chapel.rings.items()]
-        e.add_field(name="💒 Little Chapel", value="\n".join(rings + [f"🎁 gifts: `{p}shop chapel`"]), inline=True)
-
     def wed_embed(self, ctx, member, ring: str, out: dict) -> discord.Embed:
         if not out.get("ok"):
-            return embed("💔 The wedding's off", out.get("message") or "Something went wrong. Nobody paid anything.", WARN)
+            return embed("💔 The wedding's off", out.get("message") or "Something went wrong.", WARN)
         how = ("their own " if out.get("owned") else "") + self.chapel.rings.get(ring, {}).get("name", "a ring")
-        paid = f" ({self.cash(out['paid'])})" if out.get("paid") else ""
-        return embed("💒 Just married!", f"{ctx.author.mention} and {member.mention} are married, with {how}{paid}.\n\n"
+        return embed("💒 Just married!", f"{ctx.author.mention} and {member.mention} are married, with {how}.\n\n"
                      f"`{self.p(ctx)}partner` shows your marriage.", LOVE)
 
     # ── commands ──
@@ -372,28 +334,17 @@ class Love(commands.Cog, name="Love"):
             return
         key = find_ring(ring, self.chapel.rings)
         if key is None:
-            await self.no(ctx, "Which ring?", f"See the rings with `{p}shop chapel`, e.g. `{p}marry @someone gold`. "
-                          "No ring named means the free bottle-cap ring.")
+            await self.no(ctx, "Which ring?", f"See the rings with `{p}gift`, e.g. `{p}marry @someone gold`. "
+                          "No ring named means the bottle-cap ring.")
             return
         chk = await self.chapel.quote(ctx.guild.id, ctx.author, member)
         if not chk.get("ok"):
             await self.failed(ctx, chk)
             return
-        price = self.chapel.ring_price(key, chk.get("rings") or {})
-        if price:
-            w = await self.eco._guard(ctx) if self.eco else None
-            if w is None:
-                return
-            if w["cash"] < price:
-                await self.no(ctx, "Not enough cash", f"The {self.chapel.rings[key]['name']} costs {self.cash(price)}, you "
-                              f"have {self.cash(w['cash'])} on hand. The bottle-cap ring is free: `{p}marry @{member.display_name}`.")
-                return
-        cost = "It's yours already." if (chk.get("rings") or {}).get(key) else (
-            f"You pay {self.cash(price)} only if they say yes." if price else "It's free.")
         e = embed("💍 A proposal!", f"{ctx.author.mention} is down on one knee: **{member.display_name}, will you marry me?**\n\n"
-                  f"{self.ring_label(key)}. {cost}", LOVE)
+                  f"{self.ring_label(key)}.", LOVE)
         e.set_footer(text=f"{member.display_name} has {PROPOSAL_SECONDS // 60} minutes to answer")
-        view = ProposalView(self, ctx, member, key, price, card=e)
+        view = ProposalView(self, ctx, member, key, card=e)
         view.message = await ctx.reply(view=view)
 
     @commands.hybrid_command(name="divorce", with_app_command=False, aliases=["breakup"],
@@ -441,7 +392,7 @@ class Love(commands.Cog, name="Love"):
         if not pt:
             body = f"**{st.get('personal', 'Single')}.**"
             if who.id == ctx.author.id:
-                body += f"\n\n`{self.p(ctx)}marry @someone` to propose (the bottle-cap ring is free)."
+                body += f"\n\n`{self.p(ctx)}marry @someone` to propose."
             await ctx.reply(embed=embed(f"💌 {who.display_name}", body, LOVE))
             return
         joiner = {"married": " to", "engaged": " to", "dating": "", "separated": " from"}.get(st.get("status"), " with")
@@ -477,16 +428,12 @@ class Love(commands.Cog, name="Love"):
             await self.no(ctx, "Gifts are for other people", "Pick someone else.")
             return
         g = self.chapel.gifts[key]
-        if g.get("price"):
-            if (await self.eco._guard(ctx) if self.eco else None) is None:
-                return
         out = await self.chapel.send_gift(ctx.guild.id, ctx.author, member, key)
         if not out.get("ok"):
             await self.failed(ctx, out)
             return
-        paid = f" for {self.cash(out['paid'])}" if out.get("paid") else ""
         await ctx.reply(embed=embed(f"{g.get('icon', '🎁')} Gift sent", f"{ctx.author.mention} gave {member.mention} "
-                                    f"**{g['name']}**{paid}.", LOVE))
+                                    f"**{g['name']}**.", LOVE))
 
     # ── /love ──
     async def run(self, interaction: discord.Interaction, command: str, *args, **kwargs) -> None:
@@ -494,7 +441,7 @@ class Love(commands.Cog, name="Love"):
         await getattr(self, command).callback(self, ctx, *args, **kwargs)
 
     @love.command(name="marry", description="Propose to someone")
-    @app_commands.describe(member="Who to propose to", ring="paper (free), promise, gold or diamond")
+    @app_commands.describe(member="Who to propose to", ring="paper, promise, gold or diamond")
     async def s_marry(self, interaction: discord.Interaction, member: discord.Member, ring: str | None = None) -> None:
         await self.run(interaction, "marry", member, ring=ring)
 
@@ -508,11 +455,11 @@ class Love(commands.Cog, name="Love"):
         await self.run(interaction, "partner", member)
 
     @love.command(name="gift", description="Send someone a gift")
-    @app_commands.describe(member="Who it's for", gift="flower (free daily), candy, roses, teddy, perfume or watch")
+    @app_commands.describe(member="Who it's for", gift="flower, candy, roses, teddy, perfume or watch")
     async def s_gift(self, interaction: discord.Interaction, member: discord.Member, gift: str) -> None:
         await self.run(interaction, "gift", member, gift=gift)
 
-    @love.command(name="chapel", description="Rings and gifts for sale")
+    @love.command(name="chapel", description="The rings and gifts")
     async def s_chapel(self, interaction: discord.Interaction) -> None:
         ctx = await commands.Context.from_interaction(interaction)
         if await self.ready(ctx):

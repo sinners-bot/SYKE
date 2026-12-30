@@ -3,7 +3,7 @@
 Owners only (settings.owner_ids), checked on every request from the signed dashboard session; changes also need
 the dashboard's own header and origin. It reuses the old site's helpers (`bot.web`, the WebDashboard) so both
 show the same things: servers and their activity, channels with live chat (polled: the website's proxy doesn't
-carry WebSockets), search, media, reactions, member profiles, the alt and raid scan, SYKE's memory, SYKE Inc.,
+carry WebSockets), search, media, reactions, member profiles, the alt and raid scan, SYKE's memory,
 announcements, the live feed and DMs.
 
     GET  /owner                                          every server, with totals
@@ -17,7 +17,6 @@ announcements, the live feed and DMs.
     GET  /owner/servers/{gid}/alts
     GET  /owner/servers/{gid}/memory                     POST .../memory/remove {kind, value} · POST .../memory/export
     GET  /owner/servers/{gid}/memory/exports/{name}      the export file itself
-    GET  /owner/servers/{gid}/economy
     GET  /owner/servers/{gid}/announce                   POST it: {channel, title, body}
     GET  /owner/servers/{gid}/channels/{cid}/messages    ?before= | ?after= | ?around=
     GET  /owner/servers/{gid}/channels/{cid}/events      ?since=<seq>: new, edited, deleted, reactions
@@ -586,21 +585,6 @@ def add_routes(api, app: web.Application) -> None:
         return web.FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{path.name}"',
                                                "Content-Type": "application/gzip", "Cache-Control": "no-store"})
 
-    async def economy(request, uid, body):
-        guild = guild_of(request)
-        from .casino_art import tier_for
-        from .company import title_for
-        from .economy import CONFIG_KEY
-        circ = storage.econ_circulation(guild.id)
-        top = []
-        for row in storage.econ_top(guild.id, 25):
-            w = storage.econ_wallet(guild.id, row["user_id"])
-            top.append({**person(guild.get_member(row["user_id"]), row["user_id"]), "cash": row["cash"],
-                        "chips": row["chips"], "bank": row["bank"], "net": row["net"],
-                        "clearance": tier_for(row["net"])[0].title(), "title": title_for(w.get("career_xp") or 0).name})
-        return {"name": guild.name, "open": bool(storage.get_config(guild.id, CONFIG_KEY).get("open", True)),
-                "totals": circ, "rich": top}
-
     async def announce_get(request, uid, body):
         guild = guild_of(request)
         from .web import ANNOUNCE_BODY, ANNOUNCE_TITLE
@@ -934,7 +918,6 @@ def add_routes(api, app: web.Application) -> None:
     p(s + "/memory/remove", guarded(memory_remove, True))
     p(s + "/memory/export", guarded(memory_export, True))
     g(s + "/memory/exports/{name}", guarded(memory_download))
-    g(s + "/economy", guarded(economy))
     g(s + "/announce", guarded(announce_get))
     p(s + "/announce", guarded(announce_post, True))
     g(s + "/channels/{cid}/messages", guarded(messages))

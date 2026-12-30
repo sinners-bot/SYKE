@@ -18,7 +18,7 @@ from typing import Callable
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from .casino_art import WHITE, Canvas, glow_shape, gradient, neon_text, radial
+from .drawing import WHITE, Canvas, glow_shape, gradient, neon_text, radial
 
 W, H = 800, 260
 FRAMES, MS = 36, 70                   # a 2.5 second loop

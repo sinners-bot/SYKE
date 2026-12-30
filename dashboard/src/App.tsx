@@ -20,7 +20,6 @@ import LevelsPage from "./pages/LevelsPage";
 import GiveawaysPage from "./pages/GiveawaysPage";
 import AutoRepliesPage from "./pages/AutoRepliesPage";
 import InstallPage, { InstallBanner } from "./pages/InstallPage";
-import CompanyPage from "./pages/CompanyPage";
 import OwnerLayout from "./owner/OwnerLayout";
 
 // The owner panel is only for SYKE's owners: it loads on its own, so everyone else never downloads it.
@@ -33,7 +32,6 @@ const OwnerServer = page("OwnerServer");
 const OwnerMember = page("OwnerMember");
 const OwnerAlts = page("OwnerAlts");
 const OwnerMemory = page("OwnerMemory");
-const OwnerEconomy = page("OwnerEconomy");
 const OwnerAnnounce = page("OwnerAnnounce");
 const OwnerEmojis = page("OwnerEmojis");
 const OwnerDMs = page("OwnerDMs");
@@ -116,7 +114,6 @@ export default function App() {
           <Route path="rolemenus" element={<RoleMenusPage me={me} />} />
           <Route path="embeds" element={<EmbedsPage me={me} />} />
           <Route path="studio" element={<StudioPage me={me} />} />
-          <Route path="company" element={<CompanyPage />} />
         </Route>
         <Route path="/owner" element={<OwnerLayout me={me} />}>
           <Route index element={<OwnerHome />} />
@@ -129,7 +126,6 @@ export default function App() {
           <Route path="servers/:gid/members/:uid" element={<OwnerMember />} />
           <Route path="servers/:gid/alts" element={<OwnerAlts />} />
           <Route path="servers/:gid/memory" element={<OwnerMemory />} />
-          <Route path="servers/:gid/economy" element={<OwnerEconomy />} />
           <Route path="servers/:gid/announce" element={<OwnerAnnounce />} />
           <Route path="servers/:gid/emojis" element={<OwnerEmojis />} />
         </Route>

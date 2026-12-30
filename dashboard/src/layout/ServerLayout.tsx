@@ -22,7 +22,6 @@ const ADMIN_NAV: Group[] = [
   ] },
   { title: "SYKE", items: [
     { to: "yap", label: "Yap and personality", icon: "message-circle" },
-    { to: "company", label: "SYKE Inc.", icon: "company" },
   ] },
   { title: "Community", items: [
     { to: "tickets", label: "Tickets", icon: "tickets" },

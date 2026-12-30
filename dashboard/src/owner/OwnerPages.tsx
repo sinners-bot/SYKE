@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Download, Megaphone, Radio, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { api, type Done, type OMessage, type OServer } from "../api";
 import { DiscordPreview } from "../ui/discord";
-import { Card, Empty, Failed, Note, Skeleton, Stat, type Notice, ago, fmt, useLoad } from "../ui/kit";
+import { Card, Failed, Note, Skeleton, Stat, type Notice, ago, fmt, useLoad } from "../ui/kit";
 import { Ava, LightboxView, MessageItem, type Lightbox } from "./Message";
 
 function Head({ back, title, sub, actions }: { back?: { to: string; label: string }; title: ReactNode; sub?: ReactNode;
@@ -101,7 +101,6 @@ export function OwnerServer() {
         <Link to={`/owner/servers/${gid}/emojis`}>{data.emojis} emojis</Link>
         <Link to={`/owner/servers/${gid}/alts`}>Alt and raid scan</Link>
         <Link to={`/owner/servers/${gid}/memory`}>Memory</Link>
-        <Link to={`/owner/servers/${gid}/economy`}>SYKE Inc.</Link>
         <Link to={`/owner/servers/${gid}/announce`}><Megaphone size={15} aria-hidden="true" /> Announce</Link>
       </nav>
       <Note note={note} onDone={() => setNote(null)} />
@@ -340,7 +339,7 @@ export function OwnerMember() {
   );
 }
 
-// ── alts, memory, SYKE Inc., announce, emojis ──────────────────────────────
+// ── alts, memory, announce, emojis ──────────────────────────────
 
 export function OwnerAlts() {
   const { gid = "" } = useParams();
@@ -435,42 +434,6 @@ export function OwnerMemory() {
                     <X size={14} aria-hidden="true" /></button>
                 </div>
               ))}</div>
-            )}
-          </Card>
-        </>
-      )}
-    </>
-  );
-}
-
-export function OwnerEconomy() {
-  const { gid = "" } = useParams();
-  const { data, error, reload } = useLoad(() => api.owner.economy(gid), [gid]);
-  return (
-    <>
-      <Head back={{ to: `/owner/servers/${gid}`, label: data?.name ?? "Server" }} title="SYKE Inc."
-        sub={data ? <>The company is <strong className={data.open ? "ok-text" : "warn-text"}>{data.open ? "open" : "closed"}</strong> here.
-          Server admins run it from the dashboard's SYKE Inc. page.</> : undefined} />
-      {!data ? <Loading error={error} retry={reload} /> : (
-        <>
-          <div className="stats">
-            <Stat label="Employees" value={fmt(data.totals.players)} />
-            <Stat label="SykeBucks on hand" value={fmt(data.totals.cash)} />
-            <Stat label="Credits" value={fmt(data.totals.chips)} />
-            <Stat label="Offshore" value={fmt(data.totals.bank)} />
-            <Stat label="In circulation" value={fmt(data.totals.cash + data.totals.chips + data.totals.bank)} />
-          </div>
-          <Card title="The SYKE 500">
-            {data.rich.length === 0 ? <Empty title="No wallets yet">Once people collect payday or work a shift they show up here.</Empty> : (
-              <ol className="board-list">{data.rich.map((p, i) => (
-                <li key={p.id}>
-                  <span className="place">{i + 1}</span><Ava person={p} size={32} />
-                  <span className="who"><Link className="name" to={`/owner/servers/${gid}/members/${p.id}`}>{p.name}</Link>
-                    <span className="muted small">{p.title} · {p.clearance} clearance</span></span>
-                  <span className="lvl"><b>{fmt(p.net)}</b></span>
-                  <span className="muted small xp">{fmt(p.cash)} · {fmt(p.chips)} Credits · {fmt(p.bank)} offshore</span>
-                </li>
-              ))}</ol>
             )}
           </Card>
         </>

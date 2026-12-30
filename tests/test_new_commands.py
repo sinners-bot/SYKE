@@ -1,6 +1,5 @@
 """weekly, jobs, stocks, birthdays, AFK, Wrapped, vibe, catch-up, radio, song quiz and top songs."""
 
-import random
 import time
 import types
 from dataclasses import replace
@@ -10,13 +9,12 @@ from zoneinfo import ZoneInfo
 import discord
 import pytest
 
-from syke import economy as econ
-from syke import music, music_lists as lists, social, strip_extras as sx, voicemail
+from syke import music, music_lists as lists, social, voicemail
 from syke.bot import Syke
 from syke.config import load_settings
 from syke.music_sources import Track
 from syke.tldr import Line
-from test_economy import FakeCtx
+from fakes import FakeCtx
 
 NS = types.SimpleNamespace
 GID = 42
@@ -28,77 +26,6 @@ def bot(tmp_path):
     b = Syke(settings)
     b._connection.user = NS(id=999, mention="<@999>", name="SYKE")
     return b
-
-
-@pytest.fixture()
-def strip(bot):
-    eco = econ.Economy(bot)
-    extras = sx.StripExtras(bot)
-    bot.get_cog = lambda name: {"Economy": eco, "StripExtras": extras}.get(name)
-    bot.storage.update_config(GID, econ.CONFIG_KEY, open=True)
-    return eco, extras
-
-
-# Weekly and daily streaks
-
-async def test_weekly_pays_grows_and_breaks(strip):
-    eco, extras = strip
-    ctx = FakeCtx()
-    await extras.weekly.callback(extras, ctx)
-    first = bot_cash = eco.bot.storage.econ_wallet(GID, 1)["cash"]
-    assert "Weekly bonus" in ctx.replies[-1].title
-    await extras.weekly.callback(extras, ctx)
-    assert "Already claimed" in ctx.replies[-1].title and eco.bot.storage.econ_wallet(GID, 1)["cash"] == bot_cash
-    eco.bot.storage.econ_adjust(GID, 1, week_at=time.time() - 7 * 86400)
-    await extras.weekly.callback(extras, ctx)
-    w = eco.bot.storage.econ_wallet(GID, 1)
-    assert w["week_streak"] == 2 and w["cash"] - first == sx.weekly_reward(2)
-    eco.bot.storage.econ_adjust(GID, 1, week_at=time.time() - 20 * 86400)
-    await extras.weekly.callback(extras, ctx)
-    assert "lost your 2-week streak" in ctx.replies[-1].description
-    assert eco.bot.storage.econ_wallet(GID, 1)["week_streak"] == 1
-
-
-async def test_losing_the_daily_streak_is_called_out(strip):
-    eco, _ = strip
-    ctx = FakeCtx()
-    eco.bot.storage.econ_touch(GID, 1, econ.STARTING_CASH)
-    eco.bot.storage.econ_adjust(GID, 1, daily_at=time.time() - 5 * 86400, streak=6)
-    await eco.daily.callback(eco, ctx)
-    assert "lost your 6-day streak" in ctx.replies[-1].description
-
-
-# Stocks
-
-def test_prices_follow_activity():
-    rng = random.Random(3)
-    busy = [sx.next_price(100, 60, 20, rng) for _ in range(50)]
-    quiet = [sx.next_price(100, 2, 20, rng) for _ in range(50)]
-    assert sum(busy) / 50 > 100 > sum(quiet) / 50 and min(quiet) >= 1
-    assert sx.sparkline([1, 2, 3, 4]) == "▁▃▅█" and sx.parse_shares("all", 7, 0) == 7
-
-
-async def test_market_ticks_and_trading(strip):
-    eco, extras = strip
-    guild = NS(id=GID, voice_channels=[NS(members=[NS(bot=False), NS(bot=False)])])
-    for _ in range(30):
-        extras._count(GID, "LOL", 5)
-    data = extras.tick(guild)
-    assert set(data["prices"]) == set(sx.TICKERS) and len(data["history"]["LOL"]) == 1
-    ctx = FakeCtx()
-    eco.bot.storage.econ_touch(GID, 1, 5_000)
-    price = data["prices"]["SYKE"]
-    await extras.trade(ctx, "syke", "10", buying=True)
-    assert "Bought" in ctx.replies[-1].title
-    spent = 5_000 - eco.bot.storage.econ_wallet(GID, 1)["cash"]
-    assert spent == pytest.approx(10 * price * 1.01, abs=1)
-    assert extras.holdings(GID, 1)["SYKE"][0] == 10
-    await extras.trade(ctx, "SYKE", "all", buying=False)
-    assert "Sold" in ctx.replies[-1].title and extras.holdings(GID, 1) == {}
-    await extras.trade(ctx, "NOPE", "1", buying=True)
-    assert "Unknown" in ctx.replies[-1].title
-    await extras.stocks.callback(extras, ctx)
-    assert "SYKEX" in ctx.replies[-1].title
 
 
 # Birthdays
@@ -130,7 +57,7 @@ class Member:
         self.roles = [r for r in self.roles if r not in roles]
 
 
-async def test_birthdays_are_celebrated_once_and_the_role_expires(bot, strip):
+async def test_birthdays_are_celebrated_once_and_the_role_expires(bot):
     cog = social.Social(bot)
     sent = []
 
@@ -146,7 +73,6 @@ async def test_birthdays_are_celebrated_once_and_the_role_expires(bot, strip):
     assert await cog.celebrate(guild, now) == 1
     assert await cog.celebrate(guild, now) == 0           # only once a day
     assert role in member.roles and "Happy birthday" in sent[0][1]["embed"].title
-    assert bot.storage.econ_wallet(GID, 7)["cash"] == social.BDAY_GIFT
     data = bot.storage.get_config(GID, social.BDAY_KEY)
     data["holders"]["7"] = time.time() - 1
     bot.storage.set_config(GID, social.BDAY_KEY, data)

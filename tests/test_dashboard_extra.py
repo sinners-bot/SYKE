@@ -23,12 +23,12 @@ def test_feature_defaults_and_command_map(tmp_path):
     st = Storage(str(tmp_path / "f.db"))
     assert features.enabled(st, GID, "yap") and not features.enabled(st, GID, "levels")   # levels start off
     features.set_enabled(st, GID, "levels", True)
-    features.set_enabled(st, GID, "casino", False)
+    features.set_enabled(st, GID, "music", False)
     state = features.states(st, GID)
-    assert state["levels"] and not state["casino"] and state["music"]
-    assert features.enabled(st, None, "casino")                                              # DMs: always on
-    mapping = features.command_map({"casino": ["blackjack", "slots"], "games": ["guess", "help"]})
-    assert mapping["blackjack"] == "casino" and mapping["rank"] == "levels" and "help" not in mapping
+    assert state["levels"] and not state["music"] and state["games"]
+    assert features.enabled(st, None, "music")                                               # DMs: always on
+    mapping = features.command_map({"music": ["play", "skip"], "games": ["guess", "help"]})
+    assert mapping["play"] == "music" and mapping["rank"] == "levels" and "help" not in mapping
     assert features.find("XP").key == "levels" and features.find("Chat levels").key == "levels"
     assert features.find("nothing") is None
     with pytest.raises(KeyError):
@@ -38,15 +38,15 @@ def test_feature_defaults_and_command_map(tmp_path):
 async def test_switched_off_commands_are_refused():
     from syke.bot import Syke
     gate = Syke.feature_gate
-    bot = NS(feature_on=lambda gid, key: key != "casino", command_feature=lambda name: (
-        features.BY_KEY["casino"] if name == "slots" else None))
-    slots = NS(name="slots", root_parent=None)
-    ctx = NS(guild=NS(id=GID), command=slots)
+    bot = NS(feature_on=lambda gid, key: key != "music", command_feature=lambda name: (
+        features.BY_KEY["music"] if name == "play" else None))
+    play = NS(name="play", root_parent=None)
+    ctx = NS(guild=NS(id=GID), command=play)
     with pytest.raises(features.FeatureOff) as off:
         await gate(bot, ctx)
-    assert off.value.feature.key == "casino"
+    assert off.value.feature.key == "music"
     assert await gate(bot, NS(guild=NS(id=GID), command=NS(name="help", root_parent=None)))
-    assert await gate(bot, NS(guild=None, command=slots))                                   # DMs pass
+    assert await gate(bot, NS(guild=None, command=play))                                    # DMs pass
 
 
 # --- chat levels -----------------------------------------------------------------------------------------------
@@ -288,9 +288,9 @@ async def test_features_route_switches_and_logs():
     status, data = await call(a, routes, "GET", "/features")
     levels_row = next(f for f in data["features"] if f["key"] == "levels")
     assert status == 200 and levels_row["on"] is False and levels_row["icon"] == "trending-up"
-    status, data = await call(a, routes, "PATCH", "/features", {"levels": True, "casino": False})
+    status, data = await call(a, routes, "PATCH", "/features", {"levels": True, "music": False})
     state = {f["key"]: f["on"] for f in data["features"]}
-    assert state["levels"] and not state["casino"]
+    assert state["levels"] and not state["music"]
     assert "Chat levels: **on**" in logs.sent[-1]["embed"].description
     assert (await call(a, routes, "PATCH", "/features", {"nope": True}))[0] == 422
 

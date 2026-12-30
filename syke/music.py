@@ -67,7 +67,6 @@ async def resume_wait(seconds: float) -> None:
     await asyncio.sleep(seconds)
 QUIZ_CLIP = 15
 QUIZ_GRACE = 5
-QUIZ_PRIZE = 150
 QUIZ_ROUNDS = 5
 QUIZ_MAX_ROUNDS = 15
 RADIO_BATCH = 5
@@ -1881,13 +1880,10 @@ class Music(commands.Cog):
             return
         player.quiz = True
         player._cancel_idle()
-        eco = self.bot.get_cog("Economy")
-        paying = eco is not None and eco._open(ctx.guild.id)
         scores: dict[int, int] = {}
         intro = note(f"🎧 **Song quiz** · {rounds} round{'s' if rounds != 1 else ''} · "
                      f"{key.title() if key else 'mixed genres'}\nI play {QUIZ_CLIP} seconds of a song in "
-                     f"{player.vc.channel.mention}. First to type the **song title** here wins the round"
-                     + (f" and {eco.money(QUIZ_PRIZE)}." if paying else "."))
+                     f"{player.vc.channel.mention}. First to type the **song title** here wins the round.")
         await self.say(ctx, embed=intro)
         channel = ctx.channel
         played = 0
@@ -1919,15 +1915,10 @@ class Music(commands.Cog):
                 answer = link(track)
                 if winner is not None:
                     scores[winner.id] = scores.get(winner.id, 0) + 1
-                    prize = ""
-                    if paying:
-                        self.bot.storage.econ_touch(ctx.guild.id, winner.id, 0)
-                        self.bot.storage.econ_adjust(ctx.guild.id, winner.id, cash=QUIZ_PRIZE)
-                        prize = f" +{eco.money(QUIZ_PRIZE)}"
                     badges = self.bot.get_cog("Achievements")
                     if badges is not None:
                         await badges.award_event(ctx.guild, winner, ctx.channel, "quiz_wins")
-                    text = f"✅ {winner.mention} got it in {took:.1f}s!{prize}\nIt was {answer}."
+                    text = f"✅ {winner.mention} got it in {took:.1f}s!\nIt was {answer}."
                     colour = OK
                 else:
                     text, colour = f"⏱️ Nobody got it. It was {answer}.", WARN
@@ -2265,7 +2256,7 @@ class Music(commands.Cog):
         return [app_commands.Choice(name=g, value=g) for g in [*lists.all_genres(), "off"]
                 if current.lower() in g][:25]
 
-    @music.command(name="quiz", description="Guess the song from 15 seconds of it, for SykeBucks")
+    @music.command(name="quiz", description="Guess the song from 15 seconds of it")
     @app_commands.describe(genre="A genre, or leave empty for a mix", rounds="How many songs (1-15)")
     @app_commands.choices(genre=[app_commands.Choice(name=g, value=g) for g in lists.GENRES])
     async def m_quiz(self, ctx: commands.Context, genre: str | None = None,

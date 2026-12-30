@@ -92,10 +92,7 @@ from .models import Msg
 from .automod import AutoMod, help_lines as automod_help
 from .community import Community, help_lines as community_help
 from .dashboard import DashboardCog
-from .economy import Economy
-from .stripworld import StripWorld
 from .love import Love
-from .strip_slash import StripSlash
 from .tickets import Tickets
 from .quotes import Quotes
 from .starboard import Starboard
@@ -103,8 +100,6 @@ from .notices import Notices
 from .rolemenus import RoleMenus
 from .music import Music
 from .social import Social
-from .strip_extras import StripExtras
-from .company import Company
 from .slurs import SlurCount
 from .memory_archive import MemoryArchive
 from .persona import Persona
@@ -521,10 +516,26 @@ class Syke(commands.Bot):
             return
         super().dispatch(event_name, *args, **kwargs)
 
+    async def _remove_economy_emojis(self) -> None:
+        """Delete the emojis the old economy uploaded to SYKE's application (SykeBucks, Credits, the casino, the
+        departments). Runs once, after the economy was removed."""
+        try:
+            await self.wait_until_ready()
+            gone = 0
+            for emoji in await self.fetch_application_emojis():
+                if emoji.name.startswith("strip_"):
+                    with contextlib.suppress(discord.HTTPException):
+                        await emoji.delete()
+                        gone += 1
+            log.info("Deleted %d economy emojis", gone)
+        except Exception:
+            log.exception("Couldn't delete the economy emojis")
+
     async def setup_hook(self) -> None:
         ai.set_daily_budget(self.settings.ai_daily_usd)     # hard cap on estimated AI spend per day
-        if self.storage.run_once("economy_fresh_start_2026_12"):
-            log.info("Economy fresh start (standalone, no THE STRIP): %s", self.storage.econ_fresh_start())
+        if self.storage.run_once("economy_removed_2026_12"):
+            log.info("The old economy is deleted for good: %s", self.storage.remove_economy())
+            asyncio.get_running_loop().create_task(self._remove_economy_emojis())
         self.add_check(self.feature_gate)
         self.tree.interaction_check = self.slash_feature_gate
         await self.add_cog(blacklist.Blacklist(self))
@@ -535,9 +546,6 @@ class Syke(commands.Bot):
         await self.add_cog(Security(self))
         await self.add_cog(TextFun(self))
         await self.add_cog(Community(self))
-        await self.add_cog(Economy(self))
-        await self.add_cog(StripWorld(self))
-        await self.add_cog(StripSlash(self))
         await self.add_cog(Love(self))
         await self.add_cog(DashboardCog(self))
         await self.add_cog(Tickets(self))
@@ -547,8 +555,6 @@ class Syke(commands.Bot):
         await self.add_cog(RoleMenus(self))
         await self.add_cog(Music(self))
         await self.add_cog(Social(self))
-        await self.add_cog(StripExtras(self))
-        await self.add_cog(Company(self))
         await self.add_cog(SlurCount(self))
         await self.add_cog(MemoryArchive(self))
         await self.add_cog(Persona(self))
@@ -3612,7 +3618,7 @@ class SykeCommands(commands.Cog, name="SYKE"):
                 lines.append(f"**{title}**")
                 lines += [f"{'🟢' if state[f.key] else '⚫'} `{f.key}` {f.name}: {f.about}" for f in items]
             await ctx.reply(embed=notice("🔌 Features", "\n".join(lines) + f"\n\nAdmins: `{p}feature levels on`, "
-                                         f"`{p}feature casino off`, or the dashboard's Features page."), ephemeral=True)
+                                         f"`{p}feature levels off`, or the dashboard's Features page."), ephemeral=True)
             return
         feature = features.find(name)
         if feature is None:

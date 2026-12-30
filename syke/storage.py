@@ -24,23 +24,6 @@ CORPUS_EXTRA_COLUMNS = (
     ("reply_to", "INTEGER NOT NULL DEFAULT 0"),     # author the message replied to (0 = not a reply / unknown)
     ("search_text", "TEXT"),                         # content + embed text + filenames, for dashboard search only
 )
-# Timers added to econ_wallets after it first shipped (migrated in on startup).
-WALLET_EXTRA_COLUMNS = (
-    ("rob_at", "REAL NOT NULL DEFAULT 0"),
-    ("crime_at", "REAL NOT NULL DEFAULT 0"),
-    ("heist_at", "REAL NOT NULL DEFAULT 0"),
-    ("jail_until", "REAL NOT NULL DEFAULT 0"),
-    ("week_at", "REAL NOT NULL DEFAULT 0"),
-    ("week_streak", "INTEGER NOT NULL DEFAULT 0"),
-    ("job_at", "REAL NOT NULL DEFAULT 0"),
-    ("job_shifts", "INTEGER NOT NULL DEFAULT 0"),
-    ("career_xp", "INTEGER NOT NULL DEFAULT 0"),      # SYKE Inc. performance points: your title on the ladder
-    ("review_at", "REAL NOT NULL DEFAULT 0"),
-    ("review_xp", "INTEGER NOT NULL DEFAULT 0"),      # career_xp and job_shifts at the last performance review
-    ("review_shifts", "INTEGER NOT NULL DEFAULT 0"),
-    ("month_xp", "INTEGER NOT NULL DEFAULT 0"),       # points this month (Employee of the Month)
-    ("month_tag", "INTEGER NOT NULL DEFAULT 0"),      # which month month_xp is for, e.g. 202612
-)
 # (message_id, channel_id, author_id, content[, created_at, author_name, laugh_reactions, total_reactions])
 CorpusRow = tuple
 
@@ -211,43 +194,6 @@ CREATE TABLE IF NOT EXISTS music_plays (
     requester  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS music_plays_time ON music_plays (guild_id, played_at);
-CREATE TABLE IF NOT EXISTS econ_wallets (
-    guild_id  INTEGER NOT NULL,
-    user_id   INTEGER NOT NULL,
-    cash      INTEGER NOT NULL DEFAULT 0,
-    chips     INTEGER NOT NULL DEFAULT 0,
-    bank      INTEGER NOT NULL DEFAULT 0,
-    streak    INTEGER NOT NULL DEFAULT 0,
-    daily_at  REAL NOT NULL DEFAULT 0,
-    work_at   REAL NOT NULL DEFAULT 0,
-    hustle_at REAL NOT NULL DEFAULT 0,
-    seen      INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (guild_id, user_id)
-);
-CREATE TABLE IF NOT EXISTS econ_items (
-    guild_id INTEGER NOT NULL,
-    user_id  INTEGER NOT NULL,
-    item     TEXT NOT NULL,
-    qty      INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (guild_id, user_id, item)
-);
-CREATE TABLE IF NOT EXISTS econ_buffs (
-    guild_id INTEGER NOT NULL,
-    user_id  INTEGER NOT NULL,
-    buff     TEXT NOT NULL,
-    until    REAL NOT NULL,
-    PRIMARY KEY (guild_id, user_id, buff)
-);
-CREATE TABLE IF NOT EXISTS econ_shops (
-    guild_id     INTEGER NOT NULL,
-    shop         TEXT NOT NULL,
-    owner_id     INTEGER NOT NULL,
-    level        INTEGER NOT NULL DEFAULT 1,
-    invested     INTEGER NOT NULL DEFAULT 0,
-    register     INTEGER NOT NULL DEFAULT 0,
-    collected_at REAL NOT NULL DEFAULT 0,
-    PRIMARY KEY (guild_id, shop)
-);
 CREATE TABLE IF NOT EXISTS persona_bonds (
     guild_id   INTEGER NOT NULL,
     user_id    INTEGER NOT NULL,
@@ -600,13 +546,6 @@ class Storage:
                 self._conn.execute("ALTER TABLE guild_settings ADD COLUMN prefix TEXT")
             if "modlog_channel" not in columns:
                 self._conn.execute("ALTER TABLE guild_settings ADD COLUMN modlog_channel INTEGER")
-            wallet_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(econ_wallets)")}
-            for column, kind in WALLET_EXTRA_COLUMNS:
-                if column not in wallet_columns:
-                    self._conn.execute(f"ALTER TABLE econ_wallets ADD COLUMN {column} {kind}")
-            shop_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(econ_shops)")}
-            if "markup" not in shop_columns:   # THE STRIP 3.21: owners set their prices (-25%..+50%)
-                self._conn.execute("ALTER TABLE econ_shops ADD COLUMN markup REAL NOT NULL DEFAULT 0")
             corpus_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(corpus)")}
             for column, kind in CORPUS_EXTRA_COLUMNS:
                 if column not in corpus_columns:
@@ -1476,371 +1415,41 @@ class Storage:
                 found[guild_id] = data
         return found
 
-    # Economy — SYKE Inc.
+    # The old economy, removed
 
-    _CAREER_COLS = ("career_xp", "review_at", "review_xp", "review_shifts", "month_xp", "month_tag")
-    _WALLET_COLS = ("cash", "chips", "bank", "streak", "daily_at", "work_at", "hustle_at", "seen",
-                    "rob_at", "crime_at", "heist_at", "jail_until", "week_at", "week_streak", "job_at", "job_shifts",
-                    *_CAREER_COLS)
-    _WALLET_TIMES = {"streak", "daily_at", "work_at", "hustle_at", "rob_at", "crime_at", "heist_at", "jail_until",
-                     "week_at", "week_streak", "job_at", "job_shifts", *_CAREER_COLS}
+    ECONOMY_KEYS = ("economy", "strip_house", "company", "stocks", "stock_holdings", "jobs", "strip_feed",
+                    "paint_roles")
 
-    def _wallet_row(self, conn, guild_id: int, user_id: int) -> dict:
-        row = conn.execute(
-            f"SELECT {', '.join(self._WALLET_COLS)} FROM econ_wallets WHERE guild_id = ? AND user_id = ?",
-            (guild_id, user_id),
-        ).fetchone()
-        if row is None:
-            blank = {c: 0.0 for c in self._WALLET_COLS}
-            blank.update(cash=0, chips=0, bank=0, streak=0, seen=0, week_streak=0, job_shifts=0, career_xp=0,
-                         review_xp=0, review_shifts=0, month_xp=0, month_tag=0)
-            return blank
-        return dict(zip(self._WALLET_COLS, row))
-
-    def econ_wallet(self, guild_id: int, user_id: int) -> dict:
-        """A user's wallet (all zeros if they've never been touched). Read-only."""
-        return self._wallet_row(self._conn, guild_id, user_id)
-
-    def econ_touch(self, guild_id: int, user_id: int, starting_cash: int = 0) -> dict:
-        """Ensure a wallet exists; on first ever touch, grant the starting cash. Returns the wallet."""
-        with self._lock:
-            conn = self._conn
-            w = self._wallet_row(conn, guild_id, user_id)
-            if not w["seen"]:
-                w["cash"] += max(0, int(starting_cash))
-                w["seen"] = 1
-                conn.execute(
-                    "INSERT INTO econ_wallets (guild_id, user_id, cash, seen) VALUES (?, ?, ?, 1) "
-                    "ON CONFLICT(guild_id, user_id) DO UPDATE SET cash = excluded.cash, seen = 1",
-                    (guild_id, user_id, w["cash"]),
-                )
-                conn.commit()
-            return w
-
-    def econ_adjust(self, guild_id: int, user_id: int, *, cash: int = 0, chips: int = 0,
-                    bank: int = 0, **times) -> dict:
-        """Atomically add to balances (clamped at zero) and/or set cooldown/streak fields.
-
-        `times` may contain any of streak/daily_at/work_at/hustle_at to overwrite outright.
-        Returns the updated wallet.
-        """
-        bad = set(times) - self._WALLET_TIMES
-        if bad:
-            raise ValueError(f"unknown wallet fields: {sorted(bad)}")
-        with self._lock:
-            conn = self._conn
-            w = self._wallet_row(conn, guild_id, user_id)
-            w["seen"] = 1
-            w["cash"] = max(0, w["cash"] + int(cash))
-            w["chips"] = max(0, w["chips"] + int(chips))
-            w["bank"] = max(0, w["bank"] + int(bank))
-            for key, value in times.items():
-                w[key] = value
-            self._write_wallet(conn, guild_id, user_id, w)
-            conn.commit()
-            return w
-
-    def econ_career(self, guild_id: int, user_id: int, xp: int, month: int, **fields) -> dict:
-        """Add performance points (never below zero) to a wallet: to the career total and to this month's
-        count, which starts again when `month` (e.g. 202612) changes. `fields` set other wallet fields too."""
-        bad = set(fields) - self._WALLET_TIMES
-        if bad:
-            raise ValueError(f"unknown wallet fields: {sorted(bad)}")
-        with self._lock:
-            conn = self._conn
-            w = self._wallet_row(conn, guild_id, user_id)
-            w["seen"] = 1
-            w["career_xp"] = max(0, int(w["career_xp"]) + int(xp))
-            month_xp = int(w["month_xp"]) if int(w["month_tag"]) == int(month) else 0
-            w["month_xp"], w["month_tag"] = max(0, month_xp + int(xp)), int(month)
-            w.update(fields)
-            self._write_wallet(conn, guild_id, user_id, w)
-            conn.commit()
-            return w
-
-    def econ_roster(self, guild_id: int, limit: int = 2000) -> list[dict]:
-        """Everyone who has worked at SYKE Inc. here (a shift or a performance point), most points first."""
-        rows = self._read(
-            "SELECT user_id, career_xp FROM econ_wallets WHERE guild_id = ? AND (career_xp > 0 OR job_shifts > 0) "
-            "ORDER BY career_xp DESC, user_id ASC LIMIT ?", (guild_id, limit))
-        return [{"user_id": r[0], "career_xp": r[1]} for r in rows]
-
-    def econ_month_top(self, guild_id: int, month: int, limit: int = 10) -> list[dict]:
-        """Who earned the most performance points in a month, most first."""
-        rows = self._read(
-            "SELECT user_id, month_xp, career_xp FROM econ_wallets WHERE guild_id = ? AND month_tag = ? "
-            "AND month_xp > 0 ORDER BY month_xp DESC, career_xp DESC, user_id ASC LIMIT ?", (guild_id, month, limit))
-        return [{"user_id": r[0], "month_xp": r[1], "career_xp": r[2]} for r in rows]
-
-    def econ_title_counts(self, guild_id: int, thresholds: list[int]) -> list[int]:
-        """How many employees hold each title, given each title's minimum points (lowest first)."""
-        rows = self._read("SELECT career_xp FROM econ_wallets WHERE guild_id = ? AND seen = 1", (guild_id,))
-        counts = [0] * len(thresholds)
-        for (xp,) in rows:
-            rank = max(i for i, need in enumerate(thresholds) if int(xp or 0) >= need)
-            counts[rank] += 1
-        return counts
-
-    def _write_wallet(self, conn, guild_id: int, user_id: int, w: dict) -> None:
-        cols = [c for c in self._WALLET_COLS if c != "seen"]
-        conn.execute(
-            f"INSERT INTO econ_wallets (guild_id, user_id, {', '.join(cols)}, seen) "
-            f"VALUES (?, ?, {', '.join('?' for _ in cols)}, 1) ON CONFLICT(guild_id, user_id) DO UPDATE SET "
-            + ", ".join(f"{c}=excluded.{c}" for c in cols) + ", seen=1",
-            (guild_id, user_id, *[w[c] for c in cols]),
-        )
-
-    def econ_transfer(self, guild_id: int, sender: int, recipient: int, amount: int,
-                      tax: int = 0) -> bool:
-        """Move `amount` cash from sender to recipient (recipient receives amount - tax).
-
-        Returns False without changing anything if the sender can't cover `amount`.
-        """
-        amount = int(amount)
-        tax = max(0, int(tax))
-        if amount <= 0 or tax >= amount:
-            return False
-        with self._lock:
-            conn = self._conn
-            s = self._wallet_row(conn, guild_id, sender)
-            if s["cash"] < amount:
-                return False
-            r = self._wallet_row(conn, guild_id, recipient)
-            conn.execute(
-                "INSERT INTO econ_wallets (guild_id, user_id, cash, seen) VALUES (?, ?, ?, 1) "
-                "ON CONFLICT(guild_id, user_id) DO UPDATE SET cash = excluded.cash, seen = 1",
-                (guild_id, sender, s["cash"] - amount),
-            )
-            conn.execute(
-                "INSERT INTO econ_wallets (guild_id, user_id, cash, seen) VALUES (?, ?, ?, 1) "
-                "ON CONFLICT(guild_id, user_id) DO UPDATE SET cash = excluded.cash, seen = 1",
-                (guild_id, recipient, r["cash"] + (amount - tax)),
-            )
-            conn.commit()
-            return True
-
-    def econ_stake(self, guild_id: int, user_id: int, amount: int) -> tuple[int, int] | None:
-        """Atomically take a bet: chips first, then cash for any shortfall (the cage swaps it
-        1:1). Returns (from_chips, from_cash), or None — changing nothing — if they can't cover it."""
-        amount = int(amount)
-        if amount <= 0:
-            return None
-        with self._lock:
-            conn = self._conn
-            w = self._wallet_row(conn, guild_id, user_id)
-            if w["chips"] + w["cash"] < amount:
-                return None
-            from_chips = min(w["chips"], amount)
-            from_cash = amount - from_chips
-            conn.execute(
-                "INSERT INTO econ_wallets (guild_id, user_id, cash, chips, seen) VALUES (?, ?, ?, ?, 1) "
-                "ON CONFLICT(guild_id, user_id) DO UPDATE SET cash = excluded.cash, chips = excluded.chips, seen = 1",
-                (guild_id, user_id, w["cash"] - from_cash, w["chips"] - from_chips),
-            )
-            conn.commit()
-            return from_chips, from_cash
-
-    def econ_rank(self, guild_id: int, user_id: int) -> int | None:
-        """A player's position in the SYKE 500 (1 = richest), or None if they're broke."""
-        w = self.econ_wallet(guild_id, user_id)
-        net = w["cash"] + w["chips"] + w["bank"]
-        if not w["seen"] or net <= 0:
-            return None
-        ahead = self._read(
-            "SELECT COUNT(*) FROM econ_wallets WHERE guild_id = ? AND seen = 1 AND (cash + bank + chips) > ?",
-            (guild_id, net),
-        )[0][0]
-        return ahead + 1
-
-    def econ_move(self, guild_id: int, payer: int, payee: int | None, amount: int, *,
-                  min_left: int = 0, cash_only: bool = True) -> int:
-        """Move up to `amount` cash from payer to payee (None = out of the economy), never taking the
-        payer below `min_left`. Atomic. Returns how much actually moved."""
-        with self._lock:
-            conn = self._conn
-            a = self._wallet_row(conn, guild_id, payer)
-            moved = max(0, min(int(amount), a["cash"] - min_left))
-            if moved <= 0:
-                return 0
-            a["cash"] -= moved
-            self._write_wallet(conn, guild_id, payer, a)
-            if payee is not None:
-                b = self._wallet_row(conn, guild_id, payee)
-                b["cash"] += moved
-                self._write_wallet(conn, guild_id, payee, b)
-            conn.commit()
-            return moved
-
-    def econ_spend(self, guild_id: int, user_id: int, amount: int) -> bool:
-        """Take exactly `amount` cash, all or nothing. False (no change) if they can't cover it."""
-        amount = int(amount)
-        with self._lock:
-            conn = self._conn
-            w = self._wallet_row(conn, guild_id, user_id)
-            if amount < 0 or w["cash"] < amount:
-                return False
-            w["cash"] -= amount
-            self._write_wallet(conn, guild_id, user_id, w)
-            conn.commit()
-            return True
-
-    def econ_set(self, guild_id: int, user_id: int, **balances: int) -> dict:
-        """Set balances outright (owner tools). Only cash/chips/bank."""
-        bad = set(balances) - {"cash", "chips", "bank"}
-        if bad:
-            raise ValueError(f"unknown balances: {sorted(bad)}")
-        with self._lock:
-            conn = self._conn
-            w = self._wallet_row(conn, guild_id, user_id)
-            for key, value in balances.items():
-                w[key] = max(0, int(value))
-            self._write_wallet(conn, guild_id, user_id, w)
-            conn.commit()
-            return w
-
-    def econ_global(self) -> dict:
-        """Totals across every server: servers, players, and money in circulation."""
-        row = self._read(
-            "SELECT COUNT(DISTINCT guild_id), COUNT(*), COALESCE(SUM(cash),0), COALESCE(SUM(chips),0), "
-            "COALESCE(SUM(bank),0) FROM econ_wallets WHERE seen = 1", (),
-        )[0]
-        return {"servers": row[0], "players": row[1], "cash": row[2], "chips": row[3], "bank": row[4]}
-
-    # inventory
-    def econ_items(self, guild_id: int, user_id: int) -> dict[str, int]:
-        rows = self._read("SELECT item, qty FROM econ_items WHERE guild_id = ? AND user_id = ? AND qty > 0 "
-                          "ORDER BY item", (guild_id, user_id))
-        return {item: qty for item, qty in rows}
-
-    def econ_item_add(self, guild_id: int, user_id: int, item: str, qty: int = 1) -> int:
-        """Add (or, with a negative qty, remove) items. Never goes below zero; returns the new count.
-        Raises ValueError without changing anything if removing more than they hold."""
-        with self._lock:
-            conn = self._conn
-            row = conn.execute("SELECT qty FROM econ_items WHERE guild_id = ? AND user_id = ? AND item = ?",
-                               (guild_id, user_id, item)).fetchone()
-            have = row[0] if row else 0
-            new = have + int(qty)
-            if new < 0:
-                raise ValueError(f"only {have} {item}")
-            conn.execute("INSERT INTO econ_items VALUES (?, ?, ?, ?) ON CONFLICT(guild_id, user_id, item) "
-                         "DO UPDATE SET qty = excluded.qty", (guild_id, user_id, item, new))
-            conn.commit()
-            return new
-
-    # buffs
-    def econ_buffs(self, guild_id: int, user_id: int, now: float) -> dict[str, float]:
-        """Active buffs → when they wear off."""
-        rows = self._read("SELECT buff, until FROM econ_buffs WHERE guild_id = ? AND user_id = ? AND until > ?",
-                          (guild_id, user_id, now))
-        return dict(rows)
-
-    def econ_buff(self, guild_id: int, user_id: int, buff: str, until: float) -> None:
-        """Grant a buff (extending it if it's already active)."""
-        self._write("INSERT INTO econ_buffs VALUES (?, ?, ?, ?) ON CONFLICT(guild_id, user_id, buff) "
-                    "DO UPDATE SET until = MAX(until, excluded.until)", (guild_id, user_id, buff, until))
-
-    def econ_unbuff(self, guild_id: int, user_id: int, buff: str) -> bool:
-        return self._write("DELETE FROM econ_buffs WHERE guild_id = ? AND user_id = ? AND buff = ?",
-                           (guild_id, user_id, buff)) > 0
-
-    # storefronts
-    _SHOP_COLS = ("shop", "owner_id", "level", "invested", "register", "collected_at", "markup")
-
-    def econ_shops(self, guild_id: int) -> dict[str, dict]:
-        rows = self._read(f"SELECT {', '.join(self._SHOP_COLS)} FROM econ_shops WHERE guild_id = ?", (guild_id,))
-        return {r[0]: dict(zip(self._SHOP_COLS, r)) for r in rows}
-
-    def econ_shop(self, guild_id: int, shop: str) -> dict | None:
-        return self.econ_shops(guild_id).get(shop)
-
-    def econ_shop_buy(self, guild_id: int, shop: str, owner_id: int, price: int, now: float) -> bool:
-        """Buy an unowned storefront with cash. False (no change) if it's taken or they can't afford it."""
-        with self._lock:
-            conn = self._conn
-            if conn.execute("SELECT 1 FROM econ_shops WHERE guild_id = ? AND shop = ?", (guild_id, shop)).fetchone():
-                return False
-            w = self._wallet_row(conn, guild_id, owner_id)
-            if w["cash"] < price:
-                return False
-            w["cash"] -= price
-            self._write_wallet(conn, guild_id, owner_id, w)
-            conn.execute("INSERT INTO econ_shops (guild_id, shop, owner_id, level, invested, register, collected_at) VALUES (?, ?, ?, 1, ?, 0, ?)",
-                         (guild_id, shop, owner_id, price, now))
-            conn.commit()
-            return True
-
-    def econ_shop_update(self, guild_id: int, shop: str, **fields) -> None:
-        bad = set(fields) - {"owner_id", "level", "invested", "register", "collected_at", "markup"}
-        if bad:
-            raise ValueError(f"unknown shop fields: {sorted(bad)}")
-        if fields:
-            sets = ", ".join(f"{k} = ?" for k in fields)
-            self._write(f"UPDATE econ_shops SET {sets} WHERE guild_id = ? AND shop = ?",
-                        (*fields.values(), guild_id, shop))
-
-    def econ_shop_tip(self, guild_id: int, shop: str, amount: int) -> None:
-        """Drop money into a storefront's register (no-op if nobody owns it)."""
-        if amount > 0:
-            self._write("UPDATE econ_shops SET register = register + ? WHERE guild_id = ? AND shop = ?",
-                        (int(amount), guild_id, shop))
-
-    def econ_shop_release(self, guild_id: int, shop: str) -> bool:
-        return self._write("DELETE FROM econ_shops WHERE guild_id = ? AND shop = ?", (guild_id, shop)) > 0
-
-    def econ_reset_shops(self, guild_id: int) -> int:
-        n = self._write("DELETE FROM econ_shops WHERE guild_id = ?", (guild_id,))
-        self._write("DELETE FROM econ_items WHERE guild_id = ?", (guild_id,))
-        self._write("DELETE FROM econ_buffs WHERE guild_id = ?", (guild_id,))
-        return n
-
-    def econ_top(self, guild_id: int, limit: int = 15) -> list[dict]:
-        """Richest wallets by net worth (cash + bank + chips), descending."""
-        rows = self._read(
-            "SELECT user_id, cash, chips, bank, (cash + bank + chips) AS net FROM econ_wallets "
-            "WHERE guild_id = ? AND seen = 1 AND (cash + bank + chips) > 0 "
-            "ORDER BY net DESC, user_id ASC LIMIT ?", (guild_id, limit),
-        )
-        return [{"user_id": r[0], "cash": r[1], "chips": r[2], "bank": r[3], "net": r[4]} for r in rows]
-
-    def econ_circulation(self, guild_id: int) -> dict:
-        """Totals across the server: players, and cash/chips/bank in circulation."""
-        row = self._read(
-            "SELECT COUNT(*), COALESCE(SUM(cash),0), COALESCE(SUM(chips),0), COALESCE(SUM(bank),0) "
-            "FROM econ_wallets WHERE guild_id = ? AND seen = 1", (guild_id,),
-        )[0]
-        return {"players": row[0], "cash": row[1], "chips": row[2], "bank": row[3]}
-
-    def econ_reset(self, guild_id: int, user_id: int) -> bool:
-        return self._write(
-            "DELETE FROM econ_wallets WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)) > 0
-
-    def econ_reset_guild(self, guild_id: int) -> int:
-        return self._write("DELETE FROM econ_wallets WHERE guild_id = ?", (guild_id,))
-
-    ECON_PLAYER_KEYS = ("stock_holdings", "jobs", "strip_feed")
-
-    def econ_fresh_start(self) -> dict[str, int]:
-        """Start every server's economy again: money, bank, chips, items, buffs, storefronts, stock holdings and
-        jobs are wiped everywhere. Server settings (open, happy hour, the House) stay. The tables THE STRIP game
-        used are dropped. Returns how many rows went from each place."""
+    def remove_economy(self) -> dict[str, int]:
+        """Delete SYKE's old economy (SYKE Inc., the casino, SYKEX and the subsidiaries) for good, in every server:
+        the wallet, item, buff and storefront tables and the backups made at the fresh start, the economy's
+        settings and state, the High Roller badges and the economy's feature switches. Returns what went."""
         gone: dict[str, int] = {}
         with self._lock:
-            for table in ("econ_wallets", "econ_items", "econ_shops", "guild_kv"):   # a copy, in case it's wanted back
-                self._conn.execute(f'DROP TABLE IF EXISTS "{table}_before_fresh_start"')
-                where = (" WHERE key IN (" + ", ".join(repr(k) for k in self.ECON_PLAYER_KEYS) + ")"
-                         if table == "guild_kv" else "")
-                self._conn.execute(f'CREATE TABLE "{table}_before_fresh_start" AS SELECT * FROM {table}{where}')
-            for table in ("econ_wallets", "econ_items", "econ_buffs", "econ_shops"):
-                gone[table] = self._conn.execute(f"DELETE FROM {table}").rowcount
-            marks = ", ".join("?" for _ in self.ECON_PLAYER_KEYS)
-            gone["guild_kv"] = self._conn.execute(f"DELETE FROM guild_kv WHERE key IN ({marks})",
-                                                  self.ECON_PLAYER_KEYS).rowcount
-            old = [name for (name,) in self._conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'strip\\_%' ESCAPE '\\'")]
-            for name in old:
+            tables = [name for (name,) in self._conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'econ\\_%' ESCAPE '\\' "
+                "OR name LIKE 'strip\\_%' ESCAPE '\\' OR name LIKE '%\\_before\\_fresh\\_start' ESCAPE '\\')")]
+            for name in tables:
+                gone[name] = self._conn.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
                 self._conn.execute(f'DROP TABLE IF EXISTS "{name}"')
-            gone["game_tables"] = len(old)
+            marks = ", ".join("?" for _ in self.ECONOMY_KEYS)
+            gone["settings"] = self._conn.execute(f"DELETE FROM guild_kv WHERE key IN ({marks})",
+                                                  self.ECONOMY_KEYS).rowcount
+            gone["high_roller"] = self._conn.execute("DELETE FROM achievements WHERE badge = 'high_roller'").rowcount
+            switched = 0
+            for guild_id, value in self._conn.execute(
+                    "SELECT guild_id, value FROM guild_kv WHERE key = 'features'").fetchall():
+                try:
+                    data = json.loads(value)
+                except ValueError:
+                    continue
+                if isinstance(data, dict) and ({"economy", "casino"} & data.keys()):
+                    data.pop("economy", None)
+                    data.pop("casino", None)
+                    self._conn.execute("UPDATE guild_kv SET value = ? WHERE guild_id = ? AND key = 'features'",
+                                       (json.dumps(data), guild_id))
+                    switched += 1
+            gone["feature_switches"] = switched
             self._conn.commit()
         return gone
 

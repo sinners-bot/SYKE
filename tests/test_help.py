@@ -10,10 +10,7 @@ from syke.bot import Syke, SykeCommands
 from syke.community import Community
 from syke.config import load_settings
 from syke.dashboard import DashboardCog
-from syke.economy import Economy
 from syke.love import Love
-from syke.stripworld import StripWorld
-from syke.strip_slash import StripSlash
 from syke.help import (
     CATALOG,
     CATEGORY_BY_KEY,
@@ -38,8 +35,6 @@ from syke.notices import Notices
 from syke.rolemenus import RoleMenus
 from syke.music import Music
 from syke.social import Social
-from syke.strip_extras import StripExtras
-from syke.company import Company
 from syke.slurs import SlurCount
 from syke.memory_archive import MemoryArchive
 from syke.blacklist import Blacklist
@@ -90,9 +85,9 @@ def bot(tmp_path):
     b._connection.user = types.SimpleNamespace(id=999, mention="<@999>", name="SYKE")
     names = []
     for cog in (SykeCommands(b), Moderation(b), AutoMod(b), Security(b), TextFun(b), Community(b),
-                Economy(b), StripWorld(b), StripSlash(b), Love(b), DashboardCog(b),
+                Love(b), DashboardCog(b),
                 Tickets(b), Quotes(b), Starboard(b), Notices(b), RoleMenus(b), Music(b),
-                Social(b), StripExtras(b), Company(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), RoleTools(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b), EmbedTools(b), AutoResponse(b), MessageLogs(b), LastFM(b), VanityRole(b), Learn(b), Tools(b), PermCheck(b), ServerTools(b), SetupWizardCog(b), BotUpdates(b), Colours(b), Confessions(b), ChainGames(b), Levels(b), Giveaways(b)):
+                Social(b), SlurCount(b), MemoryArchive(b), Lore(b), Persona(b), Polls(b), LikedSongs(b), MusicSocial(b), Rivalry(b), Achievements(b), Human(b), Isolation(b), Stories(b), Blacklist(b), VoiceMaster(b), BotProfile(b), MemberLog(b), AutoChannels(b), TempRoles(b), RoleTools(b), Reminders(b), AutoRole(b), Snipe(b), ServerBackup(b), Boosts(b), EmbedTools(b), AutoResponse(b), MessageLogs(b), LastFM(b), VanityRole(b), Learn(b), Tools(b), PermCheck(b), ServerTools(b), SetupWizardCog(b), BotUpdates(b), Colours(b), Confessions(b), ChainGames(b), Levels(b), Giveaways(b)):
         run(b.add_cog(cog))
         names.append(cog.qualified_name)
     yield b
@@ -194,10 +189,10 @@ def test_sections_cover_exactly_the_categorys_commands():
 
 
 def test_restricted_commands_show_their_own_access(bot):
-    house = resolve_command(bot, "house")
-    assert "SYKE owners" in command_text(bot, house, "!")[2]
-    economy = next(c for c in CATALOG if c.key == "economy")
-    assert "🔒" in "".join(category_text(bot, economy, "!", n)[1] for n in range(len(category_pages(bot, economy))))
+    servers = resolve_command(bot, "servers")
+    assert "SYKE owners" in command_text(bot, servers, "!")[2]
+    meta = next(c for c in CATALOG if c.key == "meta")
+    assert "🔒" in "".join(category_text(bot, meta, "!", n)[1] for n in range(len(category_pages(bot, meta))))
 
 
 def test_command_detail_includes_subcommands(bot):

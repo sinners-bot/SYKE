@@ -658,24 +658,9 @@ def test_memory_body_lists_gifs_and_stickers(dash):
     assert "Stickers (1)" in html and "https://cdn/s.png" in html and "wave" in html
 
 
-def test_strip_body_shows_state_and_leaderboard(dash):
+def test_the_old_strip_page_is_gone(dash):
     web, bot, guild = dash
-    from syke.economy import CONFIG_KEY
-    req = types.SimpleNamespace(query={})
-    # A fresh server: the Strip is open by default, with no wallets yet.
-    html = web._strip_body(guild, req)
-    assert "SYKE Inc." in html and "OPEN" in html and "No wallets yet" in html
-    # An admin closed it.
-    bot.storage.update_config(guild.id, CONFIG_KEY, open=False)
-    assert "CLOSED" in web._strip_body(guild, req)
-    # Reopen it and seed two wallets.
-    bot.storage.update_config(guild.id, CONFIG_KEY, open=True)
-    bot.storage.econ_adjust(guild.id, 7, cash=900, chips=100)   # net 1000
-    bot.storage.econ_adjust(guild.id, 8, cash=200)              # net 200
-    html = web._strip_body(guild, req)
-    assert "OPEN" in html and "The SYKE 500" in html
-    assert "1,000" in html                                      # top player's net worth
-    assert html.index("/u/7") < html.index("/u/8")             # richer player ranked first
+    assert not hasattr(web, "_strip_body") and not hasattr(web, "strip_page")
 
 
 def test_gif_image_url_resolves_only_loadable_links():

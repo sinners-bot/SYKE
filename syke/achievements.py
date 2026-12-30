@@ -1,7 +1,7 @@
 """Achievements: badges that unlock on their own from what people actually do.
 
 Most badges are worked out from data SYKE already keeps (stored messages, Liked songs, promises, how SYKE
-feels about you, rivalries, SykeBucks). A few come from counters other features bump (radio starts, parties,
+feels about you, rivalries). A few come from counters other features bump (radio starts, parties,
 song quiz wins, a blend score, starting lore). `check` runs when someone chats (at most every few minutes per
 person) or right after a counted event. Badges unlock quietly and are shown in Wrapped (never announced in chat).
 """
@@ -49,7 +49,6 @@ BADGES: list[Badge] = [
     Badge("survived_grudge", "🛡️", "Survived SYKE's Grudge", "Fall to SYKE's bad side, then win him back"),
     Badge("syke_fave", "💖", "SYKE's Favourite", "Become one of SYKE's besties"),
     Badge("beef_champ", "🥊", "Beef Champion", "Win 5 rounds of a rivalry", 5),
-    Badge("high_roller", "💰", "High Roller", "Be worth 100,000 SykeBucks at SYKE Inc.", 100_000),
     Badge("father", "👑", "SYKE's Dad", "Create SYKE"),
 ]
 BY_KEY = {b.key: b for b in BADGES}
@@ -107,7 +106,6 @@ class Achievements(commands.Cog, name="Achievements"):
         if persona is not None:
             bond = persona.bond(guild_id, user_id)
         wins = read("SELECT COUNT(*) FROM rivalry_rounds WHERE guild_id = ? AND winner = ?", (guild_id, user_id))[0][0]
-        wallet = read("SELECT cash + bank FROM econ_wallets WHERE guild_id = ? AND user_id = ?", (guild_id, user_id))
         is_father = user_id in self.bot.settings.owner_ids
         return {
             "chatterbox": max(stored, c("messages")),
@@ -124,7 +122,6 @@ class Achievements(commands.Cog, name="Achievements"):
             "survived_grudge": 1 if c("grudge_low") and bond >= 0 and not is_father else 0,
             "syke_fave": 1 if bond >= 70 and not is_father else 0,
             "beef_champ": wins,
-            "high_roller": wallet[0][0] if wallet else 0,
             "father": 1 if is_father else 0,
         }
 

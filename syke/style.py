@@ -99,7 +99,7 @@ def embed_layout(e: discord.Embed, *, rows=(), status: str = "", thumbnail: str 
 
     Title becomes a heading (linked when the embed has a URL), the author line sits above it in small text,
     fields become labelled blocks, the footer becomes small text, and `rows` (action rows) go at the bottom.
-    With `image_first` the embed's picture comes straight after the heading (for art-led cards like the casino).
+    With `image_first` the embed's picture comes straight after the heading (for art-led cards).
     """
     head = [f"-# {ping}"] if ping else []          # mentions in a card ping, like message text
     author = getattr(e.author, "name", None)

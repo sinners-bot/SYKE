@@ -130,7 +130,7 @@ async def test_live_feed_and_pages(dash):
         assert status == 200 and [e["kind"] for e in data["events"]][-2:] == ["join", "voice"]
         status, data = await c.get(f"/live?guild=42&since={data['seq']}")
         assert data["events"] == [] and data["channels"][0]["name"] == "general"
-        for path in ("/servers/42/emojis", "/servers/42/alts", "/servers/42/economy", "/servers/42/announce",
+        for path in ("/servers/42/emojis", "/servers/42/alts", "/servers/42/announce",
                      "/servers/42/members/7", "/dms"):
             status, data = await c.get(path)
             assert status == 200, (path, data)

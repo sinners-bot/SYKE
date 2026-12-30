@@ -13,7 +13,7 @@ no Discord token is stored. Anything an admin can change is re-checked against D
     GET  /api/v1/servers                            GET /api/v1/servers/{id}
     GET  /api/v1/servers/{id}/settings              PATCH /api/v1/servers/{id}/settings/{section}   (admins)
     POST /api/v1/servers/{id}/actions/{name}        post a panel again (admins)
-    GET  /api/v1/servers/{id}/me                    your own page: colour, wallet, badges, birthday, voicemail
+    GET  /api/v1/servers/{id}/me                    your own page: colour, badges, birthday, voicemail
     POST /api/v1/servers/{id}/me/colour             PUT /api/v1/servers/{id}/me/birthday
     GET  /api/v1/public/{id}                        a server's leaderboards, when its admins made them public
 """
@@ -629,7 +629,6 @@ class PublicAPI:
         if cached and time.monotonic() - cached[0] < 60:
             return self.json(cached[1])
         storage = self.bot.storage
-        rich = [(r["user_id"], r["net"]) for r in storage.econ_top(gid, 30)]
 
         def top(key):
             scores = storage.get_config(gid, key).get("scores") or {}
@@ -638,8 +637,7 @@ class PublicAPI:
                                "ORDER BY COUNT(*) DESC LIMIT 30", (gid,))
         data = {"server": {"id": str(gid), "name": guild.name, "members": guild.member_count,
                            "icon": icon_url(gid, getattr(guild.icon, "key", None))},
-                "boards": [await self.board(guild, "The SYKE 500", "coins", rich),
-                           await self.board(guild, "Top counters", "numbers", top("counting")),
+                "boards": [await self.board(guild, "Top counters", "numbers", top("counting")),
                            await self.board(guild, "Word chain", "words", top("wordchain")),
                            await self.board(guild, "Badge collectors", "badges", badges)]}
         self.boards[gid] = (time.monotonic(), data)

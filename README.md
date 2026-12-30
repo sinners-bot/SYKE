@@ -75,17 +75,17 @@ switch a server to mentions only with `!prefix mention`.
 
 ### Love
 
-Marriages are kept by SYKE, one per person in each server. Rings and gifts are paid from this server's cash; the
-bottle-cap ring and one wildflower a day are free. Also `/love marry`, `/love divorce`, `/love partner`,
+Marriages are kept by SYKE, one per person in each server. Every ring and gift is free; you can give each gift
+once a day. Also `/love marry`, `/love divorce`, `/love partner`,
 `/love gift`, `/love chapel`.
 
 | Command | Who | What it does |
 | --- | --- | --- |
-| `!marry @member [ring]` | everyone | Propose. They press Yes or No; yes makes you married here and in the game, straight away (no dating ladder). Rings: `paper` (free), `promise` 250, `gold` 2,500, `diamond` 15,000, charged only on a yes. A ring you own in the game is used instead. Alias: `!propose` |
+| `!marry @member [ring]` | everyone | Propose. They press Yes or No; yes makes you married here and in the game, straight away (no dating ladder). Rings: `paper`, `promise`, `gold`, `diamond`, all free. A ring you own in the game is used instead. Alias: `!propose` |
 | `!divorce` | everyone | End your marriage, engagement or relationship. One-sided, with a confirm button. Alias: `!breakup` |
 | `!partner [@member]` | everyone | Who someone is with, since when, the ring, dates and time together in the game. Respects the game's privacy setting. Aliases: `!spouse`, `!relationship`, `!married` |
-| `!gift @member <gift>` | everyone | `flower` (free, once a day), `candy`, `roses`, `teddy`, `perfume`, `watch`. It lands in their pocket in the game. Alias: `!present` |
-| `!shop chapel` | everyone | The Little Chapel: every ring and gift with its price. `!shop` lists the rings next to the storefronts |
+| `!gift @member <gift>` | everyone | `flower`, `candy`, `roses`, `teddy`, `perfume`, `watch`, each once a day. It lands in their pocket in the game. Alias: `!present` |
+| `!gift` | everyone | With nothing after it: the Little Chapel, every ring and gift |
 
 ### Community tools
 
@@ -104,7 +104,7 @@ bottle-cap ring and one wildflower a day are free. Also `/love marry`, `/love di
 | Command | What it does |
 | --- | --- |
 | `!afk [reason]` | Anyone who pings you hears you're away (your name gets `[AFK]` if SYKE can change it). Your next message brings you back, with a list of who pinged you |
-| `!birthday set 24.12` | SYKE wishes you in the birthday channel on the day, gives the birthday role for 24 hours and a SykeBucks gift when SYKE Inc. is open. `birthday list/remove/@user`; admins `birthday channel/role/off` |
+| `!birthday set 24.12` | SYKE wishes you in the birthday channel on the day, and gives the birthday role for 24 hours. `birthday list/remove/@user`; admins `birthday channel/role/off` |
 | `!wrapped [@user]` | Your year on the server as a Wrapped card (messages, words, busiest hour, top words, favourite emoji, who you talk to most, rank). Also `/recap wrapped` |
 | `!vibe` | Scores the last 100 messages here: hype, chaos, wholesome, toxic, drama, brainrot. Also `/recap vibe` |
 | `!catchup` | What happened here since you last talked, plus who mentioned you. Also `/recap catchup` |
@@ -116,17 +116,9 @@ bottle-cap ring and one wildflower a day are free. Also `/love marry`, `/love di
 | `!diary [yesterday \| list \| <date>]` | SYKE's diary: around 23:30 server time he writes about the day (who was nice, who was rude, broken promises, music, his mood). `!diary channel #ch` (Manage Server) posts it every night |
 | `!promises [@user]` / `!kept [n]` | Promises SYKE heard with a deadline ("i'll play tonight", "hopping on in 10"). Miss it and keep chatting in a yap channel and he calls you out; joining voice keeps a play/hop-on promise; `!kept` says you did it. `!persona callouts on\|off` (Manage Server) |
 | `!forgive @user` | SYKE drops a grudge. Only his father or a server manager can ask |
-| `!achievements [@user]` | Badges that unlock on their own: Chatterbox, Night Owl, Early Bird, Lore Starter, Radio DJ, Tastemaker, Party Starter, Musical Soulmate, Name That Tune, Kept 10 Promises, Serial Promise Breaker, Survived SYKE's Grudge, SYKE's Favourite, Beef Champion, High Roller (and a secret one for SYKE's dad). Badges unlock quietly (never announced in chat) and show in `!wrapped`; `!achievements` shows unlocked badges and progress bars |
+| `!achievements [@user]` | Badges that unlock on their own: Chatterbox, Night Owl, Early Bird, Lore Starter, Radio DJ, Tastemaker, Party Starter, Musical Soulmate, Name That Tune, Kept 10 Promises, Serial Promise Breaker, Survived SYKE's Grudge, SYKE's Favourite, Beef Champion (and a secret one for SYKE's dad). Badges unlock quietly (never announced in chat) and show in `!wrapped`; `!achievements` shows unlocked badges and progress bars |
 
-**SYKE Inc.** is the economy: the server is a company, SYKE is the CEO and everyone works for him. Money is
-SykeBucks; the casino ("Mandatory Fun") uses Credits. `!payday` (with a payslip), `!weekly` (a growing weekly bonus),
-`!job` (a department shift: a quick mini-game in the Mailroom, Break Room, Finance, HR or Marketing), `!career` (the
-ladder from Intern to SYKE's Favourite; every title pays more), `!review` (a weekly performance review), `!eotm`
-(Employee of the Month), `!memo` (company memos: surprise bonuses, pizza parties, audits, restructurings, an IPO or a
-crash, all-hands quizzes), `!sykex` (six tickers that move every 15 minutes with the server's chat, laughs, voice,
-casino action, late nights and deleted messages), the company store, office crime (`!fraud`, `!espionage`,
-`!takeover`, a meeting with HR and a `!settle`ment) and subsidiaries you can own. Admins set memos, Employee of the
-Month and starting money on the dashboard's SYKE Inc. page. Music has `!radio <station>` (45 stations: genres from drill to classical, Russian, French, Italian, Brazilian, Persian and more, plus moods like gym, sad, sleep and christmas; each station mixes a hand-picked list with songs the AI picks for that station's description, and every song is matched to its real upload on YouTube Music/YouTube with backups if one is blocked), `!songquiz [genre] [rounds]` and
+Music has `!radio <station>` (45 stations: genres from drill to classical, Russian, French, Italian, Brazilian, Persian and more, plus moods like gym, sad, sleep and christmas; each station mixes a hand-picked list with songs the AI picks for that station's description, and every song is matched to its real upload on YouTube Music/YouTube with backups if one is blocked), `!songquiz [genre] [rounds]` and
 
 **Liked songs:** tap **❤️ Like** on the now-playing card (anyone can) or use `!like` to save the song that's playing to your own library, which follows you to every server. `!liked [@user]` shows a library with buttons to play, shuffle, add (by name or link), edit (remove, move to the top) and clear; also `!liked play|shuffle|add <song>|remove <n>|move <from> <to>|clear`, and `/music like`, `/music liked`. Up to 500 songs each.
 

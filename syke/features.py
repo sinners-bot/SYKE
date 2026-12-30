@@ -23,7 +23,7 @@ class Feature:
     default: bool = True
     categories: tuple[str, ...] = ()   # help categories whose commands it covers
     commands: tuple[str, ...] = ()     # more command names it covers
-    group: str = "fun"            # chat, fun, community, economy
+    group: str = "fun"            # chat, fun, community
 
 
 FEATURES: tuple[Feature, ...] = (
@@ -48,12 +48,6 @@ FEATURES: tuple[Feature, ...] = (
             "Facts, trivia, definitions and Wikipedia.", categories=("learn",), group="fun"),
     Feature("music", "Music", "music",
             "Playing songs in voice.", categories=("music",), group="fun"),
-    Feature("economy", "SYKE Inc.", "briefcase",
-            "The economy: payday, departments and promotions, memos, the company store, office crime and "
-            "subsidiaries.", categories=("economy",), group="economy"),
-    Feature("casino", "Mandatory Fun", "spade",
-            "The company casino: blackjack, the performance wheel, the vending machine and more.",
-            categories=("casino",), group="economy"),
     Feature("levels", "Chat levels", "trending-up",
             "XP for chatting, level-up messages and roles at set levels.", default=False,
             commands=("rank", "levels"), group="community"),
@@ -62,7 +56,7 @@ FEATURES: tuple[Feature, ...] = (
             group="community"),
 )
 BY_KEY = {f.key: f for f in FEATURES}
-GROUPS = (("chat", "SYKE's voice"), ("community", "Community"), ("fun", "Fun"), ("economy", "Economy"))
+GROUPS = (("chat", "SYKE's voice"), ("community", "Community"), ("fun", "Fun"))
 # Commands that always work, even inside a switched-off category: they're how admins set things up.
 ALWAYS = frozenset({"help", "feature", "yap", "talkative", "freaky", "persona", "dashboard", "panel", "setupwizard"})
 
@@ -111,12 +105,12 @@ def command_map(category_commands: dict[str, list[str]]) -> dict[str, str]:
 
 
 def find(name: str) -> Feature | None:
-    """A feature by key or by a loose name: 'levels', 'Chat levels', 'strip'."""
+    """A feature by key or by a loose name: 'levels', 'Chat levels', 'xp'."""
     text = (name or "").lower().strip()
     if text in BY_KEY:
         return BY_KEY[text]
-    aliases = {"level": "levels", "xp": "levels", "giveaway": "giveaways", "gw": "giveaways", "strip": "economy",
-               "money": "economy", "answers": "chat", "ai": "chat", "mood": "persona", "life": "persona",
+    aliases = {"level": "levels", "xp": "levels", "giveaway": "giveaways", "gw": "giveaways",
+               "answers": "chat", "ai": "chat", "mood": "persona", "life": "persona",
                "profiles": "profile", "game": "games", "marriage": "love", "trivia": "learn"}
     if text in aliases:
         return BY_KEY[aliases[text]]

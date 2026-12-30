@@ -70,7 +70,7 @@ class SetupButton(discord.ui.DynamicItem[discord.ui.Button], template=r"syke:int
 def hello_card(bot, guild) -> discord.ui.LayoutView:
     p = bot.display_prefix(guild.id) if hasattr(bot, "display_prefix") else "!"
     intro = (f"## 👋 Hey, I'm SYKE\nThanks for adding me to **{discord.utils.escape_markdown(guild.name)}**. "
-             "I get to know the people here, play music, run games and an economy, and keep the place safe.")
+             "I get to know the people here, play music, run games and keep the place safe.")
     avatar = getattr(getattr(bot, "user", None), "display_avatar", None)
     top = (discord.ui.Section(text(intro), accessory=discord.ui.Thumbnail(str(avatar.url))) if avatar is not None
            else text(intro))

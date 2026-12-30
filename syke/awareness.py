@@ -4,7 +4,7 @@ Two blocks go into every yap and reply prompt, built only from what SYKE already
 
 * RIGHT NOW — the time and day where the server is (late night, weekend, Christmas in 6 days), who's in voice
   and what SYKE is playing, how busy the chat is, birthdays today, what just happened in the last few hours
-  (who joined or left, bans and timeouts, boosts, big casino wins, weddings, new polls, badges), and yesterday's
+  (who joined or left, bans and timeouts, boosts, weddings, new polls, badges), and yesterday's
   diary entry so he remembers the day before.
 * HABITS — for the person he's answering, from their stored messages: when they're usually around (night owl,
   "up way past their usual time"), how active they've been lately ("quiet this week", "never stops talking"),
@@ -32,7 +32,6 @@ MOMENTS_KEPT = 30
 MOMENTS_SHOWN = 6
 HABIT_DAYS = 30
 HABIT_CACHE = 3600
-BIG_WIN = 5_000                 # chips: a casino payout worth talking about
 
 # (month, day): name. Fixed-date days people actually talk about.
 SPECIAL_DAYS = {

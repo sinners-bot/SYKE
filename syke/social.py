@@ -5,7 +5,7 @@
   (pings, with links) you have; ▶️ Play messages shows them only to you. Your nickname gets "[AFK]" while you're
   gone if SYKE can change it. `voicemail` opens your inbox any time.
 * `birthday set 24.12`: SYKE wishes you a happy birthday in the birthday channel on the day (server
-  timezone), gives you the birthday role for 24 hours, and a SykeBucks gift if SYKE Inc. is open.
+  timezone) and gives you the birthday role for 24 hours.
 * `wrapped [@user]`: a year-in-review card, Spotify Wrapped style, from the messages SYKE has stored.
 * `vibe`: reads the last 100 messages here and sums up the mood.
 * `catchup`: what happened in this channel since you last spoke, plus who mentioned you.
@@ -49,7 +49,6 @@ AFK_NOTICE_GAP = 60
 AFK_PINGS_KEPT = 25
 AFK_TAG = "[AFK] "
 BDAY_KEY = "birthdays"
-BDAY_GIFT = 1_000
 BDAY_ROLE_NAME = "🎂 Birthday"
 BDAY_COLOUR = "#F472B6"
 VIBE_MESSAGES = 100
@@ -1011,14 +1010,8 @@ class Social(commands.Cog, name="Social"):
                     with contextlib.suppress(discord.HTTPException):
                         await member.add_roles(role, reason="SYKE: happy birthday")
                         holders[uid] = time.time() + 86400
-                gift = ""
-                eco = self.bot.get_cog("Economy")
-                if eco is not None and eco._open(guild.id):
-                    self.bot.storage.econ_touch(guild.id, member.id, 0)
-                    self.bot.storage.econ_adjust(guild.id, member.id, cash=BDAY_GIFT)
-                    gift = f"\nSYKE Inc. sends {eco.money(BDAY_GIFT)} as a birthday bonus. 🎁"
                 card = embed(f"🎂 Happy birthday, {member.display_name}!",
-                             f"Everyone wish {member.mention} a happy birthday! 🎉🥳{gift}",
+                             f"Everyone wish {member.mention} a happy birthday! 🎉🥳",
                              discord.Colour.from_str(BDAY_COLOUR))
                 card.set_thumbnail(url=member.display_avatar.url)
                 with contextlib.suppress(discord.HTTPException):

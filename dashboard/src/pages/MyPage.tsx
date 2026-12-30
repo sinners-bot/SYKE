@@ -115,14 +115,6 @@ export default function MyPage({ me }: { me: Me | null }) {
 
       <section className="block stats" aria-label="Your numbers">
         <div>
-          <span className="big">{page.wallet.cash.toLocaleString()}</span>
-          <span className="help">cash on the Strip{page.wallet.rank ? `, #${page.wallet.rank} richest` : ""}</span>
-        </div>
-        <div>
-          <span className="big">{page.wallet.bank.toLocaleString()}</span>
-          <span className="help">in the bank</span>
-        </div>
-        <div>
           <span className="big">{page.games.counting.toLocaleString()}</span>
           <span className="help">numbers counted</span>
         </div>

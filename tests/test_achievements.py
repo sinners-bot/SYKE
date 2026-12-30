@@ -69,7 +69,7 @@ async def test_events_unlock_badges_quietly(world):
     assert "📻 Radio DJ" in ach.badge_line(GID, 7)                          # shown in Wrapped
 
 
-def test_feelings_promises_money_and_the_father(world):
+def test_feelings_promises_and_the_father(world):
     bot, ach, persona, guild = world
     persona.change_bond(GID, 7, -50, "insult", "called you trash")
     assert ach.counter(GID, 7, "grudge_low") == 1 and "survived_grudge" not in {b.key for b in ach.evaluate(GID, 7)}
@@ -79,13 +79,11 @@ def test_feelings_promises_money_and_the_father(world):
     for i in range(10):
         bot.storage._write("INSERT INTO persona_promises (guild_id, channel_id, user_id, text, made_at, due, status) "
                            "VALUES (?, 1, 8, ?, 0, 0, 'kept')", (GID, f"p{i}"))
-    bot.storage.econ_touch(GID, 8, 0)
-    bot.storage.econ_adjust(GID, 8, cash=150_000)
     lib = Library(bot.storage)
     for i in range(50):
         lib.add(8, Track(title=f"S{i}", url=f"https://youtu.be/{i}"))
     got = {b.key for b in ach.evaluate(GID, 8)}
-    assert {"syke_fave", "promise_keeper", "high_roller", "tastemaker"} <= got
+    assert {"syke_fave", "promise_keeper", "tastemaker"} <= got and "high_roller" not in got
     assert {b.key for b in ach.evaluate(GID, 1)} >= {"father"}             # Echo
     assert "👑 SYKE's Dad" in ach.badge_line(GID, 1)
 

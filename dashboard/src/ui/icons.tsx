@@ -19,7 +19,6 @@ const ICONS: Record<string, LucideIcon> = {
   music: Music,
   wallet: Wallet,
   briefcase: Briefcase,
-  company: Briefcase,
   owner: Crown,
   spade: Spade,
   "trending-up": TrendingUp,
