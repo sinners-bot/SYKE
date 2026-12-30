@@ -318,6 +318,110 @@ CREATE TABLE IF NOT EXISTS rivalry_rounds (
     heat       INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS rivalry_rounds_pair ON rivalry_rounds (guild_id, a_id, b_id, at);
+CREATE TABLE IF NOT EXISTS money_wallets (
+    guild_id      INTEGER NOT NULL,
+    user_id       INTEGER NOT NULL,
+    balance       INTEGER NOT NULL DEFAULT 0,
+    earned        INTEGER NOT NULL DEFAULT 0,
+    season        TEXT NOT NULL DEFAULT '',
+    season_earned INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS money_ledger (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    amount   INTEGER NOT NULL,
+    kind     TEXT NOT NULL,
+    note     TEXT NOT NULL DEFAULT '',
+    at       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS money_ledger_user ON money_ledger (guild_id, user_id, at);
+CREATE TABLE IF NOT EXISTS money_daily (
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    day      TEXT NOT NULL,
+    source   TEXT NOT NULL,
+    amount   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id, day, source)
+);
+CREATE TABLE IF NOT EXISTS money_cards (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    card     TEXT NOT NULL,
+    rarity   TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    serial   INTEGER NOT NULL DEFAULT 1,
+    at       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS money_cards_owner ON money_cards (guild_id, user_id);
+CREATE TABLE IF NOT EXISTS money_perks (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    kind     TEXT NOT NULL,
+    data     TEXT NOT NULL DEFAULT '{}',
+    price    INTEGER NOT NULL DEFAULT 0,
+    status   TEXT NOT NULL,
+    at       REAL NOT NULL,
+    until    REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS money_perks_status ON money_perks (status, until);
+CREATE TABLE IF NOT EXISTS money_goals (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id   INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    target     INTEGER NOT NULL,
+    raised     INTEGER NOT NULL DEFAULT 0,
+    status     TEXT NOT NULL DEFAULT 'open',
+    made_by    INTEGER NOT NULL DEFAULT 0,
+    at         REAL NOT NULL,
+    done_at    REAL NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS money_goal_gifts (
+    goal_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    amount  INTEGER NOT NULL,
+    at      REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS money_bounties (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id   INTEGER NOT NULL,
+    poster     INTEGER NOT NULL,
+    reward     INTEGER NOT NULL,
+    task       TEXT NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'manual',
+    goal       INTEGER NOT NULL DEFAULT 0,
+    channel_id INTEGER NOT NULL DEFAULT 0,
+    paid_by    TEXT NOT NULL DEFAULT 'poster',
+    status     TEXT NOT NULL DEFAULT 'open',
+    winner     INTEGER NOT NULL DEFAULT 0,
+    at         REAL NOT NULL,
+    until      REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS money_claims (
+    bounty_id INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    proof     TEXT NOT NULL DEFAULT '',
+    status    TEXT NOT NULL DEFAULT 'pending',
+    at        REAL NOT NULL,
+    PRIMARY KEY (bounty_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS money_progress (
+    bounty_id INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    value     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (bounty_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS money_badges (
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    season   TEXT NOT NULL,
+    place    INTEGER NOT NULL,
+    earned   INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, user_id, season)
+);
 CREATE TABLE IF NOT EXISTS achievements (
     guild_id    INTEGER NOT NULL,
     user_id     INTEGER NOT NULL,

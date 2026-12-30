@@ -6697,3 +6697,222 @@ label.o-chip.on {
     transition: none;
   }
 }
+
+/* ---- Economy ----------------------------------------------------------------------------------------------------- */
+
+.eco-look {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(12rem, 1fr);
+  gap: 1.25rem;
+  align-items: center;
+}
+
+.eco-preview,
+.eco-ideas img {
+  width: 100%;
+  height: auto;
+  border-radius: calc(var(--radius) - 6px);
+  border: 1px solid var(--line);
+  display: block;
+}
+
+.eco-facts {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+}
+
+.eco-facts dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.eco-facts dd {
+  margin: 0.15rem 0 0;
+  color: var(--bone);
+}
+
+.eco-ideas {
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+
+.eco-ideas li {
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.eco-idea-text {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.eco-ideas .btn {
+  justify-self: start;
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0 0 1.25rem;
+}
+
+.stat-row > .stat {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.eco-perks,
+.eco-items,
+.eco-bounties {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.eco-perks li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 7rem 5rem;
+  align-items: end;
+  gap: 0.9rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.eco-perks li > .switch-btn {
+  align-self: center;
+}
+
+.eco-perks li.off .eco-perk-text {
+  opacity: 0.55;
+}
+
+.eco-perk-text {
+  display: grid;
+  gap: 0.15rem;
+  align-self: center;
+  min-width: 0;
+}
+
+.eco-perks label,
+.eco-items label,
+.eco-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.eco-items li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem 0.75rem;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.eco-items label {
+  width: 6.5rem;
+}
+
+.eco-items label.grow {
+  flex: 1 1 10rem;
+}
+
+.eco-items label.wide {
+  flex: 3 1 16rem;
+}
+
+.eco-goal {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.eco-goal-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.eco-goal .xpbar {
+  height: 10px;
+}
+
+.eco-goal .xpbar span {
+  background: var(--signal);
+}
+
+.eco-goal .btn {
+  justify-self: start;
+}
+
+.eco-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.eco-form label {
+  width: 8rem;
+}
+
+.eco-form label.grow {
+  flex: 1 1 12rem;
+}
+
+.eco-form label.kind {
+  width: 12rem;
+}
+
+.eco-bounties li {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.eco-bounties .grow {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.eco-reward {
+  font-weight: 700;
+  color: var(--signal);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .eco-look,
+  .stat-row {
+    grid-template-columns: 1fr;
+  }
+
+  .eco-perks li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .eco-perks li label,
+  .eco-perk-gap {
+    grid-column: 2;
+  }
+}

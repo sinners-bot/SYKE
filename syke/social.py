@@ -1018,6 +1018,9 @@ class Social(commands.Cog, name="Social"):
                     await channel.send(content=member.mention, embed=card,
                                        allowed_mentions=discord.AllowedMentions(users=[member]))
                     wished += 1
+                dispatch = getattr(self.bot, "dispatch", None)
+                if dispatch is not None:
+                    dispatch("syke_earn", guild.id, member, "birthday")
         data.update(done=done, holders=holders)
         self.bot.storage.set_config(guild.id, BDAY_KEY, data)
         return wished

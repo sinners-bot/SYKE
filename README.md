@@ -87,6 +87,30 @@ once a day. Also `/love marry`, `/love divorce`, `/love partner`,
 | `!gift @member <gift>` | everyone | `flower`, `candy`, `roses`, `teddy`, `perfume`, `watch`, each once a day. It lands in their pocket in the game. Alias: `!present` |
 | `!gift` | everyone | With nothing after it: the Little Chapel, every ring and gift |
 
+### Economy
+
+Money in each server's own name and look. Admins name it (or let `!economy suggest` pick a theme from the server's
+name, channels, roles and emojis: Petals at The Konbini, Plays at The Record Store…), give it an icon and a shop name,
+and every picture (wallets, the leaderboard, the shop, receipts, trading cards, the pot, season podiums, the bounty
+board) is drawn in one of seven styles (neon, pastel, gothic, luxury, minimal, Y2K, cozy) in the server icon's colours.
+People earn from what they already do: chatting (repeats and spam earn nothing), time in voice with someone, helping
+newcomers, reactions, kept promises, song quiz wins and birthdays, each with a daily cap. Seasons (monthly by default)
+give the top three earners a badge and can reset the money. Everything is also on the dashboard's Economy page.
+
+| Command | Who | What it does |
+| --- | --- | --- |
+| `!bal [@member]` | everyone | The wallet picture: balance, rank, this season, all time, badges, cards. Aliases `!balance`, `!wallet` |
+| `!give @member <amount>` | everyone | Send money (`all`, `half`, `1.5k` work) |
+| `!richest [season]` | everyone | The richest people, or this season's top earners |
+| `!season` | everyone | When the season ends, who leads, last season's podium |
+| `!shop` / `!buy <thing>` | everyone | The shop sells the server itself: a name colour, your own role, a personal emoji (staff approve it), renaming a voice channel for a day, a sticky message, skipping the music queue, card packs, plus the admins' own items (with a role, stock and a one-each limit). Every purchase has a receipt; failures and turned-down requests are refunded. Perks end on their own |
+| `!perks` | everyone | Your active perks and when they end |
+| `!pack` / `!cards` | everyone | Trading cards of the server's members (rarer the more they chat), emojis and lore, plus a Mythic SYKE. `cards list`, `view`, `trade @member <yours> for <theirs>`, `gift`, `scrap dupes`, `optout` |
+| `!pot` | everyone | A goal everyone chips into (`pot give 250`). Admins `pot goal 5000 Movie night`, `pot end` refunds everyone |
+| `!bounty` | everyone | Tasks with a reward: `bounty post 300 <task>` (held from your wallet), `claim <id> <proof>`, `cancel`. Admins `bounty server …` and `bounty auto messages 50 300 #general` (voice, reactions, welcome), which SYKE checks himself |
+| `!economy` | Manage Server | The money's name, icon, shop, style and colour; `suggest`, `add/remove @member <amount>`, `reset` |
+| `!shopitem` | Manage Server | `shopitem add 500 Shoutout [@role] [7d]`, `shopitem remove <n>` |
+
 ### Community tools
 
 | Command | Who | What it does |

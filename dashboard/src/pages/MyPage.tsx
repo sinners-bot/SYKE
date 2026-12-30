@@ -114,6 +114,19 @@ export default function MyPage({ me }: { me: Me | null }) {
       </section>
 
       <section className="block stats" aria-label="Your numbers">
+        {page.wallet && (
+          <>
+            <div>
+              <span className="big">{page.wallet.balance.toLocaleString()}</span>
+              <span className="help">{page.wallet.plural} in your wallet{page.wallet.rank ? `, #${page.wallet.rank}
+                of ${page.wallet.of}` : ""}</span>
+            </div>
+            <div>
+              <span className="big">{page.wallet.season.toLocaleString()}</span>
+              <span className="help">earned this season</span>
+            </div>
+          </>
+        )}
         <div>
           <span className="big">{page.games.counting.toLocaleString()}</span>
           <span className="help">numbers counted</span>

@@ -32,6 +32,20 @@ def profile(bot, guild, member, user_id: int) -> dict:
         total_badges = len(BADGES)
     else:
         total_badges = 0
+    money = bot.get_cog("Money") if hasattr(bot, "get_cog") else None
+    wallet = None
+    if money is not None and money.on(guild.id):
+        theme = money.theme(guild.id)
+        w = money.wallet_of(guild.id, user_id)
+        place, of = money.book.rank(guild.id, user_id)
+        wallet = {"balance": w["balance"], "season": w["season_earned"], "earned": w["earned"],
+                  "singular": theme.singular, "plural": theme.plural, "shop": theme.shop,
+                  "rank": place if w["balance"] > 0 else None, "of": of}
+        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        for b in money.book.badges(guild.id, user_id):
+            badges.append({"key": f"season-{b['season']}", "emoji": medals.get(b["place"], "🏅"),
+                           "name": f"{['', '1st', '2nd', '3rd'][b['place']]} in {b['label']}",
+                           "how": f"Earned {b['earned']:,} {theme.plural} that season", "at": 0})
     stored = (storage.get_config(guild.id, "birthdays").get("people") or {}).get(str(user_id))
     inbox = sorted((storage.get_config(guild.id, "voicemail") or {}).get(str(user_id)) or [],
                    key=lambda m: -float(m.get("at") or 0))
@@ -46,6 +60,7 @@ def profile(bot, guild, member, user_id: int) -> dict:
         "voicemail": [{"name": m.get("name") or "someone", "text": m.get("text") or "", "at": int(m.get("at") or 0),
                        "heard": bool(m.get("heard"))} for m in inbox[:30]],
         "games": {"counting": int(counting.get(str(user_id), 0)), "wordchain": int(chain.get(str(user_id), 0))},
+        "wallet": wallet,
     }
 
 

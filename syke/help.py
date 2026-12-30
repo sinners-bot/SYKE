@@ -284,6 +284,43 @@ CATALOG: list[Category] = [
         },
     ),
     Category(
+        "economy", "🪙", "Economy", EVERYONE,
+        "Money in this server's own name and look. People earn it by chatting, hanging out in voice, helping "
+        "newcomers, getting reactions and keeping promises, then spend it on perks, trading cards and the shared pot.",
+        ["bal", "give", "richest", "season", "shop", "buy", "perks", "pack", "cards", "pot", "bounty", "economy",
+         "shopitem"],
+        {
+            "bal": "Your wallet as a picture: balance, rank, this season and all time, badges and cards. `bal @someone` "
+                   "for theirs.",
+            "give": "`give @someone 250` sends money (`all`, `half` and `1.5k` work too).",
+            "richest": "The richest people right now. `richest season` ranks this season's top earners instead.",
+            "season": "When the season ends, who's leading and last season's podium. The top three keep a badge.",
+            "shop": "The shop picture with a menu to buy from. It sells the server itself: name colours, your own "
+                    "role, a personal emoji, renaming a voice channel, a sticky message, skipping the music queue, card "
+                    "packs, plus whatever the admins add.",
+            "buy": "`buy colour #ff7ab6`, `buy role Night Owl #6c5ce7`, `buy emoji <name>` with a picture, "
+                   "`buy voice movie night`, `buy sticky <message>`, `buy request <song>`, `buy pack`, `buy item 1`. "
+                   "Every purchase comes with a receipt; failed or turned-down ones are refunded.",
+            "perks": "Your active perks and when each one ends.",
+            "pack": "Open four trading cards of this server's members, emojis and inside jokes.",
+            "cards": "Your collection. `cards list`, `cards view <name>`, `cards trade @someone <yours> for <theirs>`, "
+                     "`cards gift @someone <card>`, `cards scrap dupes`, `cards optout` keeps your own card out of "
+                     "packs.",
+            "pot": "The shared goal everyone chips into: `pot give 250`. Admins: `pot goal 5000 Movie night`, "
+                   "`pot end` (refunds everyone).",
+            "bounty": "Tasks with a reward. `bounty post 300 <task>` (paid from your wallet), `bounty claim <id> "
+                      "<proof>`, `bounty cancel <id>`. Admins: `bounty server …` and `bounty auto messages 50 300 "
+                      "#general` (also voice, reactions, welcome), which SYKE checks himself.",
+            "economy": "The money's name and look: `economy suggest` (SYKE picks a theme from the server), `economy "
+                       "name Petal | Petals`, `economy icon`, `economy shop`, `economy style`, `economy colour`, "
+                       "`economy add/remove @someone <amount>`, `economy reset`.",
+            "shopitem": "The shop's own items: `shopitem add 500 Shoutout [@role] [7d]`, `shopitem remove <number>`.",
+        },
+        sections=[("Your money", ["bal", "give", "richest", "season"]), ("Spend it", ["shop", "buy", "perks"]),
+                  ("Cards", ["pack", "cards"]), ("Together", ["pot", "bounty"]), ("Admins", ["economy", "shopitem"])],
+        access_of={"economy": ADMIN, "shopitem": ADMIN},
+    ),
+    Category(
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
@@ -665,6 +702,10 @@ BRIEF = {
     "profile": "Full personality report", "iq": "IQ estimate", "aura": "Aura reading", "meter": "Rizz/menace/simp meter",
     "ship": "How well two people match", "top": "Trait leaderboard", "tldr": "Catch up on the chat",
     "mimic": "Talk like someone", "dexify": "Dramatic… pedro… pauses",
+    "bal": "Your wallet", "give": "Send money", "richest": "Who has the most", "season": "This season's race",
+    "shop": "Spend your money", "buy": "Buy a perk or item", "perks": "What you've bought", "pack": "Open card pack",
+    "cards": "Your trading cards", "pot": "The shared goal", "bounty": "Tasks with rewards",
+    "economy": "Name and style the money", "shopitem": "The shop's own items",
     "ask": "Ask SYKE anything", "yap": "Let SYKE chime into chats", "talkative": "How often SYKE yaps",
     "guess": "Who said it?", "afflict": "Stick an effect on someone", "puppet": "Script a puppet", "cure": "Remove an effect",
     "afflicted": "Who's afflicted",
@@ -733,7 +774,7 @@ CATEGORY_OF: dict[str, Category] = {name: c for c in CATALOG for name in c.comma
 
 # How the home page groups the categories (and the order ◀ ▶ walks through them).
 GROUPS: list[tuple[str, list[str]]] = [
-    ("✨ Fun & social", ["profile", "ai", "games", "social", "love", "syke", "music", "learn"]),
+    ("✨ Fun & social", ["profile", "ai", "games", "social", "love", "economy", "syke", "music", "learn"]),
     ("🛠️ Server tools", ["setup", "community", "emoji"]),
     ("🛡️ Safety", ["mod", "automod", "security"]),
     ("📎 Everything else", ["meta"]),
@@ -742,7 +783,7 @@ ORDER = [key for _, keys in GROUPS for key in keys]
 # One short line per category for the home page.
 TAGLINE = {
     "profile": "SYKE's read on people", "ai": "Talk to SYKE, or let it join in", "games": "Games, text toys, curses",
-    "social": "AFK, birthdays, Wrapped, memories", "love": "Marry, divorce, send gifts",
+    "social": "AFK, birthdays, Wrapped, memories", "love": "Marry, divorce, send gifts", "economy": "Money, perks, cards, bounties",
     "syke": "His moods, grudges and diary", "music": "Play anything in voice", "learn": "Facts, trivia, tools",
     "setup": "Welcomes, verification, quick setup", "community": "Tickets, polls, roles, embeds",
     "emoji": "Grow your emoji collection", "mod": "Warn, timeout, ban — all logged",

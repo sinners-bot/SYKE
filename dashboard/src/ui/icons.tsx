@@ -3,7 +3,7 @@ import {
   Activity, AtSign, BookOpen, Braces, Dices, Gift, Heart, HeartPulse, LayoutDashboard, MessageCircle,
   MessageSquareReply, Music, Palette, ScanFace, Settings, ShieldCheck, Spade, Tags, Ticket, ToggleRight, TrendingUp,
   Users, Wallet, Smartphone, DoorOpen, Hand, Shield, Cake, Rocket, Star, Volume2, Bell, FileText, Megaphone, Layers,
-  Lock, Hash, Sparkles, Image, Smile, Briefcase, Crown,
+  Lock, Hash, Sparkles, Image, Smile, Briefcase, Crown, Coins,
 } from "lucide-react";
 
 /** Icons by name: the bot sends names (no emoji as art), the dashboard draws them. */
@@ -18,6 +18,8 @@ const ICONS: Record<string, LucideIcon> = {
   "book-open": BookOpen,
   music: Music,
   wallet: Wallet,
+  coins: Coins,
+  economy: Coins,
   briefcase: Briefcase,
   owner: Crown,
   spade: Spade,

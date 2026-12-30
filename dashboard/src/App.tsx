@@ -17,6 +17,7 @@ import Overview from "./pages/Overview";
 import FeaturesPage from "./pages/FeaturesPage";
 import YapPage from "./pages/YapPage";
 import LevelsPage from "./pages/LevelsPage";
+import EconomyPage from "./pages/EconomyPage";
 import GiveawaysPage from "./pages/GiveawaysPage";
 import AutoRepliesPage from "./pages/AutoRepliesPage";
 import InstallPage, { InstallBanner } from "./pages/InstallPage";
@@ -105,6 +106,7 @@ export default function App() {
           <Route path="features" element={<FeaturesPage />} />
           <Route path="yap" element={<YapPage />} />
           <Route path="levels" element={<LevelsPage />} />
+          <Route path="economy" element={<EconomyPage />} />
           <Route path="giveaways" element={<GiveawaysPage />} />
           <Route path="autoreplies" element={<AutoRepliesPage />} />
           <Route path="tickets" element={<TicketsPage />} />

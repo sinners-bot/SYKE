@@ -47,6 +47,8 @@ export type MyPage = {
   birthday: { month: number; day: number } | null;
   voicemail: { name: string; text: string; at: number; heard: boolean }[];
   games: { counting: number; wordchain: number };
+  wallet: { balance: number; season: number; earned: number; singular: string; plural: string; shop: string;
+    rank: number | null; of: number } | null;
   said?: string;
 };
 export type Board = { title: string; unit: string; rows: { rank: number; name: string; avatar: string; value: number }[] };
@@ -161,6 +163,27 @@ export type Giveaway = {
   host: string | null; winner_names: string[]; url: string | null;
 };
 export type Giveaways = { on: boolean; giveaways: Giveaway[] };
+export type EcoPerk = { key: string; name: string; about: string; on: boolean; price: number; days: number;
+  timed: boolean; available: boolean; why: string; usage: string };
+export type EcoItem = { id?: string; name: string; price: number; about: string; role: string | null; days: number;
+  stock: number | null; once: boolean };
+export type EcoBounty = { id: number; task: string; reward: number; kind: string; goal: number; paidBy: string;
+  until: number; poster: Person };
+export type EcoIdea = { singular: string; plural: string; icon: string; shop: string; style: string; styleName: string;
+  why: string; preview: string };
+export type Economy = {
+  on: boolean;
+  theme: { singular: string; plural: string; icon: string; shop: string; style: string; styleName: string;
+    accent: string | null };
+  preview: string;
+  totals: { wallets: number; money: number; earned: number };
+  top: (Person & { amount: number })[];
+  season: { id: string; label: string; ends: number | null; length: string; reset: boolean };
+  perks: EcoPerk[];
+  items: EcoItem[];
+  goal: { id: number; name: string; target: number; raised: number; givers: (Person & { amount: number })[] } | null;
+  bounties: EcoBounty[];
+};
 export type StaffRow = Person & { handled: number; claimed: number; closed: number; first_response: number | null;
   rating: number | null; ratings: number };
 export type TicketStats = {
@@ -438,6 +461,22 @@ export const api = {
     call<Giveaways>(`/servers/${id}/giveaways`, { method: "POST", body: JSON.stringify(body) }),
   giveawayAction: (id: string, gw: number, act: "end" | "reroll" | "cancel") =>
     call<Giveaways>(`/servers/${id}/giveaways/${gw}/${act}`, { method: "POST", body: "{}" }),
+  economy: (id: string) => get<Economy>(`/servers/${id}/economy`),
+  economyIdeas: (id: string) => call<{ ideas: EcoIdea[] }>(`/servers/${id}/economy/suggest`, { method: "POST", body: "{}" }),
+  economyTheme: (id: string, idea: Partial<EcoIdea>) =>
+    call<Economy>(`/servers/${id}/economy/theme`, { method: "POST", body: JSON.stringify(idea) }),
+  economyPerks: (id: string, perks: Record<string, { on: boolean; price: number; days: number }>) =>
+    call<Economy>(`/servers/${id}/economy/perks`, { method: "PUT", body: JSON.stringify(perks) }),
+  economyItems: (id: string, items: EcoItem[]) =>
+    call<Economy>(`/servers/${id}/economy/items`, { method: "PUT", body: JSON.stringify({ items }) }),
+  economyGoal: (id: string, name: string, target: number) =>
+    call<Economy>(`/servers/${id}/economy/goal`, { method: "POST", body: JSON.stringify({ name, target }) }),
+  endEconomyGoal: (id: string) => call<Economy>(`/servers/${id}/economy/goal`, { method: "DELETE" }),
+  economyBounty: (id: string, body: { task: string; reward: number; kind: string; goal: number; channel: string }) =>
+    call<Economy>(`/servers/${id}/economy/bounties`, { method: "POST", body: JSON.stringify(body) }),
+  removeEconomyBounty: (id: string, bid: number) =>
+    call<Economy>(`/servers/${id}/economy/bounties/${bid}`, { method: "DELETE" }),
+  resetEconomy: (id: string) => call<Economy>(`/servers/${id}/economy/reset`, { method: "POST", body: "{}" }),
   ticketStats: (id: string, days: number) => get<TicketStats>(`/servers/${id}/tickets/stats?days=${days}`),
   autoReplies: (id: string) => get<AutoReplies>(`/servers/${id}/autoreplies`),
   saveAutoReplies: (id: string, kind: "responders" | "triggers" | "channels", items: unknown[]) =>

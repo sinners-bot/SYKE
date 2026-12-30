@@ -758,6 +758,9 @@ class Persona(commands.Cog, name="Persona"):
         if not self.is_father(member.id):
             self.change_bond(guild_id, member.id, 4, "kept", f'kept their promise: "{core.snippet(text, 60)}"')
         self.mood(guild_id).nudge(0.04, time.time(), f"{member.display_name} kept a promise")
+        dispatch = getattr(self.bot, "dispatch", None)
+        if dispatch is not None:
+            dispatch("syke_earn", guild_id, member, "promise")
         self.save_mood(guild_id)
 
     # Diary

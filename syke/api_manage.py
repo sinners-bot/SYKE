@@ -517,5 +517,7 @@ def add_routes(api, app: web.Application) -> None:
 
     from .api_extra import add_routes as extra_routes
     extra_routes(api, app, guarded)
+    from .api_money import add_routes as money_routes
+    money_routes(api, app, guarded)
     from .api_studio import add_routes as studio_routes
     studio_routes(api, app, guarded)

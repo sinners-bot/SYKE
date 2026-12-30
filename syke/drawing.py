@@ -13,10 +13,14 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 FONT_DIR = Path(__file__).parent / "assets" / "fonts"
-FONTS = {"bold": "Poppins-Bold.ttf", "medium": "Poppins-Medium.ttf"}
+FONTS = {"bold": "Poppins-Bold.ttf", "medium": "Poppins-Medium.ttf", "inter": "Inter-Regular.otf",
+         "light": "Inter-Light.otf", "serif": "Playfair-Black.ttf", "serif-bold": "Playfair-Bold.ttf",
+         "serif-italic": "Playfair-Italic.ttf", "condensed": "BigShoulders-ExtraBold.ttf",
+         "condensed-bold": "BigShoulders-Bold.ttf"}
 WHITE = (255, 255, 255)
 
 
+@lru_cache(maxsize=256)
 def font(kind: str, size: int) -> ImageFont.FreeTypeFont:
     try:
         return ImageFont.truetype(str(FONT_DIR / FONTS[kind]), size)

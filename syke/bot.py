@@ -93,6 +93,10 @@ from .automod import AutoMod, help_lines as automod_help
 from .community import Community, help_lines as community_help
 from .dashboard import DashboardCog
 from .love import Love
+from .money import Money
+from .money_cards import MoneyCards
+from .money_goals import MoneyGoals
+from .money_shop import ItemAdmin, MoneyShop
 from .tickets import Tickets
 from .quotes import Quotes
 from .starboard import Starboard
@@ -547,6 +551,11 @@ class Syke(commands.Bot):
         await self.add_cog(TextFun(self))
         await self.add_cog(Community(self))
         await self.add_cog(Love(self))
+        await self.add_cog(Money(self))
+        await self.add_cog(MoneyShop(self))
+        await self.add_cog(ItemAdmin(self))
+        await self.add_cog(MoneyCards(self))
+        await self.add_cog(MoneyGoals(self))
         await self.add_cog(DashboardCog(self))
         await self.add_cog(Tickets(self))
         await self.add_cog(Quotes(self))

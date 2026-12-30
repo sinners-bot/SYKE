@@ -1918,6 +1918,7 @@ class Music(commands.Cog):
                     badges = self.bot.get_cog("Achievements")
                     if badges is not None:
                         await badges.award_event(ctx.guild, winner, ctx.channel, "quiz_wins")
+                    self.bot.dispatch("syke_earn", ctx.guild.id, winner, "quiz")
                     text = f"✅ {winner.mention} got it in {took:.1f}s!\nIt was {answer}."
                     colour = OK
                 else:

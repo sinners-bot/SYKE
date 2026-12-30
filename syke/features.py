@@ -44,6 +44,9 @@ FEATURES: tuple[Feature, ...] = (
             group="fun"),
     Feature("love", "Love", "heart",
             "Marriages, divorces and gifts.", categories=("love",), group="fun"),
+    Feature("money", "Economy", "coins",
+            "Money people earn by chatting and hanging out, a shop of server perks, trading cards, a shared pot, "
+            "bounties and seasons.", categories=("economy",), group="community"),
     Feature("learn", "Learn", "book-open",
             "Facts, trivia, definitions and Wikipedia.", categories=("learn",), group="fun"),
     Feature("music", "Music", "music",

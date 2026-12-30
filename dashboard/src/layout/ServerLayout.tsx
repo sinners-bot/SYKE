@@ -26,6 +26,7 @@ const ADMIN_NAV: Group[] = [
   { title: "Community", items: [
     { to: "tickets", label: "Tickets", icon: "tickets" },
     { to: "levels", label: "Chat levels", icon: "trending-up" },
+    { to: "economy", label: "Economy", icon: "coins" },
     { to: "giveaways", label: "Giveaways", icon: "gift" },
     { to: "autoreplies", label: "Auto-replies", icon: "autoreplies" },
     { to: "rolemenus", label: "Role menus", icon: "rolemenus" },

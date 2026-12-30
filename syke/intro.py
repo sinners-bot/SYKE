@@ -78,6 +78,7 @@ def hello_card(bot, guild) -> discord.ui.LayoutView:
         f"🧙 `{p}setupwizard` {DOT} logs, welcomes, auto-role and protection, with buttons",
         f"🖥️ `{p}dashboard` {DOT} run the server from your browser or phone",
         f"🔐 `{p}permcheck` {DOT} a quick security check of your roles",
+        f"🪙 `{p}economy suggest` {DOT} give the server's money its own name and look",
         f"📖 `{p}help` {DOT} everything I can do",
     ])
     from .bot import PERMISSION_REASONS, missing_permissions
