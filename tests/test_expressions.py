@@ -391,6 +391,47 @@ def test_partial_failure_stops_when_slots_run_out(cog, monkeypatch):
     assert calls["n"] == 2
 
 
+def test_long_rate_limits_answer_at_once(cog, monkeypatch):
+    async def fake_download(url, *, allow_json=False):
+        return _png()
+
+    monkeypatch.setattr(expressions, "download_bytes", fake_download)
+    monkeypatch.setattr(expressions, "_SLOW_UNTIL", {})
+    guild = Guild()
+    calls = {"n": 0}
+
+    async def create_custom_emoji(*, name, image, reason=None, roles=None):
+        calls["n"] += 1
+        raise discord.RateLimited(230.4)            # what discord.py raises when a wait is over the cap
+
+    guild.create_custom_emoji = create_custom_emoji
+    reply = message(content=f"<:one:{PNG_ID}> <:two:{GIF_ID}>")
+    embed = run(expressions.handle(cog.bot, guild, author(), kind="emoji", action="add", reply=reply, prefix="!"))
+    assert "Couldn't add those" in embed.title and calls["n"] == 1          # stopped, didn't try the second
+    assert "wait about 4 minutes before it can add more emojis" in embed.description
+    again = run(expressions.handle(cog.bot, guild, author(), kind="emoji", action="add", reply=reply, prefix="!"))
+    assert calls["n"] == 1 and "about 4 minutes" in again.description         # answered without asking Discord
+    assert expressions.slow_for(guild, "sticker") == 0                        # stickers have their own limit
+
+
+def test_upload_wait_cap_reaches_discord_py():
+    import inspect
+    http = discord.http.HTTPClient
+    assert "self.max_ratelimit_timeout" in inspect.getsource(http.request)     # where discord.py reads the cap
+    assert "Ratelimit(self.max_ratelimit_timeout)" in inspect.getsource(discord.http)   # and gives it to new buckets
+    client = http.__new__(http)
+    client.max_ratelimit_timeout = None
+    assert client.max_ratelimit_timeout is None                                # the rest of the bot: no cap
+    token = expressions._WAIT_CAP.set(expressions.UPLOAD_WAIT)
+    try:
+        assert client.max_ratelimit_timeout == expressions.UPLOAD_WAIT
+        client.max_ratelimit_timeout = 10.0
+        assert client.max_ratelimit_timeout == 10.0                            # a tighter bot-wide cap still wins
+    finally:
+        expressions._WAIT_CAP.reset(token)
+    assert client.max_ratelimit_timeout == 10.0
+
+
 def test_slot_count_ignores_emojis_that_do_not_use_slots(cog):
     guild = Guild()
     guild.roles = {

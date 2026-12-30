@@ -8,12 +8,14 @@ converted, and sticker images are fitted onto a 320×320 canvas, which is what D
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import io
 import ipaddress
 import logging
 import re
 import socket
 import threading
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 
@@ -33,6 +35,12 @@ MAX_DOWNLOAD = 8 * 1024 * 1024
 MAX_ITEMS = 10
 MAX_PIXELS = 20_000_000
 STICKER_EMOJI = "⭐"
+# Discord limits how fast a server can get new emojis and stickers, and its waits can run to minutes. discord.py sits
+# through any wait without a word (its cap is one setting for the whole bot), which left people staring at "SYKE is
+# thinking…" for four minutes. Uploads here wait at most this long, then say how long Discord wants instead.
+UPLOAD_WAIT = 15.0
+_WAIT_CAP: contextvars.ContextVar[float | None] = contextvars.ContextVar("syke_rate_limit_cap", default=None)
+_SLOW_UNTIL: dict[tuple[int, str], float] = {}     # (server, emoji|sticker) → when Discord lets it add more
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
 CUSTOM_EMOJI_RE = re.compile(r"<(a?):([A-Za-z0-9_]{2,32}):(\d{15,22})>")
@@ -747,9 +755,62 @@ def allocate_name(item: Item, taken: set[str], preexisting: set[str]) -> str | N
     return None
 
 
-def explain_discord(exc: BaseException) -> str:
+def _cap_rate_limit_waits() -> None:
+    """Let one task cap how long discord.py sits through a rate limit (its own cap is bot-wide): while _WAIT_CAP is
+    set, a longer wait raises discord.RateLimited instead. discord.py reads the cap as it meets each 429."""
+    cls = discord.http.HTTPClient
+    if getattr(cls, "_syke_capped", False):
+        return
+
+    def get(self):
+        base, cap = self.__dict__.get("_syke_base_cap"), _WAIT_CAP.get()
+        if cap is None:
+            return base
+        return cap if not base else min(cap, base)
+
+    def put(self, value):
+        self.__dict__["_syke_base_cap"] = value
+    cls.max_ratelimit_timeout = property(get, put)
+    cls._syke_capped = True
+
+
+_cap_rate_limit_waits()
+
+
+async def _quick(guild, kind: str, call):
+    """Run a Discord call for this server's emojis or stickers without sitting through a long rate limit."""
+    token = _WAIT_CAP.set(UPLOAD_WAIT)
+    try:
+        return await call
+    except discord.RateLimited as exc:
+        _SLOW_UNTIL[(int(getattr(guild, "id", 0) or 0), kind)] = time.monotonic() + float(exc.retry_after)
+        raise
+    finally:
+        _WAIT_CAP.reset(token)
+
+
+def slow_for(guild, kind: str) -> float:
+    """Seconds until Discord lets this server add more of `kind` (0 when it can now)."""
+    key = (int(getattr(guild, "id", 0) or 0), kind)
+    left = _SLOW_UNTIL.get(key, 0) - time.monotonic()
+    if left <= 0:
+        _SLOW_UNTIL.pop(key, None)
+        return 0.0
+    return left
+
+
+def _wait_words(seconds: float) -> str:
+    if seconds < 90:
+        return f"about {max(5, round(seconds / 5) * 5)} seconds"
+    minutes = round(seconds / 60)
+    return f"about {minutes} minute{'s' if minutes != 1 else ''}"
+
+
+def explain_discord(exc: BaseException, kind: str = "emoji") -> str:
     if isinstance(exc, discord.RateLimited):
-        return "Discord is rate limiting new emojis. Wait a few seconds and try the rest again."
+        noun = "stickers" if kind == "sticker" else "emojis"
+        return (f"Discord is making this server wait {_wait_words(exc.retry_after)} before it can add more {noun}. "
+                "Try again then.")
     code = getattr(exc, "code", None)
     known = {
         30008: "This server is out of static emoji slots.",
@@ -934,16 +995,16 @@ async def _create_item(
         payload = emoji_image
         if payload is None:
             payload, _filename = await asyncio.to_thread(prepare_emoji_image, data)
-        created = await guild.create_custom_emoji(name=name, image=payload, reason=reason)
+        created = await _quick(guild, "emoji", guild.create_custom_emoji(name=name, image=payload, reason=reason))
         return created, _payload_is_animated(payload)
     payload, filename = await asyncio.to_thread(prepare_sticker_file, data, trusted=item.trusted)
-    created = await guild.create_sticker(
+    created = await _quick(guild, "sticker", guild.create_sticker(
         name=name,
         description="Added with SYKE",
         emoji=STICKER_EMOJI,
         file=discord.File(io.BytesIO(payload), filename=filename),
         reason=reason,
-    )
+    ))
     return created, False
 
 
@@ -1053,6 +1114,9 @@ async def _upload_one(bot, guild, author, item: Item, taken, preexisting, local,
     label = item.origin or item.suggested or _fallback(item.kind)
     if item.source_id is not None and item.source_id in local[item.kind]:
         return f"⏭️ `{item.origin or label}` is already on this server", False, False, None
+    wait = slow_for(guild, item.kind)
+    if wait > 0:
+        return f"⏳ `{label}` — {explain_discord(discord.RateLimited(wait), item.kind)}", False, True, None
     if item.kind == "sticker" and _limit_reached(limits.get("sticker"), _used(counts, added, "sticker")):
         return f"❌ `{label}` — this server is out of sticker slots", False, True, None
     if item.kind == "emoji":
@@ -1099,7 +1163,8 @@ async def _upload_one(bot, guild, author, item: Item, taken, preexisting, local,
             fatal = _limit_reached(emoji_limit, _used(counts, added, "static"))
         else:
             fatal = isinstance(exc, (discord.Forbidden, discord.RateLimited)) or code in {30039, 50013}
-        return f"❌ `{name}` — {explain_discord(exc)}", False, fatal, None
+        mark = "⏳" if isinstance(exc, discord.RateLimited) else "❌"
+        return f"{mark} `{name}` — {explain_discord(exc, item.kind)}", False, fatal, None
     expression_id = getattr(created, "id", None)
     if expression_id:
         bot.storage.remember_expression(guild.id, item.kind, int(expression_id), name, author.id)
@@ -1294,9 +1359,9 @@ async def _remove(bot, guild, author, *, kind: str, text: str, prefix: str) -> d
         return permission_embed(prefix)
     reason = f"SYKE: removed by {_author_name(author)} ({author.id})"[:500]
     try:
-        await item.delete(reason=reason)
+        await _quick(guild, kind, item.delete(reason=reason))
     except (discord.HTTPException, discord.RateLimited) as exc:
-        return notice("Couldn't remove it", explain_discord(exc))
+        return notice("Couldn't remove it", explain_discord(exc, kind))
     bot.storage.forget_expression(guild.id, kind, int(item.id))
     return notice("Removed", f"Removed {noun} `{item.name}`.", BRAND)
 
@@ -1333,9 +1398,9 @@ async def _rename(bot, guild, author, *, kind: str, text: str, prefix: str) -> d
     reason = f"SYKE: renamed by {_author_name(author)} ({author.id})"[:500]
     previous = item.name
     try:
-        await item.edit(name=new, reason=reason)
+        await _quick(guild, kind, item.edit(name=new, reason=reason))
     except (discord.HTTPException, discord.RateLimited) as exc:
-        return notice("Couldn't rename it", explain_discord(exc))
+        return notice("Couldn't rename it", explain_discord(exc, kind))
     bot.storage.rename_expression(guild.id, kind, int(item.id), new)
     shown = _markup(item, new, bool(getattr(item, "animated", False))) if kind == "emoji" else f"**{new}**"
     return notice("Renamed", f"`{previous}` is now {shown} `{new}`.", BRAND)

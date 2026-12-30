@@ -765,9 +765,15 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
             return
         await interaction.response.defer()
         days = perk_conf(self.conf(guild.id), "emoji")["days"]
+        from .expressions import _quick, explain_discord
         try:
-            emoji = await guild.create_custom_emoji(name=data["name"], image=base64.b64decode(data["image"]),
-                                                    reason=f"SYKE shop: approved by {interaction.user}")
+            emoji = await _quick(guild, "emoji", guild.create_custom_emoji(
+                name=data["name"], image=base64.b64decode(data["image"]), reason=f"SYKE shop: approved by {interaction.user}"))
+        except discord.RateLimited as error:
+            # nothing went wrong with the emoji: it stays waiting for approval, and staff press Approve again later
+            await interaction.followup.send(embed=embed("Not yet", explain_discord(error) + " It's still waiting here "
+                                                        "for approval.", DANGER), ephemeral=True)
+            return
         except (discord.HTTPException, KeyError, ValueError) as error:
             self.update(perk_id, status="refunded", data={k: v for k, v in data.items() if k != "image"})
             self.give_back(guild.id, perk["user_id"], perk["price"], "emoji failed")
