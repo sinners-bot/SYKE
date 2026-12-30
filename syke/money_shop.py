@@ -975,7 +975,7 @@ class MoneyShop(commands.Cog, name="MoneyShop"):
                 await self.show(ctx, ctx.guild, ctx.author, out)
                 return
             await ctx.reply(embed=problem("Buy what?", f"See `{p}shop`, then `{p}buy colour #ff7ab6`, `{p}buy pack`, "
-                                                      f"`{p}buy background sunset`, `{p}buy item 1`…"))
+                                                      f"`{p}buy background harbour`, `{p}buy item 1`…"))
             return
         if key != "item":
             ok, why = self.available(ctx.guild, key)

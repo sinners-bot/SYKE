@@ -2,6 +2,7 @@
 
 import io
 import json
+import math
 import types
 
 import pytest
@@ -71,35 +72,97 @@ def test_uploads_are_checked_and_resized():
         process_image("background", b"not an image at all")
 
 
+def ring(size, centre, hole, band, colour=(230, 180, 60, 255)) -> Image.Image:
+    """A see-through picture with a ring in it (hole radius `hole`, ring `band` wide)."""
+    from PIL import ImageDraw
+    img = Image.new("RGBA", size, (0, 0, 0, 0))
+    cx, cy = centre
+    ImageDraw.Draw(img).ellipse((cx - hole - band, cy - hole - band, cx + hole + band, cy + hole + band), fill=colour)
+    ImageDraw.Draw(img).ellipse((cx - hole, cy - hole, cx + hole, cy + hole), fill=(0, 0, 0, 0))
+    return img
+
+
+def test_syke_art_is_all_there():
+    from syke import money_art as art
+    for key in art.BACKGROUNDS:
+        assert art.builtin_background(key).size == (1200, 504), key
+    for key in art.FRAMES:
+        img = art.builtin_frame(key)
+        assert img.size == (512, 512) and img.mode == "RGBA", key
+        a = img.getchannel("A")
+        hole = art.FRAME_HOLE * 512
+        assert a.getpixel((256, 256)) == 0 and a.getpixel((256 + int(hole * 0.85), 256)) == 0, key
+        # the frame starts right at the hole, all the way round
+        hits = 0
+        for i in range(8):
+            t = i * math.tau / 8
+            hits += max(a.getpixel((int(256 + math.cos(t) * r), int(256 + math.sin(t) * r)))
+                        for r in range(int(hole) - 6, int(hole) + 16)) > 100
+        assert hits >= 6, (key, hits)
+    # every old key points at something that still exists
+    for old, new in art.RENAMED.items():
+        kind, key = new.split(":")
+        assert key in (art.BACKGROUNDS if kind == "bg" else art.FRAMES), old
+
+
+def test_uploaded_frames_line_up_with_the_avatar():
+    from syke import money_art as art
+    # an off-centre ring with a small hole, in a wide picture
+    fitted = art.fit_frame(ring((900, 700), (480, 330), 150, 60))
+    a = fitted.getchannel("A")
+    hole = art.FRAME_HOLE * 512
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        assert a.getpixel((int(256 + dx * (hole - 6)), int(256 + dy * (hole - 6)))) == 0
+        assert a.getpixel((int(256 + dx * (hole + 8)), int(256 + dy * (hole + 8)))) > 200
+    # no clear round middle: it keeps the size uploads always had
+    blob = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
+    blob.paste((200, 30, 30, 255), (0, 0, 400, 60))
+    kept = art.fit_frame(blob)
+    assert kept.size == (512, 512) and kept.getbbox() is not None
+
+
+async def test_old_cosmetic_keys_carry_over(tmp_path):
+    bot, cogs, guild = await setup(tmp_path)
+    from syke.money_art import RENAMED
+    closet = cogs["MoneyWardrobe"].closet
+    closet.give(GID, 7, "bg:sunset", "background", "Sunset")
+    closet.give(GID, 7, "bg:lakeside", "background", "Lakeside")      # both become the harbour: kept once
+    closet.give(GID, 7, "frame:crystal", "frame", "Crystal")
+    closet.wear(GID, 7, "frame", "frame:crystal")
+    assert closet.rename(RENAMED) >= 2
+    assert [o["item"] for o in closet.owned(GID, 7)] == ["bg:harbour", "frame:frost"]
+    assert closet.wearing(GID, 7)["frame"] == "frame:frost"
+
+
 async def test_buying_wearing_and_trying_on(tmp_path):
     bot, cogs, guild = await setup(tmp_path)
     shop, wardrobe, money = cogs["MoneyShop"], cogs["MoneyWardrobe"], cogs["Money"]
     ada = guild.get_member(7)
     keys = {c["key"] for c in wardrobe.catalogue(guild)}
-    assert {"bg:beach", "frame:laurel", "bg:cavern", "frame:retro"} <= keys
+    assert {"bg:beach", "frame:laurel", "bg:cavern", "frame:dragon"} <= keys
     out = await shop.buy_named_cosmetic(guild, ada, "background", "sun")
     assert out.ok and money.wallet_of(GID, 7)["balance"] == 10_100 - 1500
     out = await shop.buy_named_cosmetic(guild, ada, "background", "Sunset")
     assert out.ok and out.title == "You already own it" and money.wallet_of(GID, 7)["balance"] == 10_100 - 1500
-    await shop.buy_named_cosmetic(guild, ada, "frame", "crystal")
+    await shop.buy_named_cosmetic(guild, ada, "frame", "frost")
     out = await shop.buy_title(guild, ada, "Night Owl @everyone")
     assert out.ok and wardrobe.closet.owns(GID, 7, "title:Night Owl")
     out = await shop.buy_accent(guild, ada, "#ff7ab6")
     assert out.ok
     wear = await wardrobe.wear_of(guild, 7)
-    assert wear["frame"] == "crystal" and wear["title"] == "Night Owl" and wear["accent"] == (255, 122, 182)
-    assert wear["background"].size == (1000, 420)
+    assert wear["frame"] == "frost" and wear["title"] == "Night Owl" and wear["accent"] == (255, 122, 182)
+    assert wear["background"].size == (1200, 504)
     ctx = Ctx(guild, ada)
     await wardrobe.unequip.callback(wardrobe, ctx, "frame")
     assert "frame" not in await wardrobe.wear_of(guild, 7)
-    await wardrobe.equip_cmd.callback(wardrobe, ctx, name="crystal")
-    assert (await wardrobe.wear_of(guild, 7))["frame"] == "crystal"
-    await wardrobe.equip_cmd.callback(wardrobe, ctx, name="desert")
+    await wardrobe.equip_cmd.callback(wardrobe, ctx, name="frost")
+    assert (await wardrobe.wear_of(guild, 7))["frame"] == "frost"
+    await wardrobe.equip_cmd.callback(wardrobe, ctx, name="castle")
     assert "don't own" in ctx.replies[-1].title
-    await wardrobe.try_on.callback(wardrobe, ctx, name="desert")
+    await wardrobe.try_on.callback(wardrobe, ctx, name="castle")
     assert ctx.sent[-1]["file"].filename == "try.png"
     await wardrobe.wardrobe.callback(wardrobe, ctx)
-    assert ctx.sent[-1]["file"].filename == "wardrobe.png" and "Crystal ✓" in ctx.replies[-1].description
+    assert ctx.sent[-1]["file"].filename == "wardrobe.png" and "Frost ✓" in ctx.replies[-1].description
     await wardrobe.backgrounds.callback(wardrobe, ctx)
     assert ctx.sent[-1]["file"].filename == "backgrounds.png"
     await money.bal.callback(money, ctx)

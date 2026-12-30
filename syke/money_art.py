@@ -15,11 +15,11 @@ import math
 import random
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
 from .drawing import Canvas, glow_shape, neon_text
-from .money_pixel import FRAME_NAMES as FRAMES, SCENES as BACKGROUNDS  # noqa: F401  (re-exported)
 
 STYLES = ("neon", "pastel", "gothic", "luxury", "minimal", "y2k", "cozy")
 GOLD = (226, 190, 106)
@@ -737,9 +737,10 @@ def leaderboard(look, theme, icon, server, title, rows) -> bytes:
             k.label((84, y + 29), str(i), 20, anchor="mm", colour=look.muted, kind="bold")
         x = 120
         if avatar is not None or frame is not None:
-            k.avatar(avatar, 140, y + 29, 19, ring=False)
+            ar = 19 * FRAMED if frame is not None else 19
+            k.avatar(avatar, 140, y + 29, ar, ring=False)
             if frame is not None:
-                draw_frame(cv, frame, 140, y + 29, 19, look.accent)
+                draw_frame(cv, frame, 140, y + 29, ar, look.accent)
             x = 176
         k.body_text((x, y + 29), name, 22, width=480)
         k.amount(928, y + 29, value, icon, theme, 26, anchor="rm")
@@ -1075,12 +1076,43 @@ def preview_all(look_args=((255, 122, 182),)) -> dict[str, bytes]:
 
 
 BG_SIZE = (1000, 420)
+ART_DIR = Path(__file__).parent / "assets" / "cosmetics"
+# SYKE's own backgrounds and frames: generated artwork in a mix of styles, in assets/cosmetics.
+BACKGROUNDS = {"harbour": "Sunset Harbour", "neon": "Neon Rain", "aurora": "Aurora Peaks", "sakura": "Blossom Path",
+               "castle": "Moonlit Castle", "beach": "Golden Beach", "cafe": "Rainy Café", "nebula": "Nebula",
+               "skyisles": "Sky Islands", "forest": "Misty Forest", "synthwave": "Synthwave",
+               "cavern": "Crystal Cavern"}
+FRAMES = {"laurel": "Golden Laurel", "flames": "Flames", "blossom": "Cherry Blossom", "frost": "Frost",
+          "crown": "Royal Crown", "neon": "Neon Ring", "flowers": "Flower Crown", "dragon": "Dragon"}
+# Keys of the drawn sets these replaced, so what people bought or wear carries over.
+RENAMED = {
+    "bg:sunset": "bg:harbour", "bg:midnight": "bg:castle", "bg:grid": "bg:synthwave", "bg:marble": "bg:nebula",
+    "bg:ocean": "bg:beach", "bg:static": "bg:neon", "bg:meadow": "bg:skyisles", "bg:lakeside": "bg:harbour",
+    "bg:city": "bg:neon", "bg:snowfall": "bg:aurora", "bg:desert": "bg:beach", "bg:starfield": "bg:nebula",
+    "frame:gold": "frame:laurel", "frame:petals": "frame:blossom", "frame:stars": "frame:neon",
+    "frame:holo": "frame:neon", "frame:thorns": "frame:dragon", "frame:pixel": "frame:neon", "frame:halo": "frame:crown",
+    "frame:vines": "frame:flowers", "frame:hearts": "frame:blossom", "frame:starlight": "frame:frost",
+    "frame:crystal": "frame:frost", "frame:retro": "frame:neon",
+}
+FRAME_SIZE = 512
+FRAME_HOLE = 0.30   # a frame picture's see-through middle: its radius as a share of the picture's width
+HOLE_FILL = 0.97    # the hole sits just inside the avatar's edge, so no gap shows between them
+FRAMED = 0.88       # an avatar shrinks this much in a frame, so the frame takes the room a ring did
+OLD_FRAME = 2.84    # uploads were drawn at 1.42 × the avatar's width before holes were measured
 
 
+@lru_cache(maxsize=12)
 def builtin_background(key: str) -> Image.Image:
-    """One of SYKE's own backgrounds: a pixel-art scene (1000×420)."""
-    from .money_pixel import scene
-    return scene(key)
+    """One of SYKE's own backgrounds (1200×504, the shape of BG_SIZE with room to spare)."""
+    with Image.open(ART_DIR / "backgrounds" / f"{key}.jpg") as img:
+        return img.convert("RGBA")
+
+
+@lru_cache(maxsize=16)
+def builtin_frame(key: str) -> Image.Image:
+    """One of SYKE's own frames (512×512, hole already FRAME_HOLE wide and centred)."""
+    with Image.open(ART_DIR / "frames" / f"{key}.png") as img:
+        return img.convert("RGBA")
 
 
 def cover(img: Image.Image, w: int, h: int) -> Image.Image:
@@ -1093,22 +1125,109 @@ def cover(img: Image.Image, w: int, h: int) -> Image.Image:
     return src.crop((x, y, x + w, y + h))
 
 
+def _circle_through(points: list[tuple[float, float]]) -> tuple[float, float] | None:
+    """The centre of the circle that best fits some points (least squares)."""
+    n = len(points)
+    if n < 10:
+        return None
+    sx = sum(x for x, _ in points)
+    sy = sum(y for _, y in points)
+    sxx = sum(x * x for x, _ in points)
+    syy = sum(y * y for _, y in points)
+    sxy = sum(x * y for x, y in points)
+    sz = [x * x + y * y for x, y in points]
+    bx = sum(z * x for z, (x, _) in zip(sz, points))
+    by = sum(z * y for z, (_, y) in zip(sz, points))
+    bz = sum(sz)
+    # solve [[sxx sxy sx] [sxy syy sy] [sx sy n]] · [a b c] = [bx by bz]; the centre is (a/2, b/2)
+    m = [[sxx, sxy, sx, bx], [sxy, syy, sy, by], [sx, sy, n, bz]]
+
+    def det(a):
+        return (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+                + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+    base = [row[:3] for row in m]
+    d = det(base)
+    if abs(d) < 1e-9:
+        return None
+    a = det([[row[3], row[1], row[2]] for row in m]) / d
+    b = det([[row[0], row[3], row[2]] for row in m]) / d
+    return a / 2, b / 2
+
+
+def _hole(alpha: Image.Image, cx: float, cy: float) -> list[tuple[int, int, int]]:
+    """Where rays from (cx, cy) first meet the frame: (x, y, distance) for each ray that does."""
+    px, (w, h) = alpha.load(), alpha.size
+    hits = []
+    for i in range(180):
+        t = i * math.tau / 180
+        dx, dy = math.cos(t), math.sin(t)
+        for r in range(4, w // 2):
+            x, y = int(cx + dx * r), int(cy + dy * r)
+            if not (0 <= x < w and 0 <= y < h):
+                break
+            if px[x, y] > 128:
+                hits.append((x, y, r))
+                break
+    return hits
+
+
+def fit_frame(img: Image.Image) -> Image.Image:
+    """A frame picture with its see-through middle centred and FRAME_HOLE wide, so it lines up with avatars.
+    Pictures without a clear round middle keep the size uploads always had."""
+    src = img.convert("RGBA")
+    side = 256
+    k = max(src.size) / side
+    small = Image.new("L", (side, side), 0)
+    a = src.getchannel("A").resize((max(1, round(src.width / k)), max(1, round(src.height / k))), Image.BILINEAR)
+    ox, oy = (side - a.width) // 2, (side - a.height) // 2
+    small.paste(a, (ox, oy))
+    cx = cy = side / 2
+    hits = _hole(small, cx, cy)
+    for _ in range(2):
+        if len(hits) < 150:
+            break
+        rs = sorted(r for _, _, r in hits)
+        lo, hi = rs[len(rs) * 15 // 100], rs[len(rs) * 85 // 100]
+        centre = _circle_through([(x, y) for x, y, r in hits if lo <= r <= hi])
+        if centre is None or math.dist(centre, (side / 2, side / 2)) > side * 0.15:
+            break
+        cx, cy = centre
+        hits = _hole(small, cx, cy)
+    rs = sorted(r for _, _, r in hits)
+    r_in = rs[len(rs) * 12 // 100] if len(hits) >= 150 else 0
+    out = Image.new("RGBA", (FRAME_SIZE, FRAME_SIZE), (0, 0, 0, 0))
+    if not side * 0.08 <= r_in <= side * 0.48:
+        size = FRAME_SIZE * OLD_FRAME * FRAME_HOLE / HOLE_FILL / 2
+        fitted = src.copy()
+        fitted.thumbnail((round(size), round(size)), Image.LANCZOS)
+        out.alpha_composite(fitted, ((FRAME_SIZE - fitted.width) // 2, (FRAME_SIZE - fitted.height) // 2))
+        return out
+    scale = FRAME_HOLE * FRAME_SIZE / (r_in * k)
+    big = src.resize((max(1, round(src.width * scale)), max(1, round(src.height * scale))), Image.LANCZOS)
+    # (cx, cy) is in the small picture, which has the source centred in it
+    sx, sy = (cx - ox) * k * scale, (cy - oy) * k * scale
+    x, y = round(FRAME_SIZE / 2 - sx), round(FRAME_SIZE / 2 - sy)
+    out.alpha_composite(big, dest=(max(0, x), max(0, y)), source=(max(0, -x), max(0, -y)))
+    return out
+
+
 def draw_frame(cv: Canvas, frame, cx: float, cy: float, r: float, accent=SYKE_GOLD) -> None:
-    """An avatar frame around a circle of radius r: one of SYKE's pixel-art frames (by key) or an uploaded picture."""
+    """An avatar frame around a circle of radius r: one of SYKE's (by key) or a fitted upload."""
     if isinstance(frame, str):
-        from .money_pixel import FRAME_PAINTERS, frame as pixel_frame
-        if frame not in FRAME_PAINTERS:
+        if frame not in FRAMES:
             return
-        frame = pixel_frame(frame)
+        frame = builtin_frame(frame)
     if isinstance(frame, Image.Image):
-        size = r * 2 * 1.42
+        size = r * HOLE_FILL / FRAME_HOLE
         cv.paste(_scaled(frame, size, size, cv.S), cx - size / 2, cy - size / 2)
 
 
 def framed_avatar(kit: "Kit", img, cx, cy, r, frame=None) -> None:
-    kit.avatar(img, cx, cy, r, ring=frame is None)
-    if frame is not None:
-        draw_frame(kit.cv, frame, cx, cy, r, kit.L.accent)
+    if frame is None:
+        kit.avatar(img, cx, cy, r, ring=True)
+        return
+    kit.avatar(img, cx, cy, r * FRAMED, ring=False)
+    draw_frame(kit.cv, frame, cx, cy, r * FRAMED, kit.L.accent)
 
 
 def apply_backdrop(kit: "Kit", backdrop: Image.Image) -> None:
@@ -1144,8 +1263,8 @@ def gallery(look, theme, icon, server, title, entries) -> bytes:
             thumb.putalpha(mask)
             cv.paste(thumb, x + 12, y + 12)
         elif kind == "frame":
-            k.avatar(None, x + cw / 2, y + 12 + th / 2, 36, ring=False)
-            draw_frame(cv, art, x + cw / 2, y + 12 + th / 2, 36, look.accent)
+            k.avatar(None, x + cw / 2, y + 12 + th / 2, 34, ring=False)
+            draw_frame(cv, art, x + cw / 2, y + 12 + th / 2, 34, look.accent)
         else:
             k.label((x + cw / 2, y + 12 + th / 2), f"“{clean(name)}”", 22, anchor="mm", colour=look.text,
                     kind="serif-italic", width=tw)

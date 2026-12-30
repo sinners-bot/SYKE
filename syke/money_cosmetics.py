@@ -1,10 +1,10 @@
 """Cosmetics: what people buy to show off on their profile pictures.
 
-* **Backgrounds** replace the picture behind someone's wallet, profile banner and rank. SYKE ships eight of his own
-  (drawn in code), admins upload their own to sell, and members can buy the right to use their own picture (staff
-  approve it first, like personal emojis).
+* **Backgrounds** replace the picture behind someone's wallet, profile banner and rank. SYKE ships his own
+  (generated artwork in a mix of styles), admins upload their own to sell, and members can buy the right to use
+  their own picture (staff approve it first, like personal emojis).
 * **Avatar frames** go around their avatar everywhere SYKE draws it: the wallet, the banner, leaderboards, podiums.
-  Eight of SYKE's, plus see-through pictures admins upload.
+  SYKE's own, plus see-through pictures admins upload (their middle is measured and lined up with the avatar).
 * **Titles** sit under their name: ones admins sell, or a custom one.
 * **Card colour** swaps the accent of their own pictures.
 
@@ -129,6 +129,9 @@ class Closet:
             return None
         from PIL import Image
         img = Image.open(io.BytesIO(found[2])).convert("RGBA")
+        if found[1] == "frame":
+            from .money_art import fit_frame
+            img = fit_frame(img)            # its see-through middle lined up with the avatar
         self._images[asset_id] = img
         while len(self._images) > 64:
             self._images.popitem(last=False)
@@ -158,6 +161,18 @@ class Closet:
                                   (guild_id, user_id))
         return dict(rows)
 
+    def rename(self, renamed: dict[str, str]) -> int:
+        """Move what people own and wear from old item keys to new ones (a key both map to is kept once)."""
+        moved = 0
+        with self.storage._lock:
+            conn = self.storage._conn
+            for old, new in renamed.items():
+                moved += conn.execute("UPDATE OR IGNORE money_cosmetics SET item = ? WHERE item = ?", (new, old)).rowcount
+                conn.execute("DELETE FROM money_cosmetics WHERE item = ?", (old,))
+                moved += conn.execute("UPDATE money_wear SET item = ? WHERE item = ?", (new, old)).rowcount
+            conn.commit()
+        return moved
+
     def wear(self, guild_id: int, user_id: int, slot: str, item: str | None) -> None:
         if item is None:
             self.storage._write("DELETE FROM money_wear WHERE guild_id = ? AND user_id = ? AND slot = ?",
@@ -171,6 +186,9 @@ class MoneyWardrobe(commands.Cog, name="MoneyWardrobe"):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.closet = Closet(bot.storage)
+        if bot.storage.run_once("cosmetic_art_2026_12"):
+            from .money_art import RENAMED
+            log.info("Moved %d owned or worn cosmetics to SYKE's new artwork", self.closet.rename(RENAMED))
 
     @property
     def money(self):
