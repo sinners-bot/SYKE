@@ -121,3 +121,16 @@ def test_sites_need_a_link_unless_known_and_i_voted_still_works():
     assert any(isinstance(c, discord.ui.DynamicItem) for c in rows[0].children)
     said = cog.voted(g, g.member, "discadia", 10)
     assert "DM you" in said and "already" in cog.voted(g, g.member, "discadia", 10)
+
+
+def test_a_link_on_its_own_is_enough():
+    cog, st, g, _ = _cog()
+    site, problem = cog.add_site(g, "https://guilds.me/servers/1587530011299160199")
+    assert not problem and site["key"] == "guildsme" and site["name"] == "Guilds.me"
+    assert site["url"] == "https://guilds.me/servers/1587530011299160199"
+    site, _ = cog.add_site(g, "https://discadia.com/vote/test", "24h")
+    assert site["key"] == "discadia" and site["cooldown"] == 86400
+    site, _ = cog.add_site(g, "https://www.somelist.net/server/1")
+    assert site["name"] == "somelist.net"
+    fresh, _, g2, _ = _cog()
+    assert fresh.add_site(g2, "guilds")[0]["url"] == "https://guilds.me/servers/1"

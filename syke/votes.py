@@ -26,6 +26,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 
@@ -54,16 +55,26 @@ SITES = {
     "disurl": ("Disurl", 12, None),
     "discords": ("Discords", 12, None),
     "infinitybots": ("Infinity Bot List", 12, None),
+    "guildsme": ("Guilds.me", 12, "https://guilds.me/servers/{gid}"),
 }
 ALIASES = {"top.gg": "topgg", "top": "topgg", "discordservers.com": "discordservers", "dsc": "discordservers",
            "discord.place": "discordplace", "place": "discordplace", "discadia.com": "discadia",
            "discordlist.gg": "discordlist", "disurl.me": "disurl", "discords.com": "discords",
-           "infinity": "infinitybots", "ibl": "infinitybots"}
+           "infinity": "infinitybots", "ibl": "infinitybots", "guilds.me": "guildsme", "guilds": "guildsme",
+           "guild": "guildsme"}
 
 
 def site_key(name: str) -> str:
     low = (name or "").strip().lower()
     return ALIASES.get(low, bumps.site_key(low))
+
+
+def from_link(url: str) -> tuple[str, str]:
+    """A vote link on its own → (site key, site name), from its web address: guilds.me → guildsme, Guilds.me."""
+    host = re.sub(r"^https?://", "", url.strip().lower()).split("/")[0].removeprefix("www.")
+    key = ALIASES.get(host) or site_key(host.rsplit(".", 1)[0] if host.count(".") else host)
+    preset = SITES.get(key)
+    return key, preset[0] if preset else host[:24]
 
 
 def voter_of(payload: dict) -> int | None:
@@ -168,7 +179,11 @@ class Votes(commands.Cog, name="Votes"):
 
     def add_site(self, guild, name: str, url: str = "", wait: str = "") -> tuple[dict | None, str]:
         """Add or update a voting site. Returns (site, problem)."""
-        key = site_key(name)
+        if name.lower().startswith(("https://", "http://")):        # just a link: the site comes from it
+            wait, url = f"{url} {wait}".strip(), name
+            key, name = from_link(url)
+        else:
+            key = site_key(name)
         preset = SITES.get(key)
         if url and not url.startswith(("https://", "http://")):
             wait, url = f"{url} {wait}".strip(), ""
@@ -176,8 +191,9 @@ class Votes(commands.Cog, name="Votes"):
         url = url or old.get("url") or (preset[2].format(gid=guild.id) if preset and preset[2] else "")
         if not key or not url.startswith(("https://", "http://")) or len(url) > 300:
             p = self._p(guild.id)
-            return None, (f"Give the site's vote link: `{p}vote setup Discadia https://discadia.com/vote/yourserver`. "
-                          f"Top.gg and discord.place work with just the name.")
+            return None, (f"Paste the site's vote link: `{p}vote setup https://discadia.com/vote/yourserver` (the name "
+                          f"in front is optional). Top.gg, discord.place and Guilds.me work with just the name, like "
+                          f"`{p}vote setup topgg`.")
         secs = bumps.duration(wait) or old.get("cooldown") or ((preset[1] if preset else 12) * 3600)
         sites = [s for s in self.conf(guild.id).get("sites") or [] if s.get("key") != key]
         if len(sites) >= MAX_SITES:
