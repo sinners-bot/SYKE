@@ -228,3 +228,51 @@ async def test_manager_lists_everything_and_builds_its_forms():
         assert len(built.children) >= 3
     cog.remove(1, "trigger", 0)
     assert st.get_config(1, autoresponse.RT_KEY)["items"] == []
+
+
+def test_emojis_however_they_are_typed():
+    from syke.autoresponse import split_emojis
+    class Emoji:
+        id, name = 123456789012345678, "pog"
+
+        def __str__(self):
+            return "<:pog:123456789012345678>"
+    guild = types.SimpleNamespace(emojis=[Emoji()])
+    assert split_emojis("🔥😂👍", guild) == (["🔥", "😂", "👍"], [])
+    assert split_emojis("🔥, 😂  👍", guild) == (["🔥", "😂", "👍"], [])
+    assert split_emojis(":fire: :pog: <:pog:123456789012345678>❤️", guild) == (
+        ["🔥", "<:pog:123456789012345678>", "❤️"], [])
+    assert split_emojis("👨‍👩‍👧 🏳️‍🌈", guild)[0] == ["👨‍👩‍👧", "🏳️‍🌈"]            # joined emojis stay whole
+    assert split_emojis("🔥 hello", guild)[1] == ["hello"]
+
+
+async def test_adding_to_the_same_channels_adds_to_their_emojis():
+    cog, st, chan, g = _setup()
+    g.me = object()
+    replies = []
+
+    async def reply(*a, **kw):
+        replies.append(kw.get("embed"))
+
+    async def add_reaction(e):
+        pass
+    ctx = types.SimpleNamespace(guild=g, reply=reply, message=types.SimpleNamespace(add_reaction=add_reaction))
+    from discord.ext import commands
+
+    async def convert(self, ctx, token):
+        if token == "#general":
+            return chan
+        raise commands.BadArgument("no")
+    orig = commands.GuildChannelConverter.convert
+    commands.GuildChannelConverter.convert = convert
+    try:
+        await cog.autoreact.callback(cog, ctx, text="#general 👍👎")
+        await cog.autoreact.callback(cog, ctx, text="#general 🔥 :heart:")
+    finally:
+        commands.GuildChannelConverter.convert = orig
+    rules = st.get_config(1, autoresponse.RT_KEY)["rules"]
+    assert rules == [{"emojis": ["👍", "👎", "🔥", "❤️"], "channels": ["10"], "only": "all"}]
+    m = _msg(g, chan, "hi")
+    m.attachments, m.stickers, m.embeds = [], [], []
+    await cog.on_message(m)
+    assert m.reactions == ["👍", "👎", "🔥", "❤️"]

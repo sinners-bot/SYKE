@@ -31,6 +31,8 @@ import logging
 import re
 import time
 
+import emoji as emoji_lib
+
 import discord
 from discord.ext import commands
 
@@ -48,7 +50,7 @@ MAX_TRIGGERS = 30
 MAX_REACT_CHANNELS = 25            # auto-react rules
 MAX_RULE_CHANNELS = 25
 MAX_EMOJIS = 3
-MAX_RULE_EMOJIS = 5
+MAX_RULE_EMOJIS = 10
 MAX_TRIGGER = 100
 MAX_RESPONSE = 4000
 COOLDOWN = 5.0
@@ -104,6 +106,41 @@ def pop_channels(text: str) -> tuple[str, list[str]]:
 def where(item: dict) -> str:
     ids = item.get("channels") or []
     return "everywhere" if not ids else " ".join(f"<#{c}>" for c in ids[:8]) + (" …" if len(ids) > 8 else "")
+
+
+_CUSTOM = re.compile(r"<a?:\w+:\d+>")
+_SHORT = re.compile(r":([\w+-]{2,32}):")
+
+
+def split_emojis(text: str, guild=None) -> tuple[list[str], list[str]]:
+    """Every emoji in some text, however it's typed: with or without spaces (🔥😂👍), server emojis
+    (<:pog:123>), or by name (:fire:, :pog:) the way people type them in forms. Returns (emojis, what wasn't one)."""
+    found: list[tuple[int, str]] = []
+    bad: list[str] = []
+    by_name = {e.name.lower(): str(e) for e in getattr(guild, "emojis", ()) or ()}
+
+    def take(m):
+        found.append((m.start(), m.group(0)))
+        return " " * len(m.group(0))
+    rest = _CUSTOM.sub(take, text or "")
+
+    def name(m):
+        key = m.group(1).lower()
+        value = by_name.get(key) or emoji_lib.emojize(f":{key}:", language="alias")
+        if value != f":{key}:":
+            found.append((m.start(), value))
+            return " " * len(m.group(0))
+        return m.group(0)
+    rest = _SHORT.sub(name, rest)
+    for item in emoji_lib.emoji_list(rest):
+        found.append((item["match_start"], item["emoji"]))
+        rest = rest[:item["match_start"]] + " " * (item["match_end"] - item["match_start"]) + rest[item["match_end"]:]
+    for leftover in re.split(r"[\s,]+", rest):
+        cleaned = leftover.replace("\ufe0f", "").replace("\u200d", "")
+        if cleaned:
+            bad.append(leftover)
+    found.sort(key=lambda x: x[0])
+    return list(dict.fromkeys(e for _, e in found)), bad
 
 
 def split_trigger(text: str) -> tuple[str, str]:
@@ -184,7 +221,7 @@ class AutoResponse(commands.Cog, name="Autoresponders"):
         if (responder or triggers) and await self._is_command(message):
             return                                          # a real command: let it run, don't also respond
         emojis = list(dict.fromkeys([*channel_emojis, *(e for t in triggers[:3] for e in t["emojis"])]))
-        for e in emojis[:6]:
+        for e in emojis[:MAX_RULE_EMOJIS + MAX_EMOJIS]:
             with contextlib.suppress(discord.HTTPException):
                 await message.add_reaction(e)
         if responder and not self._cool(message.channel.id, responder["trigger"].lower()):
@@ -308,7 +345,15 @@ class AutoResponse(commands.Cog, name="Autoresponders"):
     async def _valid_emojis(self, ctx, raw: list[str], limit: int = MAX_EMOJIS) -> list[str] | None:
         """Check each emoji by reacting to the command message with it. None if any is unusable."""
         good = []
-        for e in raw[:limit]:
+        found, bad = split_emojis(" ".join(raw), ctx.guild)
+        if bad:
+            await ctx.reply(embed=embed("Can't use that emoji", f"`{bad[0][:40]}` isn't an emoji. Use normal emojis or "
+                                        "ones from this server, with or without spaces between them.", DANGER))
+            return None
+        if len(found) > limit:
+            await ctx.reply(embed=embed("Too many emojis", f"Up to {limit} here.", WARN))
+            return None
+        for e in found:
             try:
                 await ctx.message.add_reaction(e)
             except (discord.HTTPException, TypeError):
@@ -400,9 +445,12 @@ class AutoResponse(commands.Cog, name="Autoresponders"):
 
     def usable(self, guild, raw: str, limit: int) -> list[str] | None:
         """The emojis in some text that SYKE can react with (None if one can't be used)."""
+        found, bad = split_emojis(raw, guild)
+        if bad:
+            return None
         out = []
-        for token in raw.replace(",", " ").split():
-            check = getattr(self.bot, "usable_reaction", None)
+        check = getattr(self.bot, "usable_reaction", None)
+        for token in found:
             value = check(guild, token) if check else token
             if value is None:
                 return None
@@ -443,14 +491,22 @@ class AutoResponse(commands.Cog, name="Autoresponders"):
                 await ctx.reply(embed=embed("SYKE needs permissions there", f"Give SYKE **Add Reactions** and **Read "
                                             f"Message History** in {channel.mention}.", DANGER))
                 return
-        good = await self._valid_emojis(ctx, emojis[:MAX_RULE_EMOJIS], MAX_RULE_EMOJIS)
+        good = await self._valid_emojis(ctx, emojis, MAX_RULE_EMOJIS)
         if good is None:
             return
         rules = react_rules(self._rt(ctx.guild.id))
+        only = "media" if flags & {"media", "images", "pictures"} else "all"
+        ids = sorted(str(c.id) for c in channels)
+        same = next((r for r in rules if sorted(r["channels"]) == ids and r.get("only", "all") == only), None)
+        if same is not None:                          # the same channels again: add to their emojis
+            same["emojis"] = list(dict.fromkeys([*same["emojis"], *good]))[:MAX_RULE_EMOJIS]
+            self.save_rules(ctx.guild.id, rules)
+            await ctx.reply(embed=embed("✅ Auto-react updated", f"{' '.join(c.mention for c in channels)} now gets "
+                                        f"{' '.join(same['emojis'])}.", OK))
+            return
         if len(rules) >= MAX_REACT_CHANNELS:
             await ctx.reply(embed=embed("Too many", f"Up to {MAX_REACT_CHANNELS} auto-react rules.", WARN))
             return
-        only = "media" if flags & {"media", "images", "pictures"} else "all"
         rules.append({"emojis": good, "channels": [str(c.id) for c in channels][:MAX_RULE_CHANNELS], "only": only})
         self.save_rules(ctx.guild.id, rules)
         what = "Every message with a picture or video" if only == "media" else "Every message"
@@ -496,6 +552,26 @@ def _channel_picker(current: list[str], required: bool) -> discord.ui.ChannelSel
                                     placeholder="Pick channels" if required else "Every channel",
                                     default_values=[discord.Object(int(c)) for c in current[:MAX_RULE_CHANNELS]
                                                     if str(c).isdigit()])
+
+
+def _server_emoji_picker(guild, current: list[str], limit: int) -> discord.ui.Select | None:
+    """A list of the server's own emojis to tick (the 25 newest), or None when it has none."""
+    emojis = sorted(getattr(guild, "emojis", ()) or (), key=lambda e: e.id, reverse=True)[:25]
+    if not emojis:
+        return None
+    return discord.ui.Select(min_values=0, max_values=min(limit, len(emojis)), required=False,
+                             placeholder="None", options=[
+                                 discord.SelectOption(label=e.name[:100], value=str(e), emoji=e,
+                                                      default=str(e) in current) for e in emojis])
+
+
+def _picked(form_text: str, picker, guild, cog, limit: int) -> list[str] | None:
+    """Emojis from a form: the typed ones then the ticked server ones. None if a typed one can't be used."""
+    typed = cog.usable(guild, form_text or "", 50) if (form_text or "").strip() else []
+    if typed is None:
+        return None
+    ticked = list(picker.values) if picker is not None else []
+    return list(dict.fromkeys([*typed, *ticked]))[:limit]
 
 
 def _match_picker(current: str) -> discord.ui.Select:
@@ -611,24 +687,31 @@ class RuleForm(discord.ui.Modal):
         super().__init__(title="Auto-react" if index is None else "Change auto-react")
         self.manager, self.index = manager, index
         rule = react_rules(manager.cog._rt(manager.guild.id))[index] if index is not None else {}
-        self.emojis = discord.ui.TextInput(default=" ".join(rule.get("emojis") or []) or None, placeholder="🔥 😂 👍",
-                                           max_length=200)
+        current = rule.get("emojis") or []
+        self.server = _server_emoji_picker(manager.guild, current, MAX_RULE_EMOJIS)
+        ticked = {o.value for o in self.server.options} if self.server else set()
+        typed = [e for e in current if e not in ticked]
+        self.emojis = discord.ui.TextInput(default=" ".join(typed) or None, placeholder="🔥😂👍 or :fire: :heart:",
+                                           max_length=400, required=self.server is None)
         self.channels = _channel_picker(rule.get("channels") or [], True)
         self.only = discord.ui.Select(options=[
             discord.SelectOption(label="Every message", value="all", default=rule.get("only", "all") == "all"),
             discord.SelectOption(label="Only messages with pictures or videos", value="media",
                                  default=rule.get("only") == "media")])
-        self.add_item(discord.ui.Label(text="React with", description=f"Up to {MAX_RULE_EMOJIS} emojis, with spaces "
-                                       "between them", component=self.emojis))
+        self.add_item(discord.ui.Label(text="React with", description=f"Up to {MAX_RULE_EMOJIS} emojis in all. Type "
+                                       "or paste them, spaces or not", component=self.emojis))
+        if self.server is not None:
+            self.add_item(discord.ui.Label(text="This server's emojis", description="Tick as many as you like",
+                                           component=self.server))
         self.add_item(discord.ui.Label(text="In these channels", component=self.channels))
         self.add_item(discord.ui.Label(text="Which messages", component=self.only))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         m = self.manager
-        emojis = m.cog.usable(m.guild, self.emojis.value, MAX_RULE_EMOJIS)
+        emojis = _picked(self.emojis.value, self.server, m.guild, m.cog, MAX_RULE_EMOJIS)
         if not emojis:
-            await interaction.response.send_message("SYKE can't react with one of those. Use normal emojis or ones "
-                                                    "from this server.", ephemeral=True)
+            await interaction.response.send_message("SYKE can't react with one of those, or none were picked. Use "
+                                                    "normal emojis or ones from this server.", ephemeral=True)
             return
         me = m.guild.me
         blocked = [c for c in self.channels.values
@@ -659,21 +742,27 @@ class TriggerForm(discord.ui.Modal):
         self.manager, self.index = manager, index
         item = (manager.cog._rt(manager.guild.id).get("items") or [])[index] if index is not None else {}
         self.word = discord.ui.TextInput(default=item.get("trigger"), placeholder="good morning", max_length=MAX_TRIGGER)
-        self.emojis = discord.ui.TextInput(default=" ".join(item.get("emojis") or []) or None, placeholder="☀️ 👋",
-                                           max_length=200)
+        current = item.get("emojis") or []
+        self.server = _server_emoji_picker(manager.guild, current, MAX_EMOJIS)
+        ticked = {o.value for o in self.server.options} if self.server else set()
+        self.emojis = discord.ui.TextInput(default=" ".join(e for e in current if e not in ticked) or None,
+                                           placeholder="☀️👋 or :sunny:", max_length=200,
+                                           required=self.server is None)
         self.match = _match_picker(item.get("match", "word"))
         self.channels = _channel_picker(item.get("channels") or [], False)
         self.add_item(discord.ui.Label(text="When a message…", component=self.match))
         self.add_item(discord.ui.Label(text="Word or phrase", component=self.word))
-        self.add_item(discord.ui.Label(text="React with", description=f"Up to {MAX_EMOJIS} emojis",
+        self.add_item(discord.ui.Label(text="React with", description=f"Up to {MAX_EMOJIS} emojis in all",
                                        component=self.emojis))
+        if self.server is not None:
+            self.add_item(discord.ui.Label(text="This server's emojis", component=self.server))
         self.add_item(discord.ui.Label(text="Only in these channels", description="Leave empty for every channel",
                                        component=self.channels))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         m = self.manager
         word = self.word.value.strip()
-        emojis = m.cog.usable(m.guild, self.emojis.value, MAX_EMOJIS)
+        emojis = _picked(self.emojis.value, self.server, m.guild, m.cog, MAX_EMOJIS)
         if not word or not emojis:
             await interaction.response.send_message("Give it a word and emojis SYKE can use.", ephemeral=True)
             return

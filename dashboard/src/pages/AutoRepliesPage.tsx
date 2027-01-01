@@ -57,6 +57,17 @@ export default function AutoRepliesPage() {
   );
 }
 
+/** Every emoji in typed text, with or without spaces: 🔥😂 and <:pog:123> both work. */
+function splitEmojis(raw: string): string[] {
+  const out: string[] = [];
+  const rest = raw.replace(/<a?:\w+:\d+>/g, (m) => { out.push(m); return " "; });
+  const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  for (const { segment } of seg.segment(rest)) {
+    if (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(segment)) out.push(segment);
+  }
+  return [...new Set(out)];
+}
+
 type Save = (kind: Kind, items: unknown[], text: string) => Promise<boolean>;
 
 /** Channels as removable chips plus a picker to add more. Empty means every channel, unless `need` is set. */
@@ -91,10 +102,10 @@ function EmojiInput({ value, onChange, emojis, label, max = 3 }: {
 }) {
   const [text, setText] = useState(value.join(" "));
   useEffect(() => setText(value.join(" ")), [value]);
-  const commit = (raw: string) => onChange(raw.split(/\s+/).filter(Boolean).slice(0, max));
+  const commit = (raw: string) => onChange(splitEmojis(raw).slice(0, max));
   return (
     <div className="emoji-input">
-      <input aria-label={label} value={text} placeholder="💀 👍" onChange={(e) => setText(e.target.value)}
+      <input aria-label={label} value={text} placeholder="💀👍 (spaces optional)" onChange={(e) => setText(e.target.value)}
         onBlur={(e) => commit(e.target.value)} />
       <EmojiPicker trigger="add" align="right" value="" server={emojis} label={`Add an emoji to ${label.toLowerCase()}`}
         disabled={value.length >= max} onPick={(emoji) => emoji && onChange([...value, emoji].slice(0, max))} />
@@ -239,7 +250,7 @@ function Rules({ data, save, channels }: { data: AutoReplies; save: Save; channe
             <div className="editor-row">
               <div className="field">
                 <span className="field-label">React with</span>
-                <EmojiInput label="Reactions" value={r.emojis} emojis={data.emojis} max={5}
+                <EmojiInput label="Reactions" value={r.emojis} emojis={data.emojis} max={10}
                   onChange={(v) => set(i, { emojis: v })} />
               </div>
               <label className="field">

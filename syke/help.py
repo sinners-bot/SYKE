@@ -384,7 +384,8 @@ CATALOG: list[Category] = [
                                "only in some channels with `--in #general #memes`. `list`, `remove <trigger>`.",
             "autoreact": "React to every message in the channels you pick, bots included. Just `autoreact` opens a "
                          "manager with forms for auto-reacts, reaction triggers and auto-replies. Or "
-                         "`autoreact #memes #art 🔥 😂` (add `--media` for pictures and videos only), as many as "
+                         "`autoreact #memes #art 🔥 😂` (add `--media` for pictures and videos only), up to 10 emojis each, spaces or not. Run it again "
+                         "for the same channels to add more emojis. As many as "
                          "you like. `autoreact off #ch`, `autoreact remove 2`.",
             "triggers": "Everything that reacts or replies on its own, in one manager: add, change or remove "
                         "auto-reacts, reaction triggers and auto-replies with forms and channel pickers.",
