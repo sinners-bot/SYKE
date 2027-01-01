@@ -256,8 +256,12 @@ class Votes(commands.Cog, name="Votes"):
         if signature and site.get("signing"):
             ok = signed_by_topgg(raw, signature, site["signing"], time.time())
         else:
-            given = headers.get("Authorization") or ""
-            ok = bool(site.get("secret")) and hmac.compare_digest(given.encode(), str(site["secret"]).encode())
+            # SYKE's own password, or the key the site made for itself (Guilds.me and others show one to copy)
+            given = (headers.get("Authorization") or "").strip()
+            if given.lower().startswith("bearer "):
+                given = given[7:].strip()
+            keys = [str(k) for k in (site.get("secret"), site.get("signing")) if k]
+            ok = any(hmac.compare_digest(given.encode(), k.encode()) for k in keys)
         if not ok:
             log.info("Rejected a %s vote for %s: wrong password", key, gid)
             return 401, "Wrong authorization."
@@ -278,6 +282,8 @@ class Votes(commands.Cog, name="Votes"):
             return 200, "Test received."
         uid = voter_of(payload)
         if uid is None:
+            log.warning("A %s vote for %s had no voter SYKE could read (fields: %s)", key, gid,
+                        ", ".join(sorted(payload))[:300])
             return 400, "No voter in the payload."
         now = time.time()
         if now - self._recent.get((gid, uid, key), 0) < 120:       # the site retrying the same vote
@@ -441,6 +447,10 @@ class Votes(commands.Cog, name="Votes"):
         if site["key"] == "topgg":
             steps += (f"\n\nIf Top.gg instead gives *you* a secret starting with `whs_`, send it to me with "
                       f"`{p}vote secret topgg whs_…` (I'll delete your message).")
+        else:
+            steps += (f"\n\nIf {site['name']} shows its own key to copy (like **Webhook Authorisation**) instead of "
+                      f"letting you type one, copy it and send it to me with `{p}vote secret {site['key']} <key>` "
+                      "(I'll delete your message). Then paste only the Webhook URL above into the site.")
         if not hook:
             steps = "The bot's web address isn't set (SYKE_DASHBOARD_URL), so sites can't reach it yet."
         cfg = self.conf(ctx.guild.id)
@@ -454,7 +464,7 @@ class Votes(commands.Cog, name="Votes"):
         await ctx.reply(embed=embed(f"{site['name']} added", f"Vote link: {site['url']}\nPeople can vote every "
                                     f"{bumps.nice(site['cooldown'])}.\n{where}", OK))
 
-    @vote.command(name="secret", aliases=["signing"], help="secret topgg whs_…: Top.gg's signing secret")
+    @vote.command(name="secret", aliases=["signing", "key"], help="secret <site> <key>: the key the site gives you")
     async def vote_secret(self, ctx: commands.Context, name: str, *, value: str) -> None:
         with contextlib.suppress(discord.HTTPException, AttributeError):
             await ctx.message.delete()
@@ -468,7 +478,8 @@ class Votes(commands.Cog, name="Votes"):
         self.save_sites(ctx.guild.id, [dict(s, signing=value.strip()[:200]) if s.get("key") == key else s
                                        for s in sites])
         await ctx.send(embed=embed("Saved", f"{ctx.author.mention}, votes from that site are now checked with its "
-                                   "secret. I deleted your message so nobody else saw it.", OK),
+                                   "key. I deleted your message so nobody else saw it. Press the site's test or "
+                                   "simulate button to check it works.", OK),
                        allowed_mentions=discord.AllowedMentions.none())
 
     @vote.command(name="remove", aliases=["delete", "del"], help="remove <site>")

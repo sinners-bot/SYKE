@@ -134,3 +134,15 @@ def test_a_link_on_its_own_is_enough():
     assert site["name"] == "somelist.net"
     fresh, _, g2, _ = _cog()
     assert fresh.add_site(g2, "guilds")[0]["url"] == "https://guilds.me/servers/1"
+
+
+async def test_a_key_the_site_made_itself_works():
+    cog, st, g, _ = _cog()
+    cog.add_site(g, "guilds")
+    st.update_config(1, "votes", channel=10,
+                     sites=[dict(st.get_config(1, "votes")["sites"][0], signing="7e54772f-site-made")])
+    body = json.dumps({"user": str(UID)}).encode()
+    assert (await cog.receive(1, "guildsme", {"Authorization": "7e54772f-site-made"}, body))[0] == 200
+    cog._recent.clear()
+    assert (await cog.receive(1, "guildsme", {"Authorization": "Bearer 7e54772f-site-made"}, body))[0] == 200
+    assert (await cog.receive(1, "guildsme", {"Authorization": "nope"}, body))[0] == 401
