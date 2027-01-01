@@ -388,10 +388,21 @@ async def test_ticket_stats_and_autoreplies_routes():
     bot.usable_reaction = lambda g, v: v if v in ("💀", "👍") else None
     status, data = await call(a, routes, "PUT", "/autoreplies/{kind}", {"items": [
         {"trigger": "dead", "emojis": ["💀"], "match": "word"}]}, {"kind": "triggers"})
-    assert status == 200 and data["triggers"] == [{"trigger": "dead", "emojis": ["💀"], "match": "word"}]
+    assert status == 200 and data["triggers"] == [{"trigger": "dead", "emojis": ["💀"], "match": "word",
+                                                   "channels": []}]
     status, data = await call(a, routes, "PUT", "/autoreplies/{kind}", {"items": [
         {"trigger": "dead", "emojis": ["nope"]}]}, {"kind": "triggers"})
     assert status == 422
     status, data = await call(a, routes, "PUT", "/autoreplies/{kind}", {"items": [
         {"trigger": "ip", "response": "play.cafe.net", "match": "exact", "reply": True}]}, {"kind": "responders"})
     assert data["responders"][0]["match"] == "exact" and data["responders"][0]["reply"] is True
+    # auto-react rules: several channels each, and only-pictures
+    cid = str(general.id)
+    general.permissions_for = lambda who: discord.Permissions(send_messages=True, add_reactions=True,
+                                                             read_message_history=True)
+    status, data = await call(a, routes, "PUT", "/autoreplies/{kind}", {"items": [
+        {"emojis": ["👍", "💀"], "channels": [cid], "only": "media"}]}, {"kind": "rules"})
+    assert status == 200 and data["rules"] == [{"emojis": ["👍", "💀"], "channels": [cid], "only": "media"}]
+    status, data = await call(a, routes, "PUT", "/autoreplies/{kind}", {"items": [
+        {"emojis": ["👍"], "channels": []}]}, {"kind": "rules"})
+    assert status == 422                                          # an auto-react needs a channel

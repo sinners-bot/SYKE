@@ -220,7 +220,7 @@ CATALOG: list[Category] = [
         "setup", "⚙️", "Setup & Settings", ADMIN,
         "Configure SYKE for your server: verification, welcomes, awards and what it reads.",
         ["verify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
-         "rescan", "collect", "panel", "demo", "sample", "autorole", "boosts", "vanityrole", "setupwizard", "bumpreminder", "counter",
+         "rescan", "collect", "panel", "demo", "sample", "autorole", "boosts", "vanityrole", "setupwizard", "bumpreminder", "vote", "counter",
          "feature"],
         {
             "feature": "Switch whole features on or off for this server: yap, answers, SYKE's moods, profiles, games, "
@@ -235,8 +235,12 @@ CATALOG: list[Category] = [
                            "18+ channels with **⚡ Flash n Dash** (posts vanish after 30s, 1m, 5m or 1h; access by an "
                            "NSFW ticket, -18 can't ask), tickets, protection and a member counter. Nothing changes "
                            "until you press Apply, and running it again reuses what's there.",
-            "bumpreminder": "DISBOARD bump reminders — `bumpreminder on @Bumpers #bump`. SYKE thanks whoever bumps "
-                            "and pings the role two hours later. `bumpreminder top`, `bumpreminder off`.",
+            "vote": "The server's voting links (Top.gg and others the admins add). Press **I voted** after and "
+                    "SYKE DMs you when you can vote again.",
+            "bumpreminder": "Bump and vote reminders for DISBOARD and every other listing bot — `bumpreminder on "
+                            "@Bumpers #bump`. SYKE learns each bot the first time someone bumps with it and pings the "
+                            "role when it can be bumped again. `bumpreminder cooldown @Bot 3h`, `bumpreminder vote add "
+                            "topgg` (people press I voted and get a DM when they can vote again), `bumpreminder top`.",
             "counter": "Channel names with a live count — `counter add members`, `counter add boosts 💎 {count} "
                        "boosts`. Also humans, bots, channels, roles. Updates every 10 minutes. `counter remove #ch`.",
             "vanityrole": "A role for members with the server's link in their custom status — `vanityrole set "
@@ -351,7 +355,7 @@ CATALOG: list[Category] = [
         "community", "🏘️", "Community", EVERYONE,
         "Tickets, quote cards, polls, question boxes, a starboard, sticky messages, scheduled announcements and "
         "self-roles.",
-        ["ticket", "quote", "color", "confess", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole", "embed", "autoresponder", "reactiontrigger", "autoreact",
+        ["ticket", "quote", "color", "confess", "poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "voice", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "boostrole", "embed", "autoresponder", "reactiontrigger", "autoreact", "triggers",
          "rank", "levels", "giveaway"],
         {
             "rank": "Your chat level, XP, place and progress bar — `rank`, or `rank @member`. Chat levels are off until "
@@ -371,10 +375,14 @@ CATALOG: list[Category] = [
             "autoresponder": "Replies to triggers — `autoresponder add \"ip\" play.server.net` or `autoresponder add "
                              "hello, Hi {user.mention}!`. Flags: `--exact` `--contains` `--start` `--reply` "
                              "`--delete`. Replies can be embed scripts. `list`, `remove <trigger>`, `test <text>`.",
-            "reactiontrigger": "React when a word comes up — `reactiontrigger add dead 💀` (up to 3 emojis). "
-                               "`list`, `remove <trigger>`.",
-            "autoreact": "React to every message in a channel, bots included — `autoreact #suggestions 👍 👎`. "
-                         "`autoreact off #ch`.",
+            "reactiontrigger": "React when a word comes up — `reactiontrigger add dead 💀` (up to 3 emojis), "
+                               "only in some channels with `--in #general #memes`. `list`, `remove <trigger>`.",
+            "autoreact": "React to every message in the channels you pick, bots included. Just `autoreact` opens a "
+                         "manager with forms for auto-reacts, reaction triggers and auto-replies. Or "
+                         "`autoreact #memes #art 🔥 😂` (add `--media` for pictures and videos only), as many as "
+                         "you like. `autoreact off #ch`, `autoreact remove 2`.",
+            "triggers": "Everything that reacts or replies on its own, in one manager: add, change or remove "
+                        "auto-reacts, reaction triggers and auto-replies with forms and channel pickers.",
             "boostrole": "Boosters: your own role (also `br` / `boosterrole`) — `br create <name> #hex`, then "
                          "`br name`, `br color` (hex with or without #, names like `hot pink`, `random`; two for a gradient, or `holographic`), `br icon <emoji>` (any "
                          "emoji, even from other servers, or an attached image), `br delete`. Admins: `br setup [@role]` turns it on, "
@@ -465,10 +473,10 @@ CATALOG: list[Category] = [
         },
         sections=[("Everyone", ["ticket", "quote", "color", "confess", "boostrole", "rank", "levels"]),
                   ("Events", ["giveaway"]),
-                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "embed", "autoresponder", "reactiontrigger", "autoreact"]),
+                  ("Admins", ["poll", "starboard", "sticky", "announce", "rolemenu", "voicemaster", "serverprofile", "joinleave", "autothread", "autodelete", "mediaonly", "embed", "autoresponder", "reactiontrigger", "autoreact", "triggers"]),
                   ("Voice", ["voice"])],
         access_of={"poll": MODERATOR, "starboard": ADMIN, "sticky": MODERATOR, "announce": ADMIN,
-                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": ADMIN, "joinleave": ADMIN, "autothread": MODERATOR, "autodelete": MODERATOR, "mediaonly": MODERATOR, "embed": MODERATOR, "autoresponder": ADMIN, "reactiontrigger": MODERATOR, "autoreact": MODERATOR,
+                   "rolemenu": MODERATOR, "voicemaster": MODERATOR, "serverprofile": ADMIN, "joinleave": ADMIN, "autothread": MODERATOR, "autodelete": MODERATOR, "mediaonly": MODERATOR, "embed": MODERATOR, "autoresponder": ADMIN, "reactiontrigger": MODERATOR, "autoreact": MODERATOR, "triggers": MODERATOR,
                    "giveaway": MODERATOR},
     ),
     Category(
@@ -714,7 +722,7 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
         ("Quick start", ["setupwizard", "feature"]),
         ("Members", ["verify", "welcome", "awards", "autorole", "boosts", "vanityrole"]),
         ("Reading", ["track", "trackall", "untrack", "channels", "rescan", "collect"]),
-        ("Server", ["prefix", "timezone", "panel", "demo", "sample", "bumpreminder", "counter"])]),
+        ("Server", ["prefix", "timezone", "panel", "demo", "sample", "bumpreminder", "vote", "counter"])]),
     "meta": ("About", "SYKE itself, and your data.", [
         ("SYKE", ["help", "about", "dashboard", "invite", "showcase", "diagnose", "inviter", "changelog", "updates"]),
         ("Your data", ["scanme", "optout", "optin"]),
@@ -773,8 +781,8 @@ BRIEF = {
     "gift": "Send a gift",
 
     "ticket": "Private support tickets", "quote": "Turn a message into a card", "starboard": "Hall of fame by stars",
-    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "role": "Create, edit and give roles", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "DISBOARD bump reminder", "counter": "Live count channels", "feature": "Switch features on or off", "rank": "Your chat level",
-    "levels": "Level leaderboard & settings", "giveaway": "Run giveaways", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in a channel", "voice": "Control your voice channel",
+    "voicemaster": "Join-to-Create voice channels", "serverprofile": "SYKE's name, pic, banner & bio here", "joinleave": "Announce joins & leaves", "autothread": "Auto-thread every message", "autodelete": "Auto-delete messages after a time", "mediaonly": "Media-only channels", "boostrole": "Your booster role", "temprole": "Roles that expire", "role": "Create, edit and give roles", "serverbackup": "Back up & restore the server", "autorole": "Roles on join", "boosts": "Booster perks", "convert": "Unit converter", "weather": "Weather", "translate": "Translate", "permcheck": "Permission report card", "setupwizard": "Set up a community server", "bumpreminder": "Bump and vote reminders", "vote": "Vote for this server", "triggers": "Auto-react, triggers and auto-replies", "counter": "Live count channels", "feature": "Switch features on or off", "rank": "Your chat level",
+    "levels": "Level leaderboard & settings", "giveaway": "Run giveaways", "changelog": "What's new", "updates": "Update notices", "botupdate": "Send an update", "fact": "A random fact", "trivia": "Trivia with buttons", "define": "Dictionary", "wiki": "Wikipedia summary", "todayinhistory": "Today in history", "wotd": "Word of the day", "calc": "Calculator", "learn": "Learning channels", "remind": "Reminders", "reminders": "Your reminders", "snipe": "Last deleted message", "editsnipe": "Last edited message", "reactionsnipe": "Last removed reaction", "fm": "Last.fm now playing", "whoknows": "Who listens to an artist", "logs": "Message & member logs", "vanityrole": "Role for repping the server", "embed": "Embed scripts", "autoresponder": "Auto-replies to triggers", "reactiontrigger": "Auto-react to words", "autoreact": "Auto-react in channels you pick", "voice": "Control your voice channel",
     "sticky": "Keep a message at the bottom", "announce": "Schedule announcements", "poll": "Polls and question boxes", "rolemenu": "Self-roles", "color": "Pick a name colour", "confess": "Anonymous confessions", "counting": "Counting channel",
     "wordchain": "Word-chain channel",
     "play": "Play a song or playlist", "playnext": "Play right after this one", "skip": "Skip the song",

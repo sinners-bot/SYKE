@@ -199,11 +199,12 @@ export type TicketStats = {
   staff: StaffRow[]; days: string[]; per_day: number[]; autoclose: number; ratings_on: boolean;
   feedback: { number: number; rating: number; comment: string; member: string; at: number }[];
 };
-export type Responder = { trigger: string; response: string; match: string; reply: boolean; delete: boolean };
-export type Trigger = { trigger: string; emojis: string[]; match: string };
+export type Responder = { trigger: string; response: string; match: string; reply: boolean; delete: boolean;
+  channels: string[] };
+export type Trigger = { trigger: string; emojis: string[]; match: string; channels: string[] };
+export type ReactRule = { emojis: string[]; channels: string[]; only: "all" | "media" };
 export type AutoReplies = {
-  responders: Responder[]; triggers: Trigger[]; channels: { id: string; name: string; emojis: string[] }[];
-  modes: string[]; emojis: ServerEmoji[];
+  responders: Responder[]; triggers: Trigger[]; rules: ReactRule[]; modes: string[]; emojis: ServerEmoji[];
 };
 
 
@@ -502,7 +503,7 @@ export const api = {
   resetEconomy: (id: string) => call<Economy>(`/servers/${id}/economy/reset`, { method: "POST", body: "{}" }),
   ticketStats: (id: string, days: number) => get<TicketStats>(`/servers/${id}/tickets/stats?days=${days}`),
   autoReplies: (id: string) => get<AutoReplies>(`/servers/${id}/autoreplies`),
-  saveAutoReplies: (id: string, kind: "responders" | "triggers" | "channels", items: unknown[]) =>
+  saveAutoReplies: (id: string, kind: "responders" | "triggers" | "rules", items: unknown[]) =>
     call<AutoReplies>(`/servers/${id}/autoreplies/${kind}`, { method: "PUT", body: JSON.stringify({ items }) }),
   action: (id: string, name: string) =>
     call<{ ok: boolean }>(`/servers/${encodeURIComponent(id)}/actions/${name}`, { method: "POST" }),

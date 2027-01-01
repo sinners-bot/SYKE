@@ -7,7 +7,7 @@ import discord
 import pytest
 
 from syke import autoresponse
-from syke.autoresponse import AutoResponse, matches, pop_flags, split_trigger
+from syke.autoresponse import AutoResponse, matches, pop_channels, pop_flags, react_rules, split_trigger
 from syke.storage import Storage
 
 
@@ -131,10 +131,100 @@ async def test_add_commands():
     ctx = types.SimpleNamespace(guild=g, reply=reply, message=types.SimpleNamespace(add_reaction=add_reaction))
     await cog.ar_add.callback(cog, ctx, text='"server ip" play.x.net --exact --reply')
     assert st.get_config(1, autoresponse.AR_KEY)["items"] == [
-        {"trigger": "server ip", "response": "play.x.net", "match": "exact", "reply": True, "delete": False}]
+        {"trigger": "server ip", "response": "play.x.net", "match": "exact", "reply": True, "delete": False,
+         "channels": []}]
     await cog.ar_remove.callback(cog, ctx, trigger="server ip")
     assert st.get_config(1, autoresponse.AR_KEY)["items"] == []
     await cog.rt_add.callback(cog, ctx, text="dead 💀 notanemoji")
     assert "Can't use that emoji" in replies[-1].title and not st.get_config(1, autoresponse.RT_KEY)
     await cog.rt_add.callback(cog, ctx, text="dead 💀")
     assert st.get_config(1, autoresponse.RT_KEY)["items"][0]["emojis"] == ["💀"]
+
+
+def test_channel_options_in_commands():
+    text, ids = pop_channels('"ip" play.x.net --in <#111111111111111111> <#222222222222222222> --reply')
+    assert text == '"ip" play.x.net --reply' and ids == ["111111111111111111", "222222222222222222"]
+    assert pop_channels("see <#111111111111111111> for rules") == ("see <#111111111111111111> for rules", [])
+    # older servers' one-list-per-channel auto-react turns into rules
+    assert react_rules({"channels": {"10": ["👍"]}}) == [{"emojis": ["👍"], "channels": ["10"], "only": "all"}]
+
+
+async def test_many_auto_react_rules_and_channel_limits():
+    cog, st, chan, g = _setup()
+    other = Chan()
+    other.id = 20
+    thread = Chan()
+    thread.id, thread.parent_id = 30, 20
+    st.update_config(1, autoresponse.RT_KEY, rules=[
+        {"emojis": ["🔥"], "channels": ["10", "20"], "only": "all"},
+        {"emojis": ["😂"], "channels": ["20"], "only": "all"},
+        {"emojis": ["🎨"], "channels": ["10"], "only": "media"}],
+        items=[{"trigger": "dead", "emojis": ["💀"], "match": "word", "channels": ["20"]}])
+    st.update_config(1, autoresponse.AR_KEY, items=[{"trigger": "ip", "response": "play.x.net", "channels": ["20"]}])
+    m = _msg(g, chan, "im dead")
+    m.attachments, m.stickers, m.embeds = [], [], []
+    await cog.on_message(m)
+    assert m.reactions == ["🔥"] and chan.sent == []            # no picture, and the trigger and reply live in #20
+    pic = _msg(g, chan, "look", mid=2)
+    pic.attachments, pic.stickers, pic.embeds = [object()], [], []
+    await cog.on_message(pic)
+    assert pic.reactions == ["🔥", "🎨"]
+    m2 = _msg(g, other, "im dead, what's the ip", mid=3)
+    m2.attachments, m2.stickers, m2.embeds = [], [], []
+    await cog.on_message(m2)
+    assert m2.reactions == ["🔥", "😂", "💀"] and other.sent[-1][0] == "play.x.net"
+    m3 = _msg(g, thread, "hello", mid=4)                          # a thread counts as its channel
+    m3.attachments, m3.stickers, m3.embeds = [], [], []
+    await cog.on_message(m3)
+    assert m3.reactions == ["🔥", "😂"]
+
+
+async def test_autoreact_command_makes_rules_for_several_channels():
+    cog, st, chan, g = _setup()
+    other = Chan()
+    other.id, other.mention = 20, "<#20>"
+    g.me = object()
+    replies, reacted = [], []
+
+    async def reply(*a, **kw):
+        replies.append(kw.get("embed"))
+
+    async def add_reaction(e):
+        reacted.append(e)
+    ctx = types.SimpleNamespace(guild=g, reply=reply, message=types.SimpleNamespace(add_reaction=add_reaction))
+    from discord.ext import commands
+
+    async def convert(self, ctx, token):
+        found = {"#general": chan, "#art": other}.get(token)
+        if found is None:
+            raise commands.BadArgument("no")
+        return found
+    orig = commands.GuildChannelConverter.convert
+    commands.GuildChannelConverter.convert = convert
+    try:
+        await cog.autoreact.callback(cog, ctx, text="#general #art 🔥 😂 --media")
+    finally:
+        commands.GuildChannelConverter.convert = orig
+    rules = st.get_config(1, autoresponse.RT_KEY)["rules"]
+    assert rules == [{"emojis": ["🔥", "😂"], "channels": ["10", "20"], "only": "media"}]
+    await cog.autoreact_off.callback(cog, ctx, chan)
+    assert st.get_config(1, autoresponse.RT_KEY)["rules"][0]["channels"] == ["20"]
+    await cog.autoreact_remove.callback(cog, ctx, 1)
+    assert st.get_config(1, autoresponse.RT_KEY)["rules"] == []
+
+
+async def test_manager_lists_everything_and_builds_its_forms():
+    from syke.autoresponse import Manager, ReplyForm, RuleForm, TriggerForm
+    cog, st, chan, g = _setup()
+    g.get_channel = lambda cid: chan if cid == 10 else None
+    st.update_config(1, autoresponse.RT_KEY, rules=[{"emojis": ["🔥"], "channels": ["10"], "only": "all"}],
+                     items=[{"trigger": "dead", "emojis": ["💀"], "match": "word", "channels": []}])
+    st.update_config(1, autoresponse.AR_KEY, items=[{"trigger": "ip", "response": "play.x.net", "channels": ["10"]}])
+    view = Manager(cog, g, 7).render()
+    assert [v for v, _, _ in view.entries()] == ["rule:0", "trigger:0", "reply:0"]
+    assert "#general" in view.entries()[0][2] and "Auto-react" in view.card.description
+    for form, index in ((RuleForm, 0), (TriggerForm, 0), (ReplyForm, 0), (RuleForm, None)):
+        built = form(view, index)
+        assert len(built.children) >= 3
+    cog.remove(1, "trigger", 0)
+    assert st.get_config(1, autoresponse.RT_KEY)["items"] == []

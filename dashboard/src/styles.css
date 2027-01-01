@@ -6969,3 +6969,42 @@ label.o-chip.on {
     grid-column: 2;
   }
 }
+
+/* channels picked for an auto-reply, trigger or auto-react */
+.ch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.15rem 0.2rem 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--plum-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.ch-chip button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 0.35rem;
+  cursor: pointer;
+}
+
+.ch-chip button:hover,
+.ch-chip button:focus-visible {
+  color: var(--bone);
+}
+
+.ch-chips select {
+  width: auto;
+  min-width: 9rem;
+}

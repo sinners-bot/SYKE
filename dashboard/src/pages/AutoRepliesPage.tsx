@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { api, type AutoReplies, type Responder, type Trigger } from "../api";
+import { api, type AutoReplies, type ReactRule, type Responder, type Trigger } from "../api";
 import { useServer } from "../layout/ServerLayout";
 import { Card, Empty, Failed, Note, PageHead, Skeleton, Tabs, type Notice, useLoad } from "../ui/kit";
 import { EmojiPicker } from "../ui/EmojiPicker";
@@ -9,16 +9,21 @@ import { useSettings } from "./SettingsPage";
 const MODES: Record<string, string> = {
   word: "Has the word", exact: "Is exactly", contains: "Contains", start: "Starts with",
 };
-type View = "triggers" | "responders" | "channels";
+type View = "triggers" | "responders" | "rules";
+type Kind = "responders" | "triggers" | "rules";
+type Channel = { id: string; name: string };
 
 export default function AutoRepliesPage() {
-  const { detail } = useServer();
+  const { detail, me } = useServer();
   const id = detail.server.id;
   const { data, setData, error, reload } = useLoad(() => api.autoReplies(id), [id]);
   const [view, setView] = useState<View>("triggers");
   const [note, setNote] = useState<Notice>(null);
 
-  async function save(kind: "responders" | "triggers" | "channels", items: unknown[], text: string) {
+  const { settings } = useSettings(id, me);
+  const channels: Channel[] = (settings?.channels ?? []).map((c) => ({ id: c.id, name: c.name }));
+
+  async function save(kind: Kind, items: unknown[], text: string) {
     try {
       setData(await api.saveAutoReplies(id, kind, items));
       setNote({ ok: true, text });
@@ -32,7 +37,7 @@ export default function AutoRepliesPage() {
   return (
     <>
       <PageHead title="Auto-replies" lede="SYKE reacts to words, answers set phrases, and reacts to every message in
-        channels you pick." />
+        channels you pick. Each one can work everywhere or only in the channels you choose." />
       <Note note={note} onDone={() => setNote(null)} />
       {error && <Failed text={error} retry={reload} />}
       {!data && !error && <Skeleton rows={5} />}
@@ -41,31 +46,58 @@ export default function AutoRepliesPage() {
           <Tabs label="Auto-replies" value={view} onChange={setView} tabs={[
             { value: "triggers", label: "Reaction triggers", count: data.triggers.length },
             { value: "responders", label: "Auto-replies", count: data.responders.length },
-            { value: "channels", label: "Auto-react channels", count: data.channels.length },
+            { value: "rules", label: "Auto-react", count: data.rules.length },
           ]} />
-          {view === "triggers" && <Triggers data={data} save={save} />}
-          {view === "responders" && <Responders data={data} save={save} />}
-          {view === "channels" && <ReactChannels data={data} save={save} id={id} />}
+          {view === "triggers" && <Triggers data={data} save={save} channels={channels} />}
+          {view === "responders" && <Responders data={data} save={save} channels={channels} />}
+          {view === "rules" && <Rules data={data} save={save} channels={channels} />}
         </>
       )}
     </>
   );
 }
 
-type Save = (kind: "responders" | "triggers" | "channels", items: unknown[], text: string) => Promise<boolean>;
+type Save = (kind: Kind, items: unknown[], text: string) => Promise<boolean>;
 
-function EmojiInput({ value, onChange, emojis, label }: {
-  value: string[]; onChange: (v: string[]) => void; emojis: AutoReplies["emojis"]; label: string;
+/** Channels as removable chips plus a picker to add more. Empty means every channel, unless `need` is set. */
+function ChannelChips({ value, onChange, channels, need, label }: {
+  value: string[]; onChange: (v: string[]) => void; channels: Channel[]; need?: boolean; label: string;
+}) {
+  const name = (cid: string) => channels.find((c) => c.id === cid)?.name ?? "deleted channel";
+  const left = channels.filter((c) => !value.includes(c.id));
+  return (
+    <div className="ch-chips">
+      {value.length === 0 && <span className="help inline">{need ? "Pick at least one" : "Every channel"}</span>}
+      {value.map((cid) => (
+        <span className="ch-chip" key={cid}>
+          #{name(cid)}
+          <button type="button" aria-label={`Remove #${name(cid)}`} onClick={() => onChange(value.filter((c) => c !== cid))}>
+            ×
+          </button>
+        </span>
+      ))}
+      {value.length < 25 && (
+        <select aria-label={label} value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])}>
+          <option value="">{value.length ? "Add a channel…" : need ? "Pick a channel…" : "Only in…"}</option>
+          {left.map((c) => <option key={c.id} value={c.id}>#{c.name}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
+
+function EmojiInput({ value, onChange, emojis, label, max = 3 }: {
+  value: string[]; onChange: (v: string[]) => void; emojis: AutoReplies["emojis"]; label: string; max?: number;
 }) {
   const [text, setText] = useState(value.join(" "));
   useEffect(() => setText(value.join(" ")), [value]);
-  const commit = (raw: string) => onChange(raw.split(/\s+/).filter(Boolean).slice(0, 3));
+  const commit = (raw: string) => onChange(raw.split(/\s+/).filter(Boolean).slice(0, max));
   return (
     <div className="emoji-input">
       <input aria-label={label} value={text} placeholder="💀 👍" onChange={(e) => setText(e.target.value)}
         onBlur={(e) => commit(e.target.value)} />
       <EmojiPicker trigger="add" align="right" value="" server={emojis} label={`Add an emoji to ${label.toLowerCase()}`}
-        disabled={value.length >= 3} onPick={(emoji) => emoji && onChange([...value, emoji].slice(0, 3))} />
+        disabled={value.length >= max} onPick={(emoji) => emoji && onChange([...value, emoji].slice(0, max))} />
     </div>
   );
 }
@@ -80,7 +112,7 @@ function SaveBar({ dirty, busy, onSave, label }: { dirty: boolean; busy: boolean
   );
 }
 
-function Triggers({ data, save }: { data: AutoReplies; save: Save }) {
+function Triggers({ data, save, channels }: { data: AutoReplies; save: Save; channels: Channel[] }) {
   const [rows, setRows] = useState<Trigger[]>(data.triggers);
   const [busy, setBusy] = useState(false);
   useEffect(() => setRows(data.triggers), [data]);
@@ -108,6 +140,11 @@ function Triggers({ data, save }: { data: AutoReplies; save: Save }) {
               <EmojiInput label={`Emojis for ${r.trigger || "this trigger"}`} value={r.emojis} emojis={data.emojis}
                 onChange={(v) => set(i, { emojis: v })} />
             </div>
+            <div className="field grow">
+              <span className="field-label">Where</span>
+              <ChannelChips label={`Channels for ${r.trigger || "this trigger"}`} value={r.channels ?? []}
+                channels={channels} onChange={(v) => set(i, { channels: v })} />
+            </div>
             <button className="icon-btn" type="button" aria-label="Remove this trigger"
               onClick={() => setRows(rows.filter((_, j) => j !== i))}>
               <Trash2 size={16} aria-hidden="true" />
@@ -115,7 +152,7 @@ function Triggers({ data, save }: { data: AutoReplies; save: Save }) {
           </li>
         ))}
       </ul>
-      <button className="btn small ghost" type="button" onClick={() => setRows([...rows, { trigger: "", emojis: [], match: "word" }])}>
+      <button className="btn small ghost" type="button" onClick={() => setRows([...rows, { trigger: "", emojis: [], match: "word", channels: [] }])}>
         <Plus size={15} aria-hidden="true" /> Add a trigger
       </button>
       <SaveBar dirty={dirty} busy={busy} label="Save triggers" onSave={async () => {
@@ -127,7 +164,7 @@ function Triggers({ data, save }: { data: AutoReplies; save: Save }) {
   );
 }
 
-function Responders({ data, save }: { data: AutoReplies; save: Save }) {
+function Responders({ data, save, channels }: { data: AutoReplies; save: Save; channels: Channel[] }) {
   const [rows, setRows] = useState<Responder[]>(data.responders);
   const [busy, setBusy] = useState(false);
   useEffect(() => setRows(data.responders), [data]);
@@ -159,6 +196,11 @@ function Responders({ data, save }: { data: AutoReplies; save: Save }) {
               <span className="field-label">SYKE answers</span>
               <textarea rows={2} maxLength={4000} value={r.response} onChange={(e) => set(i, { response: e.target.value })} />
             </label>
+            <div className="field">
+              <span className="field-label">Where</span>
+              <ChannelChips label={`Channels for ${r.trigger || "this auto-reply"}`} value={r.channels ?? []}
+                channels={channels} onChange={(v) => set(i, { channels: v })} />
+            </div>
             <div className="checks-row">
               <label className="check"><input type="checkbox" checked={r.reply}
                 onChange={(e) => set(i, { reply: e.target.checked })} /> As a reply</label>
@@ -169,7 +211,7 @@ function Responders({ data, save }: { data: AutoReplies; save: Save }) {
         ))}
       </ul>
       <button className="btn small ghost" type="button" onClick={() => setRows([...rows,
-        { trigger: "", response: "", match: "word", reply: false, delete: false }])}>
+        { trigger: "", response: "", match: "word", reply: false, delete: false, channels: [] }])}>
         <Plus size={15} aria-hidden="true" /> Add an auto-reply
       </button>
       <SaveBar dirty={dirty} busy={busy} label="Save auto-replies" onSave={async () => {
@@ -181,45 +223,52 @@ function Responders({ data, save }: { data: AutoReplies; save: Save }) {
   );
 }
 
-function ReactChannels({ data, save, id }: { data: AutoReplies; save: Save; id: string }) {
-  const { me } = useServer();
-  const { settings } = useSettings(id, me);
-  const original = data.channels.map((c) => ({ id: c.id, emojis: c.emojis }));
-  const [rows, setRows] = useState(original);
+function Rules({ data, save, channels }: { data: AutoReplies; save: Save; channels: Channel[] }) {
+  const [rows, setRows] = useState<ReactRule[]>(data.rules);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setRows(data.channels.map((c) => ({ id: c.id, emojis: c.emojis }))), [data]);
-  const dirty = JSON.stringify(rows) !== JSON.stringify(original);
+  useEffect(() => setRows(data.rules), [data]);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(data.rules);
+  const set = (i: number, patch: Partial<ReactRule>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
-    <Card sub="Every message in these channels gets the same reactions, like 👍 👎 in a suggestions channel.">
-      {rows.length === 0 && <Empty title="No auto-react channels" />}
-      <ul className="editor-list">
+    <Card sub="Every message in the channels you pick gets these reactions, like 👍 👎 in suggestions or 🔥 on art.
+      Make as many as you like, each with its own channels.">
+      {rows.length === 0 && <Empty title="No auto-reacts yet">Add one, like 👍 👎 in #suggestions.</Empty>}
+      <ul className="editor-list stacked">
         {rows.map((r, i) => (
           <li key={i}>
-            <label className="field grow">
-              <span className="field-label">Channel</span>
-              <select value={r.id} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, id: e.target.value } : x)))}>
-                <option value="">Pick a channel</option>
-                {(settings?.channels ?? []).map((c) => <option key={c.id} value={c.id}>#{c.name}</option>)}
-              </select>
-            </label>
-            <div className="field">
-              <span className="field-label">Reactions</span>
-              <EmojiInput label="Reactions" value={r.emojis} emojis={data.emojis}
-                onChange={(v) => setRows(rows.map((x, j) => (j === i ? { ...x, emojis: v } : x)))} />
+            <div className="editor-row">
+              <div className="field">
+                <span className="field-label">React with</span>
+                <EmojiInput label="Reactions" value={r.emojis} emojis={data.emojis} max={5}
+                  onChange={(v) => set(i, { emojis: v })} />
+              </div>
+              <label className="field">
+                <span className="field-label">On</span>
+                <select value={r.only} onChange={(e) => set(i, { only: e.target.value as ReactRule["only"] })}>
+                  <option value="all">Every message</option>
+                  <option value="media">Only pictures and videos</option>
+                </select>
+              </label>
+              <button className="icon-btn" type="button" aria-label="Remove this auto-react"
+                onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
             </div>
-            <button className="icon-btn" type="button" aria-label="Remove this channel"
-              onClick={() => setRows(rows.filter((_, j) => j !== i))}>
-              <Trash2 size={16} aria-hidden="true" />
-            </button>
+            <div className="field">
+              <span className="field-label">In these channels</span>
+              <ChannelChips label="Channels for this auto-react" need value={r.channels} channels={channels}
+                onChange={(v) => set(i, { channels: v })} />
+            </div>
           </li>
         ))}
       </ul>
-      <button className="btn small ghost" type="button" onClick={() => setRows([...rows, { id: "", emojis: [] }])}>
-        <Plus size={15} aria-hidden="true" /> Add a channel
+      <button className="btn small ghost" type="button"
+        onClick={() => setRows([...rows, { emojis: [], channels: [], only: "all" }])}>
+        <Plus size={15} aria-hidden="true" /> Add an auto-react
       </button>
-      <SaveBar dirty={dirty} busy={busy} label="Save channels" onSave={async () => {
+      <SaveBar dirty={dirty} busy={busy} label="Save auto-reacts" onSave={async () => {
         setBusy(true);
-        await save("channels", rows, "Auto-react channels saved.");
+        await save("rules", rows, "Auto-reacts saved.");
         setBusy(false);
       }} />
     </Card>

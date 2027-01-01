@@ -233,7 +233,7 @@ SECTIONS: list[Section] = [
         Field("category", "category", "Category for new channels", cfg_get("voicemaster", "category"),
               cfg_set("voicemaster", "category")),
     ], systems=("voicemaster",), action="voicemaster_setup"),
-    Section("bump", "📣", "Bump reminder", "Reminds people to bump the server on DISBOARD.", [
+    Section("bump", "📣", "Bump reminder", "Reminds people to bump on DISBOARD and any other listing bot, and to vote again when they can.", [
         Field("enabled", "bool", "Bump reminders", cfg_get("bump", "enabled", False), cfg_set("bump", "enabled")),
         Field("remind_channel", "channel", "Remind in", cfg_get("bump", "remind_channel"),
               cfg_set("bump", "remind_channel"), "Where SYKE pings when it's time to bump."),

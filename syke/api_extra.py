@@ -457,12 +457,12 @@ def add_routes(api, app, guarded) -> None:
 
     # --- auto-replies and reaction triggers ----------------------------------------------------------------------
 
-    from .autoresponse import (AR_KEY, MAX_EMOJIS, MAX_REACT_CHANNELS, MAX_RESPONDERS, MAX_RESPONSE, MAX_TRIGGER,
-                               MAX_TRIGGERS, MODES, RT_KEY)
+    from .autoresponse import (AR_KEY, MAX_EMOJIS, MAX_REACT_CHANNELS, MAX_RESPONDERS, MAX_RESPONSE, MAX_RULE_CHANNELS,
+                               MAX_RULE_EMOJIS, MAX_TRIGGER, MAX_TRIGGERS, MODES, RT_KEY, react_rules)
 
-    def emojis_of(guild, values, field: str) -> list[str]:
-        if not isinstance(values, list) or not 1 <= len(values) <= MAX_EMOJIS:
-            raise Problem(f"Pick 1 to {MAX_EMOJIS} emojis.", field)
+    def emojis_of(guild, values, field: str, limit: int = MAX_EMOJIS) -> list[str]:
+        if not isinstance(values, list) or not 1 <= len(values) <= limit:
+            raise Problem(f"Pick 1 to {limit} emojis.", field)
         out = []
         for value in values:
             usable = bot.usable_reaction(guild, value)
@@ -471,15 +471,33 @@ def add_routes(api, app, guarded) -> None:
             out.append(usable)
         return out
 
+    def channel_ids(guild, values, field: str, need: bool) -> list[str]:
+        """Channel ids from the dashboard, checked against the server (empty = everywhere, when allowed)."""
+        if not isinstance(values, list):
+            values = []
+        out = []
+        for value in values[:MAX_RULE_CHANNELS]:
+            channel = guild.get_channel(int(value)) if str(value).isdigit() else None
+            if channel is None:
+                raise Problem("Pick channels from this server.", field)
+            if need:
+                perms = channel.permissions_for(guild.me)
+                if not (perms.add_reactions and perms.read_message_history):
+                    raise Problem(f"SYKE needs Add Reactions in #{channel.name}.", field)
+            out.append(str(channel.id))
+        if need and not out:
+            raise Problem("Pick at least one channel for every auto-react.", field)
+        return list(dict.fromkeys(out))
+
+    def with_channels(items):
+        return [{**i, "channels": [str(c) for c in (i.get("channels") or [])]} for i in items]
+
     async def replies_get(request, guild, uid, body):
         rt = bot.storage.get_config(guild.id, RT_KEY)
-        channels = []
-        for cid, emojis in (rt.get("channels") or {}).items():
-            channel = guild.get_channel(int(cid)) if str(cid).isdigit() else None
-            channels.append({"id": str(cid), "name": f"#{channel.name}" if channel else "deleted channel",
-                             "emojis": emojis})
-        return {"responders": list(bot.storage.get_config(guild.id, AR_KEY).get("items") or []),
-                "triggers": list(rt.get("items") or []), "channels": channels, "modes": list(MODES),
+        rules = [{"emojis": r["emojis"], "channels": [str(c) for c in r["channels"]], "only": r.get("only", "all")}
+                 for r in react_rules(rt)]
+        return {"responders": with_channels(bot.storage.get_config(guild.id, AR_KEY).get("items") or []),
+                "triggers": with_channels(rt.get("items") or []), "rules": rules, "modes": list(MODES),
                 "emojis": server_emojis(guild)}
 
     async def replies_put(request, guild, uid, body):
@@ -501,7 +519,8 @@ def add_routes(api, app, guarded) -> None:
                 seen.add(trigger.lower())
                 mode = item.get("match") if item.get("match") in MODES else "word"
                 clean.append({"trigger": trigger, "response": response, "match": mode,
-                              "reply": bool(item.get("reply")), "delete": bool(item.get("delete"))})
+                              "reply": bool(item.get("reply")), "delete": bool(item.get("delete")),
+                              "channels": channel_ids(guild, item.get("channels"), "responders", False)})
             bot.storage.update_config(guild.id, AR_KEY, items=clean)
             line = f"{len(clean)} auto-replies"
         elif kind == "triggers":
@@ -517,23 +536,19 @@ def add_routes(api, app, guarded) -> None:
                 seen.add(trigger.lower())
                 mode = item.get("match") if item.get("match") in MODES else "word"
                 clean.append({"trigger": trigger, "emojis": emojis_of(guild, item.get("emojis"), "triggers"),
-                              "match": mode})
+                              "match": mode, "channels": channel_ids(guild, item.get("channels"), "triggers", False)})
             bot.storage.update_config(guild.id, RT_KEY, items=clean)
             line = f"{len(clean)} reaction triggers"
-        elif kind == "channels":
+        elif kind == "rules":
             if len(items) > MAX_REACT_CHANNELS:
-                raise Problem(f"{MAX_REACT_CHANNELS} auto-react channels at most.")
-            clean = {}
+                raise Problem(f"{MAX_REACT_CHANNELS} auto-reacts at most.")
+            clean = []
             for item in items:
-                channel = guild.get_channel(int(item.get("id"))) if str(item.get("id") or "").isdigit() else None
-                if channel is None:
-                    raise Problem("Pick a channel from this server.", "channels")
-                perms = channel.permissions_for(guild.me)
-                if not (perms.add_reactions and perms.read_message_history):
-                    raise Problem(f"SYKE needs Add Reactions in #{channel.name}.", "channels")
-                clean[str(channel.id)] = emojis_of(guild, item.get("emojis"), "channels")
-            bot.storage.update_config(guild.id, RT_KEY, channels=clean)
-            line = f"Auto-react in {len(clean)} channel(s)"
+                clean.append({"emojis": emojis_of(guild, item.get("emojis"), "rules", MAX_RULE_EMOJIS),
+                              "channels": channel_ids(guild, item.get("channels"), "rules", True),
+                              "only": "media" if item.get("only") == "media" else "all"})
+            bot.storage.update_config(guild.id, RT_KEY, rules=clean, channels=None)
+            line = f"{len(clean)} auto-react rule(s)"
         else:
             raise Problem("Unknown list.", status=404)
         await audit(api, guild, uid, "Auto-replies", [f"Saved {line}"])
