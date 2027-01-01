@@ -178,12 +178,23 @@ class PublicAPI:
         app.router.add_get(f"{PREFIX}/servers/{{gid}}/me/look", self.my_look)
         app.router.add_put(f"{PREFIX}/servers/{{gid}}/me/look", self.my_wear)
         g(f"{PREFIX}/public/{{gid}}", self.public_boards)
+        p(f"{PREFIX}/votes/{{gid}}/{{site}}", self.vote_hook)
         g(f"{PREFIX}/transcripts/{{tid}}", self.transcript_page)
         from .api_manage import add_routes as manage_routes
         manage_routes(self, app)
         from .api_owner import add_routes as owner_routes
         owner_routes(self, app)
         g(f"{PREFIX}/health", self.health)
+
+    async def vote_hook(self, request: web.Request) -> web.Response:
+        """A voting site telling SYKE someone voted (checked with the site's own password in votes.py)."""
+        cog = self.bot.get_cog("Votes") if hasattr(self.bot, "get_cog") else None
+        gid, site = request.match_info.get("gid", ""), request.match_info.get("site", "")
+        if cog is None or not gid.isdigit():
+            return self.json({"error": "Not found."}, 404)
+        raw = await request.content.read(32_768)
+        status, text = await cog.receive(int(gid), site[:24], request.headers, raw)
+        return self.json({"ok": status < 300, "message": text}, status)
 
     # helpers
 

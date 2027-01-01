@@ -4,9 +4,7 @@ Bump reminder (Manage Server):
     bumpreminder on [@role] [#channel]   after someone bumps with DISBOARD or any other listing bot, SYKE thanks
                                          them and pings @role when that bot can be bumped again
     bumpreminder off · bumpreminder top · bumpreminder cooldown @Bot 3h · bumpreminder forget @Bot
-    bumpreminder vote add topgg · vote add <name> <link> [12h] · vote remove <name>
-Vote reminders: the thanks and reminder cards carry the server's voting links. Press "I voted" and SYKE DMs you when
-you can vote on that site again. `vote` (anyone) posts the voting links.
+The thanks and reminder cards carry the server's voting links (set up in votes.py: `vote setup topgg`).
 
 Counters (Manage Channels):
     counter add members|humans|bots|boosts|channels|roles [name with {count}]
@@ -53,27 +51,6 @@ def bumper_of(message):
     return bumps.bumper(message)
 
 
-class VoteButton(discord.ui.DynamicItem[discord.ui.Button], template=r"syke:vote:(?P<site>[a-z0-9]{1,24})"):
-    """'I voted': SYKE reminds this person when they can vote on that site again. Works after restarts."""
-
-    def __init__(self, site: str, label: str = "I voted") -> None:
-        super().__init__(discord.ui.Button(label=label, style=discord.ButtonStyle.secondary,
-                                           custom_id=f"syke:vote:{site}"))
-        self.site = site
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match["site"])
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        cog = interaction.client.get_cog("Server Tools")
-        if cog is None or interaction.guild is None:
-            await interaction.response.send_message("Vote reminders aren't running right now.", ephemeral=True)
-            return
-        await interaction.response.send_message(cog.voted(interaction.guild, interaction.user, self.site,
-                                                          interaction.channel_id), ephemeral=True)
-
-
 def answers_bump_or_known(message, known: bool) -> bool:
     """A bot's reply to a bump command, or any bump result from a bot SYKE already watches."""
     return bumps.answers_bump(message) or (known and bumps.outcome(message) is not None)
@@ -107,8 +84,6 @@ class ServerTools(commands.Cog, name="Server Tools"):
         self._chunked: dict[int, float] = {}
 
     async def cog_load(self) -> None:
-        with contextlib.suppress(Exception):
-            self.bot.add_dynamic_items(VoteButton)
         self._bump_loop.start()
         self._counter_loop.start()
 
@@ -132,22 +107,16 @@ class ServerTools(commands.Cog, name="Server Tools"):
     def _services(self, gid: int) -> dict:
         return {k: dict(v) for k, v in (self._bump(gid).get("services") or {}).items()}
 
+    def _votes(self):
+        return self.bot.get_cog("Votes") if hasattr(self.bot, "get_cog") else None
+
     def _sites(self, guild) -> list[dict]:
-        """The server's voting sites with their links."""
-        out = []
-        for site in (self._bump(guild.id).get("sites") or [])[:MAX_SITES]:
-            url = site.get("url") or ""
-            if url:
-                out.append(site)
-        return out
+        votes = self._votes()
+        return votes.sites(guild) if votes is not None else []
 
     def _vote_rows(self, guild) -> list[discord.ui.ActionRow]:
-        rows = []
-        for site in self._sites(guild):
-            rows.append(discord.ui.ActionRow(
-                discord.ui.Button(label=f"Vote on {site['name']}", style=discord.ButtonStyle.link, url=site["url"]),
-                VoteButton(site["key"])))
-        return rows
+        votes = self._votes()
+        return votes.rows(guild) if votes is not None else []
 
     def _card(self, guild, e: discord.Embed) -> discord.ui.LayoutView:
         from .style import embed_layout
@@ -201,8 +170,7 @@ class ServerTools(commands.Cog, name="Server Tools"):
             lines.append(f"-# First bump on {svc['name']} here. If its wait isn't {bumps.nice(due - now)}, set it "
                          f"with `{self._p_gid(guild.id)}bumpreminder cooldown @{author.name} 3h`")
         if self._sites(guild):
-            lines.append("While you're here, vote for the server too. Press **I voted** and I'll remind you when "
-                         "you can vote again.")
+            lines.append("While you're here, vote for the server too. I'll remind you when you can vote again.")
         with contextlib.suppress(discord.HTTPException):
             await message.channel.send(view=self._card(guild, embed("Bump noted", "\n".join(lines), OK)),
                                        allowed_mentions=discord.AllowedMentions.none())
@@ -234,7 +202,7 @@ class ServerTools(commands.Cog, name="Server Tools"):
             where = names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
             body = f"The server can be bumped on **{where}** again. Run `/bump` with {'it' if len(names) == 1 else 'each'}."
             if self._sites(guild):
-                body += "\n-# Voting helps too. Press **I voted** after and I'll remind you when you can again."
+                body += "\n-# Voting helps too, and I'll remind you when you can vote again."
             with contextlib.suppress(discord.HTTPException):
                 await channel.send(content=role.mention if role else None,
                                    view=self._card(guild, embed("Time to bump", body, BRAND)),
@@ -243,61 +211,9 @@ class ServerTools(commands.Cog, name="Server Tools"):
                 sent += 1
         return sent
 
-    # --- voting ---
-
-    def voted(self, guild, user, site_key: str, channel_id: int | None) -> str:
-        """Someone pressed 'I voted': remember when they can vote again and say so."""
-        site = next((s for s in self._sites(guild) if s["key"] == site_key), None)
-        if site is None:
-            return "That voting site isn't set up here any more."
-        voters = dict(self.storage.get_config(guild.id, "bump_votes") or {})
-        key = f"{site_key}:{user.id}"
-        due = time.time() + int(site.get("cooldown") or 12 * 3600)
-        prev = voters.get(key) or {}
-        if prev.get("at") and float(prev["at"]) > time.time() + 60:
-            return f"I'll already remind you <t:{int(prev['at'])}:R> when you can vote on {site['name']} again."
-        voters[key] = {"at": due, "channel": channel_id}
-        self.storage.set_config(guild.id, "bump_votes", voters)
-        return f"Thanks for voting. I'll DM you <t:{int(due)}:R> when you can vote on {site['name']} again."
-
-    async def vote_due(self, now: float | None = None) -> int:
-        now = time.time() if now is None else now
-        sent = 0
-        for guild in list(getattr(self.bot, "guilds", [])):
-            voters = dict(self.storage.get_config(guild.id, "bump_votes") or {})
-            ready = [(k, v) for k, v in voters.items() if float(v.get("at") or 0) <= now]
-            if not ready:
-                continue
-            sites = {s["key"]: s for s in self._sites(guild)}
-            for key, info in ready:
-                voters.pop(key, None)
-                site_key, _, uid = key.partition(":")
-                site = sites.get(site_key)
-                member = guild.get_member(int(uid)) if uid.isdigit() else None
-                if site is None or member is None:
-                    continue
-                e = embed("You can vote again", f"Your vote for **{guild.name}** on {site['name']} is ready.", BRAND)
-                view = discord.ui.LayoutView(timeout=None)
-                from .style import embed_layout
-                view.add_item(embed_layout(e, rows=[discord.ui.ActionRow(
-                    discord.ui.Button(label=f"Vote on {site['name']}", style=discord.ButtonStyle.link, url=site["url"]),
-                    VoteButton(site_key))]))
-                try:
-                    await member.send(view=view)
-                    sent += 1
-                except (discord.HTTPException, AttributeError):
-                    channel = guild.get_channel(info.get("channel") or 0)
-                    with contextlib.suppress(discord.HTTPException, AttributeError):
-                        await channel.send(content=member.mention, view=view,
-                                           allowed_mentions=discord.AllowedMentions(users=[member]))
-                        sent += 1
-            self.storage.set_config(guild.id, "bump_votes", voters)
-        return sent
-
     @tasks.loop(seconds=30)
     async def _bump_loop(self) -> None:
         await self.remind_due()
-        await self.vote_due()
 
     @_bump_loop.before_loop
     async def _bump_ready(self) -> None:
@@ -320,9 +236,9 @@ class ServerTools(commands.Cog, name="Server Tools"):
                 f"{role.mention if role else 'nobody (just a message)'}\n**Channel:** "
                 f"{ch.mention if ch else 'wherever the bump happened'}\n\n**Bump bots**\n"
                 + ("\n".join(svc_lines) or "None yet. Bump with any listing bot and SYKE picks it up.")
-                + "\n\n**Voting sites**\n" + ("\n".join(site_lines) or f"None. `{p}bumpreminder vote add topgg`")
+                + "\n\n**Voting sites**\n" + ("\n".join(site_lines) or f"None. `{p}vote setup topgg`")
                 + f"\n\n`{p}bumpreminder on @Bumpers #bump` · `{p}bumpreminder cooldown @Bot 3h` · "
-                f"`{p}bumpreminder vote add topgg` · `{p}bumpreminder top` · `{p}bumpreminder off`")
+                f"`{p}vote setup topgg` · `{p}bumpreminder top` · `{p}bumpreminder off`")
         await ctx.reply(embed=embed("Bump and vote reminders", body, BRAND),
                         allowed_mentions=discord.AllowedMentions.none())
 
@@ -344,7 +260,7 @@ class ServerTools(commands.Cog, name="Server Tools"):
         await ctx.reply(embed=embed("Bump reminder on", "When someone bumps with DISBOARD or any other listing bot, "
                                     f"SYKE thanks them and {('pings ' + role.mention) if role else 'posts a reminder'} "
                                     f"when that bot can be bumped again{(' in ' + channel.mention) if channel else ''}."
-                                    f"\n-# Add voting sites with `{self._p(ctx)}bumpreminder vote add topgg`", OK),
+                                    f"\n-# Add voting sites with `{self._p(ctx)}vote setup topgg`", OK),
                         allowed_mentions=discord.AllowedMentions.none())
 
     @bumpreminder.command(name="off", aliases=["disable", "stop"], help="Turn the bump reminder off")
@@ -392,60 +308,12 @@ class ServerTools(commands.Cog, name="Server Tools"):
                                     f"SYKE wasn't watching {bot_user.mention}.", OK if gone else WARN),
                         allowed_mentions=discord.AllowedMentions.none())
 
-    @bumpreminder.group(name="vote", aliases=["votes", "sites"], invoke_without_command=True, case_insensitive=True,
-                        help="Voting sites: vote add topgg · vote add <name> <link> [12h] · vote remove <name>")
-    async def bump_vote(self, ctx: commands.Context) -> None:
-        await self.bumpreminder(ctx)
-
-    @bump_vote.command(name="add", aliases=["set"], help="vote add topgg · vote add <name> <link> [12h]")
-    async def vote_add(self, ctx: commands.Context, name: str, url: str = "", *, wait: str = "") -> None:
-        key = bumps.site_key(name)
-        preset = bumps.VOTE_SITES.get(key)
-        if url and not url.startswith(("https://", "http://")):
-            wait, url = f"{url} {wait}".strip(), ""
-        if not url and preset and preset[2]:
-            url = preset[2].format(gid=ctx.guild.id)
-        if not key or not url.startswith(("https://", "http://")) or len(url) > 300:
-            await ctx.reply(embed=embed("Need the vote link", f"`{self._p(ctx)}bumpreminder vote add topgg` works on "
-                                        f"its own. For other sites: `{self._p(ctx)}bumpreminder vote add Discadia "
-                                        "https://discadia.com/vote/yourserver 24h`", WARN))
-            return
-        secs = bumps.duration(wait) or (preset[1] if preset else 12 * 3600)
-        cfg = self._bump(ctx.guild.id)
-        sites = [s for s in (cfg.get("sites") or []) if s.get("key") != key]
-        if len(sites) >= MAX_SITES:
-            await ctx.reply(embed=embed("Too many", f"Up to {MAX_SITES} voting sites.", WARN))
-            return
-        label = preset[0] if preset else name[:24]
-        sites.append({"key": key, "name": label, "url": url, "cooldown": secs})
-        self.storage.update_config(ctx.guild.id, BUMP_KEY, sites=sites)
-        await ctx.reply(embed=embed("Voting site added", f"**{label}** · vote every {bumps.nice(secs)}\n{url}\n-# Its "
-                                    "link and an **I voted** button go on every bump card. People who press it get "
-                                    "a DM when they can vote again.", OK))
-
-    @bump_vote.command(name="remove", aliases=["delete", "del"], help="vote remove <name>")
-    async def vote_remove(self, ctx: commands.Context, *, name: str) -> None:
-        key = bumps.site_key(name)
-        cfg = self._bump(ctx.guild.id)
-        sites = cfg.get("sites") or []
-        kept = [s for s in sites if s.get("key") != key]
-        self.storage.update_config(ctx.guild.id, BUMP_KEY, sites=kept)
-        await ctx.reply(embed=embed("Removed" if len(kept) < len(sites) else "Not found",
-                                    f"**{name}** is off the bump cards." if len(kept) < len(sites) else
-                                    "No voting site with that name.", OK if len(kept) < len(sites) else WARN))
-
-    @commands.command(name="vote", aliases=["voting"], help="Vote for this server on the sites it's listed on")
-    @commands.guild_only()
-    async def vote(self, ctx: commands.Context) -> None:
-        sites = self._sites(ctx.guild)
-        if not sites:
-            await ctx.reply(embed=embed("No voting sites yet", "Admins can add them with "
-                                        f"`{self._p(ctx)}bumpreminder vote add topgg`.", WARN))
-            return
-        lines = [f"**{s['name']}** · every {bumps.nice(s.get('cooldown') or 43200)}" for s in sites]
-        await ctx.reply(view=self._card(ctx.guild, embed(f"Vote for {ctx.guild.name}", "\n".join(lines) +
-                                                         "\n-# Press **I voted** after and I'll DM you when you can "
-                                                         "vote again.", BRAND)))
+    @bumpreminder.command(name="vote", aliases=["votes", "sites"], help="Voting sites are set up with vote setup")
+    async def bump_vote(self, ctx: commands.Context, *, rest: str = "") -> None:
+        p = self._p(ctx)
+        await ctx.reply(embed=embed("Votes have their own setup now", f"`{p}vote setup topgg` connects a voting site "
+                                    "so votes are counted the moment they happen, rewarded and reminded. "
+                                    f"`{p}vote settings` shows everything.", BRAND))
 
     # --- counters ---
 

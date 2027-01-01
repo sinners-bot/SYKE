@@ -235,8 +235,13 @@ CATALOG: list[Category] = [
                            "18+ channels with **⚡ Flash n Dash** (posts vanish after 30s, 1m, 5m or 1h; access by an "
                            "NSFW ticket, -18 can't ask), tickets, protection and a member counter. Nothing changes "
                            "until you press Apply, and running it again reuses what's there.",
-            "vote": "The server's voting links (Top.gg and others the admins add). Press **I voted** after and "
-                    "SYKE DMs you when you can vote again.",
+            "vote": "Vote for the server. Admins connect each site once with `vote setup topgg` (SYKE DMs the "
+                    "webhook link and password to paste into the site), then every vote is counted the moment it "
+                    "happens: posted with `vote channel #votes`, rewarded with `vote role @Voter 12h`, "
+                    "`vote money 100` and `vote reward 10 @Regular`, and the voter gets a DM when they can vote "
+                    "again. `vote top` is the leaderboard, `vote settings` shows the setup. Works with Top.gg, "
+                    "Discord Servers, discord.place, Discadia, Discord List, Disurl and any site that sends votes "
+                    "with a password.",
             "bumpreminder": "Bump and vote reminders for DISBOARD and every other listing bot — `bumpreminder on "
                             "@Bumpers #bump`. SYKE learns each bot the first time someone bumps with it and pings the "
                             "role when it can be bumped again. `bumpreminder cooldown @Bot 3h`, `bumpreminder vote add "

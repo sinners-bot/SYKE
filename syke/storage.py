@@ -454,6 +454,13 @@ CREATE TABLE IF NOT EXISTS money_once (
     at       REAL NOT NULL,
     PRIMARY KEY (guild_id, user_id, key)
 );
+CREATE TABLE IF NOT EXISTS votes_log (
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    site     TEXT NOT NULL,
+    at       REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS votes_log_user ON votes_log (guild_id, user_id);
 CREATE TABLE IF NOT EXISTS money_invites (
     guild_id   INTEGER NOT NULL,
     user_id    INTEGER NOT NULL,

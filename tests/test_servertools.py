@@ -125,39 +125,20 @@ async def test_other_listing_bots_and_their_waits():
     assert st.get_config(1, "bump")["services"]["555"]["cooldown"] == 86400
 
 
-async def test_vote_reminders():
+async def test_bump_cards_carry_the_vote_links():
     ch = Chan()
     g = Guild([ch])
     cog, st = _cog(g)
+    from syke.votes import Votes
+    votes = Votes(cog.bot)
+    cog.bot.get_cog = lambda name: votes if name == "Votes" else None
     st.update_config(1, "bump", enabled=True)
-    ctx = types.SimpleNamespace(guild=g, replies=[])
-
-    async def reply(*a, **kw):
-        ctx.replies.append(kw.get("embed") or getattr(kw.get("view"), "card", None))
-    ctx.reply = reply
-    await cog.vote_add.callback(cog, ctx, "topgg")
-    site = st.get_config(1, "bump")["sites"][0]
-    assert site["url"] == "https://top.gg/servers/1/vote" and site["cooldown"] == 12 * 3600
-    # the bump thanks card carries the vote link and the I voted button
+    site, problem = votes.add_site(g, "topgg")
+    assert site["url"] == "https://top.gg/servers/1/vote" and not problem
     await cog.on_message(_disboard(g, ch))
-    view = ch.sent[-1][3]
-    kids = list(view.walk_children())
+    kids = list(ch.sent[-1][3].walk_children())
     assert any(getattr(b, "url", None) == site["url"] for b in kids)
     assert any(isinstance(b, discord.ui.DynamicItem) and b.item.custom_id == "syke:vote:topgg" for b in kids)
-    # pressing I voted: a DM when the vote is ready again
-    dms = []
-
-    class Member:
-        id, mention = 7, "<@7>"
-
-        async def send(self, **kw):
-            dms.append(kw)
-    g.people[7] = Member()
-    said = cog.voted(g, g.people[7], "topgg", 10)
-    assert "DM you" in said and "already" in cog.voted(g, g.people[7], "topgg", 10)
-    assert await cog.vote_due(time.time()) == 0
-    assert await cog.vote_due(time.time() + 12 * 3600 + 5) == 1 and dms
-    assert await cog.vote_due(time.time() + 13 * 3600) == 0       # once only
 
 
 def test_counts_and_names():

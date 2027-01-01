@@ -233,6 +233,16 @@ SECTIONS: list[Section] = [
         Field("category", "category", "Category for new channels", cfg_get("voicemaster", "category"),
               cfg_set("voicemaster", "category")),
     ], systems=("voicemaster",), action="voicemaster_setup"),
+    Section("votes", "🗳️", "Votes", "Votes from Top.gg and other listing sites: where they're posted and "
+            "what voters get. Connect a site with the vote setup command; SYKE DMs you its webhook details.", [
+        Field("channel", "channel", "Post votes in", cfg_get("votes", "channel"), cfg_set("votes", "channel")),
+        Field("role", "role", "Role after voting", cfg_get("votes", "role"), cfg_set("votes", "role"),
+              "Given for a while after each vote, then taken off."),
+        Field("role_hours", "number", "Keep the role for (hours)", cfg_get("votes", "role_hours", 12),
+              cfg_set("votes", "role_hours"), min=1, max=168),
+        Field("money", "number", "Server money per vote", cfg_get("votes", "money", 0), cfg_set("votes", "money"),
+              "Needs the economy on. 0 pays nothing.", min=0, max=1000000),
+    ]),
     Section("bump", "📣", "Bump reminder", "Reminds people to bump on DISBOARD and any other listing bot, and to vote again when they can.", [
         Field("enabled", "bool", "Bump reminders", cfg_get("bump", "enabled", False), cfg_set("bump", "enabled")),
         Field("remind_channel", "channel", "Remind in", cfg_get("bump", "remind_channel"),
