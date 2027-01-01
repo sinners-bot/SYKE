@@ -146,3 +146,12 @@ async def test_a_key_the_site_made_itself_works():
     cog._recent.clear()
     assert (await cog.receive(1, "guildsme", {"Authorization": "Bearer 7e54772f-site-made"}, body))[0] == 200
     assert (await cog.receive(1, "guildsme", {"Authorization": "nope"}, body))[0] == 401
+
+
+def test_known_sites_follow_their_real_wait_unless_set():
+    cog, st, g, _ = _cog()
+    cog.add_site(g, "guilds")
+    st.update_config(1, "votes", sites=[dict(st.get_config(1, "votes")["sites"][0], cooldown=43200)])  # saved earlier
+    assert cog.site(g, "guildsme")["cooldown"] == 6 * 3600
+    cog.add_site(g, "guilds", "8h")
+    assert cog.site(g, "guildsme")["cooldown"] == 8 * 3600

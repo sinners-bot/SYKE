@@ -55,7 +55,7 @@ SITES = {
     "disurl": ("Disurl", 12, None),
     "discords": ("Discords", 12, None),
     "infinitybots": ("Infinity Bot List", 12, None),
-    "guildsme": ("Guilds.me", 12, "https://guilds.me/servers/{gid}"),
+    "guildsme": ("Guilds.me", 6, "https://guilds.me/servers/{gid}"),
 }
 ALIASES = {"top.gg": "topgg", "top": "topgg", "discordservers.com": "discordservers", "dsc": "discordservers",
            "discord.place": "discordplace", "place": "discordplace", "discadia.com": "discadia",
@@ -164,11 +164,19 @@ class Votes(commands.Cog, name="Votes"):
             cfg["sites"] = [dict(s) for s in old]
         return cfg
 
+    @staticmethod
+    def _wait(site: dict) -> dict:
+        """A known site's wait follows what SYKE knows of it, unless an admin set their own."""
+        preset = SITES.get(site.get("key"))
+        if preset and not site.get("custom"):
+            site = dict(site, cooldown=preset[1] * 3600)
+        return site
+
     def sites(self, guild) -> list[dict]:
-        return [s for s in self.conf(guild.id).get("sites") or [] if s.get("url")][:MAX_SITES]
+        return [self._wait(s) for s in self.conf(guild.id).get("sites") or [] if s.get("url")][:MAX_SITES]
 
     def site(self, guild, key: str) -> dict | None:
-        return next((s for s in self.conf(guild.id).get("sites") or [] if s.get("key") == key), None)
+        return next((self._wait(s) for s in self.conf(guild.id).get("sites") or [] if s.get("key") == key), None)
 
     def save_sites(self, gid: int, sites: list[dict]) -> None:
         self.storage.update_config(gid, KEY, sites=sites)
@@ -194,12 +202,15 @@ class Votes(commands.Cog, name="Votes"):
             return None, (f"Paste the site's vote link: `{p}vote setup https://discadia.com/vote/yourserver` (the name "
                           f"in front is optional). Top.gg, discord.place and Guilds.me work with just the name, like "
                           f"`{p}vote setup topgg`.")
-        secs = bumps.duration(wait) or old.get("cooldown") or ((preset[1] if preset else 12) * 3600)
+        chosen = bumps.duration(wait)
+        custom = bool(chosen) or (bool(old.get("custom")) and not chosen)
+        secs = chosen or (old.get("cooldown") if old.get("custom") else None) or ((preset[1] if preset else 12) * 3600)
         sites = [s for s in self.conf(guild.id).get("sites") or [] if s.get("key") != key]
         if len(sites) >= MAX_SITES:
             return None, f"Up to {MAX_SITES} voting sites."
         site = {"key": key, "name": preset[0] if preset else name[:24], "url": url, "cooldown": int(secs),
-                "secret": old.get("secret") or secrets.token_urlsafe(24), "signing": old.get("signing")}
+                "custom": custom or not preset, "secret": old.get("secret") or secrets.token_urlsafe(24),
+                "signing": old.get("signing"), "live": old.get("live")}
         sites.append(site)
         self.save_sites(guild.id, sites)
         return site, ""
@@ -561,7 +572,7 @@ class Votes(commands.Cog, name="Votes"):
         cfg, p = self.conf(ctx.guild.id), self._p(ctx.guild.id)
         site_lines = [f"**{s['name']}** · every {bumps.nice(s.get('cooldown') or 43200)} · "
                       f"{'votes arrive on their own' if s.get('live') else 'waiting for its first vote or test'}"
-                      for s in cfg.get("sites") or []]
+                      for s in map(self._wait, cfg.get("sites") or [])]
         role = f"<@&{cfg['role']}> for {bumps.nice(float(cfg.get('role_hours') or 12) * 3600)}" if cfg.get("role") \
             else "none"
         body = ("**Sites**\n" + ("\n".join(site_lines) or f"None. `{p}vote setup topgg`") +
