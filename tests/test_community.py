@@ -252,3 +252,33 @@ def test_welcome_roles_commands(cog):
     assert "Grab your roles in <#10> and pick a name colour in <#11>." in ctx.replies[-1].description
     run(community.welcome_roles.callback(community, ctx, None, "off"))
     assert "roles_channel" not in cog.bot.storage.get_config(guild.id, "welcome")
+
+
+def test_cross_verifying_gives_its_own_role(cog):
+    from syke.verify import grant, set_cross_role
+
+    async def flow():
+        guild = Guild()
+        member = Member(5)
+        member.guild = guild
+        roles = {}
+        for rid, name in ((60, "Verified"), (61, "Cross-verified")):
+            role = Role(rid, name, position=2)
+            role.managed = False
+            role.is_default = lambda: False
+            guild.roles[rid] = roles[rid] = role
+        cog.bot.storage.update_verification(guild.id, role_id=60)
+        result = await grant(cog.bot, guild, member, None, prefix="!", admin=True, ignore_channel=True,
+                             for_self=False, cross=True)
+        assert "crossverify role" in result.description                    # not set up yet
+        saved = set_cross_role(cog.bot, guild, roles[61], prefix="!")
+        assert "Cross-verified role set" in saved.title and "instead of" in saved.description
+        cog.bot.dispatch = lambda *a: None
+        result = await grant(cog.bot, guild, member, None, prefix="!", admin=True, ignore_channel=True,
+                             for_self=False, cross=True)
+        assert result.title.startswith("Cross-verified") and roles[61] in member.roles and roles[60] not in member.roles
+        again = await grant(cog.bot, guild, member, None, prefix="!", admin=True, ignore_channel=True,
+                            for_self=False, cross=True)
+        assert again.title == "Already cross-verified"
+
+    run(flow())

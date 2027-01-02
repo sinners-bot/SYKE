@@ -219,7 +219,7 @@ CATALOG: list[Category] = [
     Category(
         "setup", "⚙️", "Setup & Settings", ADMIN,
         "Configure SYKE for your server: verification, welcomes, awards and what it reads.",
-        ["verify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
+        ["verify", "crossverify", "welcome", "awards", "track", "trackall", "untrack", "channels", "prefix", "timezone",
          "rescan", "collect", "panel", "demo", "sample", "autorole", "boosts", "vanityrole", "setupwizard", "bumpreminder", "vote", "counter",
          "feature"],
         {
@@ -259,6 +259,9 @@ CATALOG: list[Category] = [
             "boosts": "Booster perks — `boosts channel #ch` thanks new boosters there (`boosts message` to customise, "
                       "`boosts test` to preview). `boosts roles on` lets boosters make their own custom role with "
                       "`boostrole`; those roles have no permissions and disappear when the boost ends.",
+            "crossverify": "Like `verify @member`, but gives a different role: the cross-verified one. Set it with "
+                           "`crossverify role @Cross-verified`, then staff (admins and verifier roles) run "
+                           "`crossverify @member`. It takes away the same role verifying does.",
             "verify": "A one-click verification gate. `verify setup` walks through the role, channel, button and "
                       "wording; members tap the **Verify** button to get in. `verify @member` is for staff: people "
                       "with Manage Server and the roles picked with `verify staff @role`. `verify self on` lets "
@@ -726,7 +729,7 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
     "security": ("Security", "Anti-nuke and anti-raid. Off until you turn it on.", []),
     "setup": ("Setup", "Verification, welcomes and what SYKE reads.", [
         ("Quick start", ["setupwizard", "feature"]),
-        ("Members", ["verify", "welcome", "awards", "autorole", "boosts", "vanityrole"]),
+        ("Members", ["verify", "crossverify", "welcome", "awards", "autorole", "boosts", "vanityrole"]),
         ("Reading", ["track", "trackall", "untrack", "channels", "rescan", "collect"]),
         ("Server", ["prefix", "timezone", "panel", "demo", "sample", "bumpreminder", "vote", "counter"])]),
     "meta": ("About", "SYKE itself, and your data.", [
@@ -737,7 +740,7 @@ LAYOUT: dict[str, tuple[str, str, list[tuple[str, list[str]]]]] = {
 # Sections rendered as a single line of command names (they all work the same way).
 INLINE_SECTIONS = {"Text effects"}
 ACCESS_OF = {"afflict": MODERATOR, "puppet": MODERATOR, "cure": MODERATOR, "afflicted": MODERATOR, "yap": ADMIN, "servers": OWNER, "memory": OWNER, "blacklist": OWNER, "aicost": OWNER, "botupdate": OWNER, "updates": ADMIN,
-             "verify": MODERATOR}
+             "verify": MODERATOR, "crossverify": MODERATOR}
 
 BRIEF = {
     "profile": "Full personality report", "iq": "IQ estimate", "aura": "Aura reading", "meter": "Rizz/menace/simp meter",
@@ -769,7 +772,7 @@ BRIEF = {
     "automod": "Overview and settings", "filter": "Word and slur blacklist", "links": "Invite and link control",
     "antispam": "Floods, mentions and caps",
     "antinuke": "Stop rogue admins", "antiraid": "Stop join raids", "raidmode": "Lock the gate now",
-    "verify": "Verify members", "welcome": "Welcome message", "awards": "Weekly chat awards",
+    "verify": "Verify members", "crossverify": "Cross-verify members", "welcome": "Welcome message", "awards": "Weekly chat awards",
     "track": "Let SYKE read a channel", "trackall": "Watch every readable channel", "untrack": "Stop reading a channel",
     "channels": "Settings and watched channels", "rescan": "Re-read watched channels",
     "collect": "Read older history", "prefix": "Change the prefix", "timezone": "Server timezone",

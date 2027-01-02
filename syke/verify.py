@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from dataclasses import dataclass, field
 
@@ -210,25 +211,35 @@ async def grant(
     chosen_role=None,
     ignore_channel: bool = False,
     for_self: bool = True,
+    cross: bool = False,
 ) -> discord.Embed:
     """Give the member the verified role, or explain why not.
 
     `chosen_role` grants that role instead of the one saved with `!verify role`.
     `ignore_channel` skips the gate, used when an admin verifies someone else.
+    `cross` is cross-verifying: the same, but with the cross-verified role saved with `!crossverify role`.
     """
     settings = VerifySettings.load(bot, guild.id)
+    cmd = "verify"
+    if cross:
+        cmd = "crossverify"
+        settings = dataclasses.replace(settings, role_id=cross_role_id(bot, guild.id))
     role_label, remove_label, channel_label, panel_label = _names(guild, settings)
     role = chosen_role
     if role is None:
         if settings.role_id is None:
-            if admin:
+            if admin and not cross:
                 return explain(prefix, settings, role=role_label, remove=remove_label, channel=channel_label, panel=panel_label)
+            if cross:
+                return _embed("Cross-verify isn't set up", f"An admin needs to pick the cross-verified role with "
+                              f"`{prefix}crossverify role @Cross-verified`.", ok=False)
             return _embed("Verification isn't on", "An admin hasn't set up a verification role here.", ok=False)
         role = _channel_role(guild, settings.role_id)
         if role is None:
             return _embed(
                 "Verification is broken",
-                f"The verified role is gone. An admin needs to run `{prefix}verify role` again.",
+                f"The {'cross-' if cross else ''}verified role is gone. An admin needs to run `{prefix}{cmd} role` "
+                "again.",
                 ok=False,
             )
     if _can_manage_roles(guild) is False:
@@ -266,7 +277,8 @@ async def grant(
             )
         if for_self:
             return _embed("Already verified", "You're already in. SYKE noticed.")
-        return _embed("Already verified", f"{_person(member, for_self=False)} already has {role.mention}.")
+        return _embed(f"Already {'cross-' if cross else ''}verified",
+                      f"{_person(member, for_self=False)} already has {role.mention}.")
     gate = _channel(guild, settings.channel_id)
     if not ignore_channel and settings.channel_id and gate is not None and channel_id != settings.channel_id:
         return _embed("Not here", f"Verify in {gate.mention}.", ok=False)
@@ -294,7 +306,7 @@ async def grant(
             f"{_person(member, for_self=for_self)} has {role.mention}, but SYKE couldn't remove {stuck}. "
             "Drag SYKE's role above it.",
         )
-    log.info("%s verified in %s", getattr(member, "id", "?"), guild.id)
+    log.info("%s %sverified in %s", getattr(member, "id", "?"), "cross-" if cross else "", guild.id)
     if for_self:
         who = _person(member, for_self=True)
         return _embed("You're in ✅", f"{who} now has {role.mention}. The lab is open.")
@@ -307,7 +319,34 @@ async def grant(
         body += f" Nothing is set to take away. `{prefix}verify take @Unverified` removes a role too."
     elif remove is None:
         body += f" The role to take away is gone. Set it again with `{prefix}verify take`."
-    return _embed("Verified ✅", body)
+    return _embed("Cross-verified ✅" if cross else "Verified ✅", body)
+
+
+CROSS_KEY = "verify_roles"
+
+
+def cross_role_id(bot, guild_id: int) -> int | None:
+    value = (bot.storage.get_config(guild_id, CROSS_KEY) or {}).get("cross_role")
+    return int(value) if value else None
+
+
+def set_cross_role(bot, guild, role, *, prefix: str) -> discord.Embed:
+    """The role `crossverify` gives (instead of the normal verified role)."""
+    settings = VerifySettings.load(bot, guild.id)
+    position = _bot_position(guild)
+    if position is None:
+        return _embed("Not ready", "SYKE can't see its own role yet. Try again in a moment.", ok=False)
+    if _can_manage_roles(guild) is False:
+        return _embed("I can't hand out roles", "Give SYKE **Manage Roles** first.", ok=False)
+    problem = unacceptable_role(role, bot_position=position, other_id=settings.remove_role_id,
+                                bot_id=_bot_role_id(guild))
+    if problem:
+        return _embed("That role won't work", problem, ok=False)
+    bot.storage.update_config(guild.id, CROSS_KEY, cross_role=role.id)
+    normal = _channel_role(guild, settings.role_id)
+    extra = f" instead of {normal.mention}" if normal is not None and normal.id != role.id else ""
+    return _embed("Cross-verified role set ✅", f"`{prefix}crossverify @member` gives {role.mention}{extra}, and takes "
+                  "away the same role verifying does. Verifier roles can use it too.")
 
 
 def _save_role(bot, guild, role, *, kind: str, prefix: str) -> discord.Embed:

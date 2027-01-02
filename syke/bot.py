@@ -148,6 +148,7 @@ from .verify import (
     post_panel,
     refresh_panel,
     set_channel,
+    set_cross_role,
     set_grant_role,
     set_remove_role,
     set_text,
@@ -3176,6 +3177,41 @@ class SykeCommands(commands.Cog, name="SYKE"):
         body = (f"Anyone can run `{p}verify` to verify themselves (in the verify channel, if one is set)." if on else
                 f"Only admins and verifier roles can use `{p}verify`. Members use the Verify button.")
         await ctx.reply(embed=discord.Embed(title="Saved ✅", description=body, colour=BRAND), ephemeral=True)
+
+    @commands.group(name="crossverify", aliases=["cverify", "xverify", "crossv"], invoke_without_command=True,
+                    case_insensitive=True, usage="@member", help="Cross-verify a member: like verify, but gives the "
+                                                                  "cross-verified role")
+    @commands.guild_only()
+    @commands.cooldown(1, 5, commands.BucketType.member)
+    async def crossverify(self, ctx: commands.Context, member: discord.Member | None = None) -> None:
+        """Staff give someone the cross-verified role (set with crossverify role). Same rules as verify."""
+        assert ctx.guild is not None
+        admin = is_admin(self.bot, ctx.author)
+        if not (admin or self._is_verifier(ctx.guild.id, ctx.author)):
+            await ctx.reply(embed=staff_only(self.p(ctx), other=True))
+            return
+        if member is None:
+            from .verify import cross_role_id
+            rid = cross_role_id(self.bot, ctx.guild.id)
+            role = ctx.guild.get_role(rid) if rid else None
+            body = (f"`{self.p(ctx)}crossverify @member` gives {role.mention} and takes away the same role verifying "
+                    "does." if role else f"Pick the role first: `{self.p(ctx)}crossverify role @Cross-verified`.")
+            await ctx.reply(embed=discord.Embed(title="Cross-verify", description=body, colour=BRAND),
+                            allowed_mentions=discord.AllowedMentions.none())
+            return
+        if getattr(member, "bot", False):
+            await ctx.reply(embed=bots_stay_out())
+            return
+        embed = await grant(self.bot, ctx.guild, member, getattr(ctx.channel, "id", None), prefix=self.p(ctx),
+                            admin=True, ignore_channel=True, for_self=member.id == ctx.author.id, cross=True)
+        await ctx.reply(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+
+    @crossverify.command(name="role", help="crossverify role @role: the role cross-verified members get")
+    @admin()
+    async def crossverify_role(self, ctx: commands.Context, role: discord.Role) -> None:
+        assert ctx.guild is not None
+        await ctx.reply(embed=set_cross_role(self.bot, ctx.guild, role, prefix=self.p(ctx)),
+                        allowed_mentions=discord.AllowedMentions.none())
 
     def _self_verify(self, guild_id: int) -> bool:
         return bool(self.bot.storage.get_config(guild_id, "verify_roles").get("allow_self"))
